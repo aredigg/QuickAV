@@ -62,6 +62,7 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 | 2026-12-05 | Q-PIN-1 | The server admin (via `quickshow-admin`) can put certain media behind a **PIN**; a client must enter it at least once a day (unlock valid 24 h). Until unlocked, locked media is **hidden** everywhere (lists, search, artwork, streams). DLNA renderers cannot enter a PIN, so locked media is always hidden from DLNA. Scope of a lock (items / groups / categories / folders): ❓ Q-PIN-2, asked when PIN is implemented. |
 | 2026-12-05 | Q-API-6 | Bonjour: `quickshowd` has its own small mDNS responder (shares UDP 5353 with any system daemon); no extra packages. |
 | 2026-12-05 | Q-OPS-8 | Config JSON has no comments; options are few and explained in [`docs/configuration.md`](docs/configuration.md). |
+| 2026-12-05 | Q-CAP-4 | Capability check is two-step and exact: the server lists the distinct codec strings in the library (`GET /api/v1/codecs`, incl. Dolby Vision strings); the client asks its platform about each one and registers the decodable set plus display limits. A file is playable when one video and one audio track are; Dolby Vision falls back to a compatible base layer; HDR does not decide playability (Apple platforms tone-map). |
 
 ---
 

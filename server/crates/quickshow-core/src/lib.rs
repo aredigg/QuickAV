@@ -8,6 +8,7 @@
 
 pub mod audio;
 pub mod build_info;
+pub mod capabilities;
 pub mod category;
 pub mod chapter;
 pub mod codec_string;
@@ -21,6 +22,9 @@ pub mod track;
 pub mod video;
 
 pub use audio::{AudioCodec, AudioTrack};
+pub use capabilities::{
+    ClientCapabilities, Playability, TrackPlayability, Unplayable, VideoLimits, codec_strings,
+};
 pub use category::Category;
 pub use chapter::Chapter;
 pub use codec_string::CodecString;

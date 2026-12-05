@@ -54,6 +54,9 @@ pub struct Settings {
     pub hostnames: Vec<String>,
     /// Logging.
     pub log: LogLevel,
+    /// Announce the server with Bonjour. Always on from the configuration file; tests turn
+    /// it off so they do not announce on the network.
+    pub announce: bool,
 }
 
 /// The default port (decision Q-OPS-6).
@@ -176,6 +179,7 @@ impl ConfigFile {
             dlna: self.dlna.unwrap_or(true),
             hostnames: self.hostnames.unwrap_or_default(),
             log: self.log.unwrap_or_default(),
+            announce: true,
         })
     }
 }

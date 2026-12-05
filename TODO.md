@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓). 197 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓). 204 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -140,6 +140,16 @@ dependencies admitted, and what is still open.
       `duplicates list|hide|unhide|remove --yes`, `pin set|remove` (PIN from stdin),
       `lock list|add|remove|explicit on|off`; documented in `docs/admin.md`.
 
+### 1.11 Phase 2 — Bonjour (`quickshow-mdns`)
+
+- [x] Own mDNS/DNS-SD responder: DNS message parsing with compression (loop-safe),
+      PTR/SRV/TXT/A records, browse/resolve/address/enumeration answers, multicast and
+      legacy-unicast replies, two announcements, goodbyes on stop, port 5353 shared via
+      `SO_REUSEADDR`/`SO_REUSEPORT`.
+- [x] Integrated in `MediaServer`; verified live with macOS `dns-sd -B` / `-L`.
+- [ ] IPv6 (`ff02::fb`) announcements; probing/conflict renaming of the instance name
+      (two servers with the same name would show twice).
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -208,6 +218,5 @@ Setup steps for a VM:
 
 ### 3.5 Next (Phase 2, remaining)
 
-- Bonjour: own mDNS responder for `_quickshow._tcp` (Q-API-6).
 - DLNA (best effort): SSDP, device description, ContentDirectory, ConnectionManager, GENA.
 - Golden JSON fixtures in `protocol/fixtures/` for the Swift client tests.

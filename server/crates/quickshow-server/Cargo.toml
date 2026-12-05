@@ -14,6 +14,7 @@ quickshow-core = { workspace = true }
 quickshow-library = { workspace = true }
 quickshow-http = { workspace = true }
 quickshow-api = { workspace = true }
+quickshow-mdns = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

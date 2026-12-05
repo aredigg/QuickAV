@@ -26,6 +26,7 @@ fn settings(dir: &Path, media: Vec<PathBuf>) -> Settings {
         dlna: false,
         hostnames: vec![],
         log: LogLevel::Off,
+        announce: false,
     }
 }
 

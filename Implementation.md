@@ -64,6 +64,7 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 | 2026-12-05 | Q-OPS-8 | Config JSON has no comments; options are few and explained in [`docs/configuration.md`](docs/configuration.md). |
 | 2026-12-05 | Q-CAP-4 | Capability check is two-step and exact: the server lists the distinct codec strings in the library (`GET /api/v1/codecs`, incl. Dolby Vision strings); the client asks its platform about each one and registers the decodable set plus display limits. A file is playable when one video and one audio track are; Dolby Vision falls back to a compatible base layer; HDR does not decide playability (Apple platforms tone-map). |
 | 2026-12-05 | Q-PIN-2 | PIN locks apply to **folders** (everything below, incl. future files), plus an optional switch that locks every item tagged **explicit** (`rtng`). **One server PIN** (4–8 digits, salted SHA-256). Locks are active only while a PIN is set. `POST /api/v1/unlock` returns a 24 h unlock token (`X-QuickShow-Unlock`), kept by the client across restarts; wrong PINs are rate-limited. DLNA always sees the restricted view. |
+| 2026-12-05 | Q-API-7 | Bonjour TXT record: `api=1`, `id=<server id>`, `version=<x.y.z>`; host announced as `quickshow-<8 hex of id>.local` (never the machine's own name). Discovery is a convenience: if the responder cannot start, the server logs it and keeps serving (apps can connect by address). |
 
 ---
 

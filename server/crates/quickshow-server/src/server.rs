@@ -16,6 +16,7 @@ use quickshow_library::{
     Access, Library, LibraryError, LibraryOptions, OsFileSystem, SystemClock, Watch, WatchMode,
     WatchOptions,
 };
+use quickshow_mdns::{Responder, ResponderOptions, ServiceInfo};
 
 use crate::config::{LogLevel, Settings};
 use crate::log::Logger;
@@ -89,6 +90,8 @@ pub struct MediaServer {
     announce: SocketAddr,
     /// How changes are detected.
     watch_mode: WatchMode,
+    /// The Bonjour responder, when announcing.
+    bonjour: Option<Responder>,
 }
 
 /// Reads the installation's stable ID from `server.id` next to the database, creating it
@@ -145,7 +148,7 @@ impl MediaServer {
             Arc::clone(&events),
             ApiConfig {
                 name: settings.name.clone(),
-                server_id: id,
+                server_id: id.clone(),
                 hosts: HostPolicy::new(names),
                 session_expiry: Duration::from_secs(24 * 3600),
             },
@@ -182,6 +185,11 @@ impl MediaServer {
         let port = http.local_addrs()[0].port();
         let announce = SocketAddr::from((primary_ipv4().unwrap_or(Ipv4Addr::LOCALHOST), port));
 
+        let bonjour = if settings.announce {
+            Self::announce(&settings, &id, announce, logger.as_ref())
+        } else {
+            None
+        };
         let watch = Watch::start(&roots, WatchOptions::default());
         let watch_mode = watch.mode();
         logger.log(LogLevel::Info, &format!("change detection: {watch_mode:?}"));
@@ -191,6 +199,7 @@ impl MediaServer {
             watcher,
             announce,
             watch_mode,
+            bonjour,
         })
     }
 
@@ -243,6 +252,44 @@ impl MediaServer {
         }
 
         Ok((library, id))
+    }
+
+    /// Starts the Bonjour responder for `_quickshow._tcp`. Discovery is a convenience (apps
+    /// can also connect by address), so a failure is logged instead of stopping the server.
+    fn announce(
+        settings: &Settings,
+        id: &str,
+        address: SocketAddr,
+        logger: &dyn Logger,
+    ) -> Option<Responder> {
+        let std::net::IpAddr::V4(ipv4) = address.ip() else {
+            return None;
+        };
+        if ipv4.is_loopback() {
+            logger.log(
+                LogLevel::Info,
+                "Bonjour: no network address found; not announcing",
+            );
+            return None;
+        }
+        let service = ServiceInfo {
+            instance: settings.name.clone(),
+            host: format!("quickshow-{}", id.get(..8).unwrap_or(id)),
+            port: address.port(),
+            address: ipv4,
+            txt: vec![
+                "api=1".to_owned(),
+                format!("id={id}"),
+                format!("version={}", build_info::VERSION),
+            ],
+        };
+        match Responder::start(&service, ResponderOptions::default()) {
+            Ok(responder) => Some(responder),
+            Err(error) => {
+                logger.log(LogLevel::Info, &format!("Bonjour unavailable: {error}"));
+                None
+            }
+        }
     }
 
     /// Starts the thread that turns change batches into scans and events.
@@ -328,6 +375,9 @@ impl MediaServer {
 
     /// Stops serving, ends all connections and change detection, and releases the port.
     pub async fn stop(self) {
+        if let Some(bonjour) = self.bonjour {
+            bonjour.stop().await;
+        }
         self.http.stop().await;
         self.watcher.stop.store(true, Ordering::Relaxed);
         let thread = self.watcher.thread;

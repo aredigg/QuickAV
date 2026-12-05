@@ -431,6 +431,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "quickshow-mdns"
+version = "0.1.0"
+dependencies = [
+ "quickshow-core",
+ "socket2",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "quickshow-media"
 version = "0.1.0"
 dependencies = [
@@ -448,6 +458,7 @@ dependencies = [
  "quickshow-core",
  "quickshow-http",
  "quickshow-library",
+ "quickshow-mdns",
  "serde",
  "serde_json",
  "tempfile",

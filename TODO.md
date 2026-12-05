@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done** (core, media, library). 131 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓). 153 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -73,6 +73,20 @@ dependencies admitted, and what is still open.
       `notify`), debounced batches, rescan on lost events, periodic fallback, daily safety
       net; real-filesystem test passes on macOS and Alpine.
 
+### 1.5 Phase 2 — HTTP server (`quickshow-http`)
+
+- [x] Own HTTP/1.1 server on tokio: incremental parser (64 KiB header cap, lenient line
+      endings, UPnP methods, no obsolete folding), case- and order-preserving headers,
+      percent-decoded paths and queries, `Content-Length` request bodies only (chunked
+      refused against smuggling), `Expect: 100-continue`.
+- [x] Responses: empty, bytes, file ranges streamed from disk in 256 KiB chunks, bounded
+      streams (chunked on HTTP/1.1 keep-alive, raw + close otherwise); automatic `Date`
+      (own IMF-fixdate formatter), `Server`, `Content-Length`, `Connection`.
+- [x] Single byte ranges incl. suffix ranges, 416 for unsatisfiable, 64-bit sizes.
+- [x] Keep-alive and pipelining, `Connection: close` and HTTP/1.0 honoured, request
+      timeouts, connection cap with backpressure, peer filter, separate IPv4/IPv6-only
+      listeners, `stop()` aborts every connection and frees the port.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -85,7 +99,9 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
 | `serde` 1 + `serde_json` 1 | `quickshow-core`, `quickshow-library` | Stores probe results in the index; will also serve the JSON API. |
 | `rusqlite` 0.43 | `quickshow-library` | SQLite access, linked to the system `libsqlite3` (decision Q-LIB-11). |
 | `notify` 9 | `quickshow-library` | OS file notifications (FSEvents, inotify, kqueue). License CC0-1.0; pulls `xxhash-rust` (BSL-1.0) — both added to the `deny.toml` allow list. |
-| `tempfile` 3 (dev) | `quickshow-library` | Temporary directories for real-filesystem tests. |
+| `tempfile` 3 (dev) | `quickshow-library`, `quickshow-http` | Temporary directories for real-filesystem tests. |
+| `tokio` 1 | `quickshow-http` (and later the server) | Async runtime (decision Q-RUST-1): sockets, files, timers, channels. |
+| `socket2` 0.6 | `quickshow-http` | Socket options std/tokio do not expose: `IPV6_V6ONLY` and address reuse before `bind`. |
 
 ## 3. Open / next
 

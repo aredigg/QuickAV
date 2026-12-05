@@ -25,7 +25,8 @@ pub use error::{LibraryError, Result};
 pub use fs::{DirEntry, EntryKind, FileMeta, FileSystem, MemoryFileSystem, OsFileSystem};
 pub use library::{Clock, Library, LibraryOptions, SystemClock};
 pub use model::{
-    Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, Page, ScanReport,
+    Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, LibraryStats, Page,
+    ScanReport,
 };
 pub use scan::{MEDIA_EXTENSIONS, ScanResult, ScannedFile, Scanner};
 pub use state::{ItemState, Profile, ProfileId, StateUpdate};

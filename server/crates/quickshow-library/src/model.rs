@@ -183,6 +183,23 @@ pub struct Change {
     pub at: i64,
 }
 
+/// Library-wide numbers for the admin tool.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct LibraryStats {
+    /// Present items.
+    pub items: u64,
+    /// Items whose file is missing (kept for the retention period).
+    pub missing: u64,
+    /// Present items hidden as duplicates.
+    pub hidden: u64,
+    /// Present items locked behind the PIN.
+    pub locked: u64,
+    /// Files that could not be used.
+    pub failures: u64,
+    /// Profiles.
+    pub profiles: u64,
+}
+
 /// What a scan did.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct ScanReport {

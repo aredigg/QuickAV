@@ -846,6 +846,27 @@ impl Library {
         Ok(exists.is_some())
     }
 
+    /// Returns library-wide numbers (for the admin tool's status).
+    ///
+    /// # Errors
+    ///
+    /// Fails on database errors.
+    pub fn stats(&self) -> Result<crate::model::LibraryStats> {
+        let conn = self.conn()?;
+        let count = |sql: &str| -> Result<u64> {
+            let value: i64 = conn.query_row(sql, [], |row| row.get(0))?;
+            Ok(u64::try_from(value).unwrap_or(0))
+        };
+        Ok(crate::model::LibraryStats {
+            items: count("SELECT COUNT(*) FROM items WHERE path IS NOT NULL")?,
+            missing: count("SELECT COUNT(*) FROM items WHERE path IS NULL")?,
+            hidden: count("SELECT COUNT(*) FROM items WHERE path IS NOT NULL AND hidden = 1")?,
+            locked: count("SELECT COUNT(*) FROM items WHERE path IS NOT NULL AND locked = 1")?,
+            failures: count("SELECT COUNT(*) FROM failures")?,
+            profiles: count("SELECT COUNT(*) FROM profiles")?,
+        })
+    }
+
     /// Returns the library's update ID: the sequence number of the newest change (0 for an
     /// empty library). It increases with every visible change.
     ///

@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓). 194 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓). 197 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -134,6 +134,12 @@ dependencies admitted, and what is still open.
       429), `X-QuickShow-Unlock`, `pinRequired`/`unlocked` in `/server`; the server
       publishes update-ID changes made by other processes (the admin tool).
 
+### 1.10 Phase 2 — `quickshow-admin`
+
+- [x] Separate tool (Q-ADMIN-1) on the same configuration and database: `status`, `scan`,
+      `duplicates list|hide|unhide|remove --yes`, `pin set|remove` (PIN from stdin),
+      `lock list|add|remove|explicit on|off`; documented in `docs/admin.md`.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -204,6 +210,4 @@ Setup steps for a VM:
 
 - Bonjour: own mDNS responder for `_quickshow._tcp` (Q-API-6).
 - DLNA (best effort): SSDP, device description, ContentDirectory, ConnectionManager, GENA.
-- `quickshow-admin`: duplicates list/remove, rescan, stats, PIN and folder locks (library
-  support is done).
 - Golden JSON fixtures in `protocol/fixtures/` for the Swift client tests.

@@ -15,6 +15,7 @@ members = [
     "crates/quickshow-dlna",
     "crates/quickshow-server",
     "crates/quickshowd",
+    "crates/quickshow-admin",
 ]
 
 [workspace.package]

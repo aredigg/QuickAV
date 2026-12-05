@@ -369,6 +369,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "quickshow-admin"
+version = "0.1.0"
+dependencies = [
+ "quickshow-core",
+ "quickshow-library",
+ "quickshow-server",
+ "tempfile",
+]
+
+[[package]]
 name = "quickshow-api"
 version = "0.1.0"
 dependencies = [

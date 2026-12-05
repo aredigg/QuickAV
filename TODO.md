@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓). 165 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓). 177 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -94,6 +94,19 @@ dependencies admitted, and what is still open.
 - [x] Library schema v2 (migrated in place, codecs backfilled): profiles (no passwords,
       case-insensitive unique names), per-profile resume/watched/favourite with the 95 %
       watched rule, continue watching, up next, favourites, the library codec set.
+
+### 1.7 Phase 2 — native API (`quickshow-api`)
+
+- [x] All v1 endpoints (see `protocol/openapi.yaml`): server info, codecs, sessions,
+      categories, shows/seasons/episodes, channels/groupings/episodes, albums/tracks,
+      artists/music videos, recent, search, duplicates and hiding, item details with
+      tracks/chapters/metadata/artwork/playability, original-file streaming with ranges,
+      artwork, profiles and state, continue watching, up next, favourites.
+- [x] Server-Sent Events: `hello`, `item` (with sequence IDs, replay via
+      `Last-Event-ID`, `reset` when the log is too short), `codecs`, `profiles`, `state`,
+      30 s pings.
+- [x] Guards: DNS-rebinding `Host` policy (R1), JSON-only writes (R2), in-memory sessions
+      with idle expiry and a cap (R6); SQLite work on the blocking pool.
 
 ## 2. Dependencies admitted
 

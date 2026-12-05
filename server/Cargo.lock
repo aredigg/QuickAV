@@ -373,6 +373,12 @@ name = "quickshow-api"
 version = "0.1.0"
 dependencies = [
  "quickshow-core",
+ "quickshow-http",
+ "quickshow-library",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

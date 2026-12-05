@@ -1,0 +1,526 @@
+openapi: 3.1.0
+info:
+  title: QuickShow API
+  version: "1"
+  description: |
+    The native API of `quickshowd`. JSON over HTTP on the server's single port (default
+    9393). No authentication and no TLS: the server is meant for a protected home network.
+
+    **Guards.** Requests whose `Host` is not an IP address, a `*.local` name, the server's
+    own name or a configured host name are refused with 403 (`host_not_allowed`).
+    `POST`, `PUT` and `PATCH` bodies must be `application/json` (415 otherwise).
+
+    **Sessions.** On every start a client fetches `/codecs`, asks its platform which of
+    those codec strings it can decode, and registers them with `POST /sessions`. Sending
+    the returned token as `X-QuickShow-Session` adds `playable` flags to lists and a
+    `playability` section to item details. A 404 with `unknown_session` (after a server
+    restart or long idle time) means: register again.
+
+    **Changes.** `GET /events` is a Server-Sent Events stream; see its description.
+
+    **Names in paths** (shows, channels, albums, artists) are percent-encoded; an encoded
+    `/` (`%2F`) stays part of the name.
+servers:
+  - url: http://{host}:9393/api/v1
+    variables:
+      host:
+        default: quickshow.local
+
+components:
+  parameters:
+    Session:
+      name: X-QuickShow-Session
+      in: header
+      required: false
+      description: Session token from `POST /sessions`; enables playability information.
+      schema: {type: string}
+    Profile:
+      name: profile
+      in: query
+      required: false
+      description: Adds this profile's state to each item.
+      schema: {type: integer}
+    PlayableOnly:
+      name: playable
+      in: query
+      required: false
+      description: "`only` drops items the session's client cannot play."
+      schema: {type: string, enum: [only]}
+    Offset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, default: 0}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 0, maximum: 1000, default: 100}
+    ItemId:
+      name: id
+      in: path
+      required: true
+      schema: {type: integer}
+    ProfileId:
+      name: profile
+      in: path
+      required: true
+      schema: {type: integer}
+  responses:
+    Error:
+      description: An error with a stable code.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Items:
+      description: A list of items.
+      content:
+        application/json:
+          schema: {type: array, items: {$ref: "#/components/schemas/Item"}}
+    Groups:
+      description: A list of groups.
+      content:
+        application/json:
+          schema: {type: array, items: {$ref: "#/components/schemas/Group"}}
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          description: |
+            Stable code: `not_found`, `bad_request`, `unknown_session`, `profile_exists`,
+            `invalid_name`, `host_not_allowed`, `json_required`, `method_not_allowed`,
+            `too_large`, `internal`.
+        message: {type: string}
+    ServerInfo:
+      type: object
+      required: [name, id, version, apiVersion, updateId]
+      properties:
+        name: {type: string}
+        id: {type: string, description: Stable identifier of this installation.}
+        version: {type: string}
+        apiVersion: {type: integer, const: 1}
+        updateId: {type: integer, description: Grows with every library change.}
+    Capabilities:
+      type: object
+      required: [codecs]
+      properties:
+        codecs:
+          type: array
+          items: {type: string}
+          description: Codec strings from `/codecs` the platform can decode (incl. Dolby Vision strings).
+        videoLimits:
+          type: object
+          required: [maxWidth, maxHeight]
+          properties:
+            maxWidth: {type: integer}
+            maxHeight: {type: integer}
+            maxFrameRate: {type: number}
+    SessionRequest:
+      type: object
+      required: [capabilities]
+      properties:
+        client:
+          type: object
+          properties:
+            name: {type: string}
+            platform: {type: string}
+            appVersion: {type: string}
+        capabilities: {$ref: "#/components/schemas/Capabilities"}
+    State:
+      type: object
+      required: [positionSeconds, watched, favorite, updatedAt]
+      properties:
+        positionSeconds: {type: number}
+        watched: {type: boolean}
+        favorite: {type: boolean}
+        updatedAt: {type: integer, description: Seconds since the Unix epoch; 0 when never touched.}
+    StateChange:
+      type: object
+      description: |
+        Absent fields stay unchanged. Marking watched resets the position. A position
+        within the last 5 % of the duration marks the item watched; an earlier position
+        on a watched item starts a re-watch.
+      properties:
+        positionSeconds: {type: number, minimum: 0}
+        watched: {type: boolean}
+        favorite: {type: boolean}
+    Item:
+      type: object
+      required: [id, category, title, addedAt]
+      properties:
+        id: {type: integer}
+        category: {type: string, enum: [movies, shows, channels, standalone, music]}
+        title: {type: string}
+        year: {type: integer}
+        durationSeconds: {type: number}
+        show: {type: string, description: Show or channel name.}
+        season: {type: integer}
+        episode: {type: integer}
+        grouping: {type: string}
+        artist: {type: string}
+        albumArtist: {type: string}
+        album: {type: string}
+        disc: {type: integer}
+        track: {type: integer}
+        addedAt: {type: integer}
+        hidden: {type: boolean, description: Only present (true) in the duplicates list.}
+        playable: {type: boolean, description: Only with a session.}
+        state: {$ref: "#/components/schemas/State"}
+    Group:
+      type: object
+      required: [key, title, count, representative]
+      properties:
+        key: {type: string, description: Use in follow-up paths.}
+        title: {type: string}
+        count: {type: integer}
+        year: {type: integer}
+        representative: {type: integer, description: Item whose artwork stands for the group.}
+    Album:
+      type: object
+      required: [artist, title, tracks, representative]
+      properties:
+        artist: {type: string}
+        title: {type: string}
+        tracks: {type: integer}
+        year: {type: integer}
+        representative: {type: integer}
+    Track:
+      type: object
+      required: [id, kind, codec, enabled, alternateGroup]
+      properties:
+        id: {type: integer}
+        kind: {type: string, enum: [video, audio, subtitle]}
+        codec: {type: string}
+        dolbyVisionCodec: {type: string}
+        language: {type: string}
+        title: {type: string}
+        enabled: {type: boolean}
+        alternateGroup: {type: integer}
+        width: {type: integer}
+        height: {type: integer}
+        frameRate: {type: number}
+        bitDepth: {type: integer}
+        dynamicRange: {type: string, enum: [sdr, hdr10, hlg]}
+        channels: {type: integer}
+        sampleRate: {type: integer}
+        atmos: {type: boolean}
+        forced: {type: boolean}
+        bitrate: {type: integer}
+    Unplayable:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, enum: [codec, resolution, frameRate]}
+        codec: {type: string}
+        width: {type: integer}
+        height: {type: integer}
+        fps: {type: number}
+    Playability:
+      type: object
+      required: [playable, tracks]
+      properties:
+        playable: {type: boolean}
+        tracks:
+          type: array
+          items:
+            type: object
+            required: [trackId, playable]
+            properties:
+              trackId: {type: integer}
+              playable: {type: boolean}
+              dolbyVision: {type: boolean}
+              reasons: {type: array, items: {$ref: "#/components/schemas/Unplayable"}}
+    ItemDetail:
+      allOf:
+        - $ref: "#/components/schemas/Item"
+        - type: object
+          required: [size, tracks, chapters, metadata, artwork]
+          properties:
+            size: {type: integer}
+            tracks: {type: array, items: {$ref: "#/components/schemas/Track"}}
+            chapters:
+              type: array
+              items:
+                type: object
+                properties:
+                  startSeconds: {type: number}
+                  title: {type: string}
+            metadata:
+              type: object
+              properties:
+                description: {type: string}
+                longDescription: {type: string}
+                showDescription: {type: string}
+                genre: {type: string}
+                date: {type: string}
+                network: {type: string}
+                episodeId: {type: string}
+                keywords: {type: string}
+                advisory: {type: string, enum: [explicit, clean]}
+                composer: {type: string}
+                copyright: {type: string}
+                extra: {type: object, additionalProperties: {type: string}}
+            artwork:
+              type: array
+              items:
+                type: object
+                properties:
+                  index: {type: integer}
+                  mimeType: {type: string}
+            playability: {$ref: "#/components/schemas/Playability"}
+    Profile:
+      type: object
+      required: [id, name, createdAt]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        createdAt: {type: integer}
+
+paths:
+  /server:
+    get:
+      summary: Server identity, version and current update ID (also a cheap heartbeat).
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/ServerInfo"}}}}
+  /codecs:
+    get:
+      summary: Every codec string in the library, for the client to check with its platform.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {codecs: {type: array, items: {type: string}}}}
+  /sessions:
+    post:
+      summary: Register what this client can play.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SessionRequest"}}}}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: {type: string}
+                  idleExpirySeconds: {type: integer}
+        "400": {$ref: "#/components/responses/Error"}
+  /sessions/{token}:
+    delete:
+      summary: End a session.
+      parameters: [{name: token, in: path, required: true, schema: {type: string}}]
+      responses:
+        "204": {description: Ended}
+        "404": {$ref: "#/components/responses/Error"}
+  /categories:
+    get:
+      summary: The five categories with item counts.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: object, properties: {id: {type: string}, title: {type: string}, count: {type: integer}}}
+  /categories/{category}/items:
+    get:
+      summary: All items of a category in title order (the Movies and Standalone grids).
+      parameters:
+        - {name: category, in: path, required: true, schema: {type: string, enum: [movies, shows, channels, standalone, music]}}
+        - {$ref: "#/components/parameters/Offset"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Session"}
+        - {$ref: "#/components/parameters/Profile"}
+        - {$ref: "#/components/parameters/PlayableOnly"}
+      responses:
+        "200": {$ref: "#/components/responses/Items"}
+  /shows:
+    get: {summary: Shows by name., responses: {"200": {$ref: "#/components/responses/Groups"}}}
+  /shows/{show}/seasons:
+    get:
+      summary: Seasons of a show (key = season number).
+      parameters: [{name: show, in: path, required: true, schema: {type: string}}]
+      responses: {"200": {$ref: "#/components/responses/Groups"}}
+  /shows/{show}/seasons/{season}/episodes:
+    get:
+      summary: Episodes of a season in episode order.
+      parameters:
+        - {name: show, in: path, required: true, schema: {type: string}}
+        - {name: season, in: path, required: true, schema: {type: integer}}
+        - {$ref: "#/components/parameters/Session"}
+        - {$ref: "#/components/parameters/Profile"}
+        - {$ref: "#/components/parameters/PlayableOnly"}
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /channels:
+    get: {summary: Channels (ViDL downloads) by name., responses: {"200": {$ref: "#/components/responses/Groups"}}}
+  /channels/{channel}/groupings:
+    get:
+      summary: Groupings of a channel (Videos, Shorts, Live, playlists).
+      parameters: [{name: channel, in: path, required: true, schema: {type: string}}]
+      responses: {"200": {$ref: "#/components/responses/Groups"}}
+  /channels/{channel}/episodes:
+    get:
+      summary: Episodes of a channel in episode order, optionally one grouping.
+      parameters:
+        - {name: channel, in: path, required: true, schema: {type: string}}
+        - {name: grouping, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/Offset"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Session"}
+        - {$ref: "#/components/parameters/Profile"}
+        - {$ref: "#/components/parameters/PlayableOnly"}
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /albums:
+    get:
+      summary: Albums by artist, then title.
+      parameters: [{$ref: "#/components/parameters/Offset"}, {$ref: "#/components/parameters/Limit"}]
+      responses:
+        "200":
+          description: OK
+          content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Album"}}}}
+  /albums/{artist}/{album}/tracks:
+    get:
+      summary: Tracks of an album in disc and track order.
+      parameters:
+        - {name: artist, in: path, required: true, schema: {type: string}}
+        - {name: album, in: path, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/Session"}
+        - {$ref: "#/components/parameters/Profile"}
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /artists:
+    get: {summary: Music artists by name., responses: {"200": {$ref: "#/components/responses/Groups"}}}
+  /artists/{artist}/videos:
+    get:
+      summary: An artist's music videos.
+      parameters: [{name: artist, in: path, required: true, schema: {type: string}}, {$ref: "#/components/parameters/Session"}]
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /recent:
+    get:
+      summary: Most recently added items, optionally of one category.
+      parameters:
+        - {name: category, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Session"}
+        - {$ref: "#/components/parameters/Profile"}
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /search:
+    get:
+      summary: Items whose title, show, artist, album, grouping, keywords, genre or episode ID contain `q`.
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Session"}
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /duplicates:
+    get:
+      summary: Groups of items with identical media data (hidden ones included).
+      responses:
+        "200":
+          description: OK
+          content: {application/json: {schema: {type: array, items: {type: array, items: {$ref: "#/components/schemas/Item"}}}}}
+  /items/{id}:
+    get:
+      summary: Full item details with tracks, chapters, metadata and playability.
+      parameters: [{$ref: "#/components/parameters/ItemId"}, {$ref: "#/components/parameters/Session"}, {$ref: "#/components/parameters/Profile"}]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/ItemDetail"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /items/{id}/stream:
+    get:
+      summary: The original file (`video/mp4` or `audio/mp4`), with single byte ranges.
+      parameters:
+        - {$ref: "#/components/parameters/ItemId"}
+        - {name: Range, in: header, schema: {type: string, example: "bytes=0-"}}
+      responses:
+        "200": {description: Whole file}
+        "206": {description: Requested range, with Content-Range}
+        "416": {description: Range starts beyond the end}
+  /items/{id}/artwork:
+    get:
+      summary: An embedded cover image.
+      parameters: [{$ref: "#/components/parameters/ItemId"}, {name: index, in: query, schema: {type: integer, default: 0}}]
+      responses:
+        "200": {description: The image (image/jpeg, image/png or image/bmp)}
+        "404": {$ref: "#/components/responses/Error"}
+  /items/{id}/hidden:
+    put:
+      summary: Hide or show an item (for duplicates).
+      parameters: [{$ref: "#/components/parameters/ItemId"}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [hidden], properties: {hidden: {type: boolean}}}}}}
+      responses: {"204": {description: Done}, "404": {$ref: "#/components/responses/Error"}}
+  /profiles:
+    get:
+      summary: All profiles.
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Profile"}}}}}
+    post:
+      summary: Create a profile (any client may).
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 64}}}}}}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Profile"}}}}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /profiles/{profile}:
+    patch:
+      summary: Rename a profile.
+      parameters: [{$ref: "#/components/parameters/ProfileId"}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
+      responses: {"204": {description: Renamed}, "404": {$ref: "#/components/responses/Error"}, "409": {$ref: "#/components/responses/Error"}}
+    delete:
+      summary: Delete a profile and all its state.
+      parameters: [{$ref: "#/components/parameters/ProfileId"}]
+      responses: {"204": {description: Deleted}, "404": {$ref: "#/components/responses/Error"}}
+  /profiles/{profile}/continue:
+    get:
+      summary: Started but unfinished items, newest first (each with `state`).
+      parameters: [{$ref: "#/components/parameters/ProfileId"}, {$ref: "#/components/parameters/Limit"}, {$ref: "#/components/parameters/Session"}]
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /profiles/{profile}/up-next:
+    get:
+      summary: The next unwatched episode of each show and channel being watched.
+      parameters: [{$ref: "#/components/parameters/ProfileId"}, {$ref: "#/components/parameters/Limit"}, {$ref: "#/components/parameters/Session"}]
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /profiles/{profile}/favorites:
+    get:
+      summary: Favourites by title (each with `state`).
+      parameters: [{$ref: "#/components/parameters/ProfileId"}, {$ref: "#/components/parameters/Session"}]
+      responses: {"200": {$ref: "#/components/responses/Items"}}
+  /profiles/{profile}/items/{id}/state:
+    get:
+      summary: A profile's state for an item.
+      parameters: [{$ref: "#/components/parameters/ProfileId"}, {$ref: "#/components/parameters/ItemId"}]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/State"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    put:
+      summary: Change a profile's state for an item.
+      parameters: [{$ref: "#/components/parameters/ProfileId"}, {$ref: "#/components/parameters/ItemId"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/StateChange"}}}}
+      responses:
+        "200": {description: The new state, content: {application/json: {schema: {$ref: "#/components/schemas/State"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /events:
+    get:
+      summary: Server-Sent Events change feed.
+      description: |
+        `text/event-stream`. Events:
+
+        * `hello` — first event; `{"updateId": n}`.
+        * `item` — a library change; `id` is the change's sequence number and
+          `data` is `{"seq": n, "item": id, "kind": "added|updated|moved|removed|purged"}`.
+        * `reset` — the change log no longer reaches back to the requested ID; reload.
+        * `codecs` — the library's codec set changed; fetch `/codecs` and register again.
+        * `profiles` — profiles were created, renamed or deleted.
+        * `state` — `{"profile": p, "item": i}`; a profile's item state changed.
+
+        Reconnect with `Last-Event-ID` (or `?since=n`) to receive the `item` events missed
+        in between. A comment line (`: ping`) is sent every 30 seconds.
+      parameters:
+        - {name: Last-Event-ID, in: header, schema: {type: integer}}
+        - {name: since, in: query, schema: {type: integer}}
+      responses:
+        "200": {description: The event stream}

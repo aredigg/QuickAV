@@ -31,6 +31,8 @@ publish = false
 # Internal crates are listed here as soon as another crate depends on them.
 quickshow-core = { path = "crates/quickshow-core" }
 quickshow-media = { path = "crates/quickshow-media" }
+quickshow-library = { path = "crates/quickshow-library" }
+quickshow-http = { path = "crates/quickshow-http" }
 
 # External crates — strictly well-known only; each is justified in TODO.md §2.
 thiserror = "2.0"

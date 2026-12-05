@@ -722,6 +722,31 @@ impl Library {
         }))
     }
 
+    /// Loads the media descriptions of several items at once (for evaluating playability
+    /// of a page of results). Unknown or missing items are left out.
+    ///
+    /// # Errors
+    ///
+    /// Fails on database errors or when a stored description cannot be decoded.
+    pub fn media_infos(
+        &self,
+        ids: &[ItemId],
+    ) -> Result<HashMap<ItemId, quickshow_core::MediaInfo>> {
+        let conn = self.conn()?;
+        let mut statement =
+            conn.prepare("SELECT info FROM items WHERE id = ?1 AND path IS NOT NULL")?;
+        let mut infos = HashMap::with_capacity(ids.len());
+        for &id in ids {
+            let info: Option<String> = statement
+                .query_row(params![id.0], |row| row.get(0))
+                .optional()?;
+            if let Some(info) = info {
+                infos.insert(id, serde_json::from_str(&info)?);
+            }
+        }
+        Ok(infos)
+    }
+
     /// Lists groups of present items with the same fingerprint (duplicates), hidden ones
     /// included so they can be un-hidden.
     ///

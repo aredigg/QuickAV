@@ -1,0 +1,8 @@
+# Tests may unwrap/expect/print: a panic there is the test failure itself.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+allow-dbg-in-tests = true
+
+# Product and protocol names written as plain words in documentation; ".." keeps the defaults.
+doc-valid-idents = ["QuickShow", "ApusDLNA", "ViDL", "UPnP", "ContentDirectory", "ConnectionManager", "DIDL-Lite", "FreeBSD", "MediaServer", "MPEG-4", ".."]

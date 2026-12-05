@@ -1,0 +1,64 @@
+# QuickShow server workspace.
+#
+# Every crate inherits version, edition and lints from here, so the version has a single source
+# (read at compile time by `quickshow-core::build_info`) and the documentation and safety rules
+# apply uniformly.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/quickshow-core",
+    "crates/quickshow-media",
+    "crates/quickshow-library",
+    "crates/quickshow-http",
+    "crates/quickshow-api",
+    "crates/quickshow-dlna",
+    "crates/quickshow-server",
+    "crates/quickshowd",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# Minimum supported Rust: let-chains on edition 2024 are stable from 1.88.
+rust-version = "1.88"
+license = "LicenseRef-Proprietary"
+authors = ["Are Digranes"]
+repository = "https://github.com/aredigg/QuickShow"
+publish = false
+
+[workspace.dependencies]
+# Internal crates are listed here as soon as another crate depends on them.
+quickshow-core = { path = "crates/quickshow-core" }
+
+[workspace.lints.rust]
+# Every item — public and private, including tests — carries a doc comment (see clippy below).
+missing_docs = "deny"
+unsafe_code = "forbid"
+unused_qualifications = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "allow"
+bare_urls = "deny"
+
+[workspace.lints.clippy]
+# Documentation of private items is a project rule, not a convention.
+missing_docs_in_private_items = "deny"
+undocumented_unsafe_blocks = "deny"
+missing_errors_doc = "deny"
+missing_panics_doc = "deny"
+# Output discipline (ApusDLNA heritage): libraries never print; only the daemon's ready line.
+print_stdout = "deny"
+print_stderr = "deny"
+dbg_macro = "deny"
+# Failures surface as errors, not panics, outside tests (see clippy.toml).
+unwrap_used = "deny"
+expect_used = "deny"
+pedantic = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

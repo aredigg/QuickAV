@@ -1,0 +1,52 @@
+# QuickShow task runner. `just` lists the recipes; every recipe is documented by the comment
+# above it (shown in `just --list`).
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# SSH host aliases of the UTM test VMs (override in the environment or ~/.ssh/config).
+alpine_vm := env("QS_ALPINE_VM", "quickshow-alpine")
+freebsd_vm := env("QS_FREEBSD_VM", "quickshow-freebsd")
+
+# List the available recipes.
+default:
+    @just --list
+
+# Run the whole server test suite on this machine.
+test:
+    cd server && cargo test --workspace --all-targets
+
+# Format check, clippy with warnings as errors, and the documentation build.
+lint:
+    cd server && cargo fmt --check
+    cd server && cargo clippy --workspace --all-targets -- -D warnings
+    just doc
+
+# Build the documentation of every item, private ones included; warnings are errors.
+doc:
+    cd server && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+
+# Check dependency licenses, advisories and sources with cargo-deny.
+deny:
+    cd server && cargo deny check
+
+# Apply rustfmt to the whole workspace.
+fmt:
+    cd server && cargo fmt
+
+# Everything that must pass before a commit: lint, tests, dependency checks.
+check: lint test deny
+
+# Run the test suite inside the Alpine VM (aarch64, musl).
+test-alpine:
+    scripts/vm-test.sh {{alpine_vm}}
+
+# Run the test suite inside the FreeBSD VM (aarch64).
+test-freebsd:
+    scripts/vm-test.sh {{freebsd_vm}}
+
+# Run the tests on macOS, Alpine and FreeBSD.
+test-all: test test-alpine test-freebsd
+
+# Build and print the daemon version, as a smoke test of the binary.
+version:
+    cd server && cargo run -q -p quickshowd -- --version

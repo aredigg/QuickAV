@@ -1,0 +1,5 @@
+# Honoured by rustup (UTM VMs, future CI). The macOS dev machine uses a standalone toolchain,
+# so code must stay on stable features only; `rust-version` in Cargo.toml is the floor.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]

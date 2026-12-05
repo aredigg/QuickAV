@@ -1,0 +1,23 @@
+# cargo-deny policy: strictly well-known crates (decision Q-RUST-2), permissive licenses, and
+# crates.io only. Every crate added to the workspace is justified in TODO.md.
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# The allow list is the policy for future crates, so unused entries are expected.
+unused-allowed-license = "allow"
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
+
+# Our own crates are proprietary and unpublished.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

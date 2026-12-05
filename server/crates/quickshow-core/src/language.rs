@@ -64,11 +64,15 @@ mod tests {
     #[test]
     fn packed_codes_decode() {
         assert_eq!(
-            Language::from_packed_iso639(pack(*b"eng")).unwrap().as_str(),
+            Language::from_packed_iso639(pack(*b"eng"))
+                .unwrap()
+                .as_str(),
             "eng"
         );
         assert_eq!(
-            Language::from_packed_iso639(pack(*b"nob")).unwrap().as_str(),
+            Language::from_packed_iso639(pack(*b"nob"))
+                .unwrap()
+                .as_str(),
             "nob"
         );
         assert_eq!(Language::from_packed_iso639(pack(*b"und")), None);

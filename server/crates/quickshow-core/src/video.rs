@@ -321,14 +321,30 @@ pub struct VideoTrack {
 }
 
 impl VideoTrack {
-    /// Returns the codec string of the base codec, e.g. `hvc1.2.4.L153.B0`.
+    /// Returns the sample-entry code of the base codec: Dolby Vision entries map to the
+    /// code of the codec they are built on (`dvh1` → `hvc1`, `dvhe` → `hev1`, `dva1` →
+    /// `avc1`, `dvav` → `avc3`, `dav1` → `av01`); all other entries are returned unchanged.
+    #[must_use]
+    pub const fn base_entry(&self) -> FourCc {
+        match &self.entry.0 {
+            b"dvh1" => FourCc::new(*b"hvc1"),
+            b"dvhe" => FourCc::new(*b"hev1"),
+            b"dva1" => FourCc::new(*b"avc1"),
+            b"dvav" => FourCc::new(*b"avc3"),
+            b"dav1" => FourCc::new(*b"av01"),
+            _ => self.entry,
+        }
+    }
+
+    /// Returns the codec string of the base codec, e.g. `hvc1.2.4.L153.B0`, using the base
+    /// sample-entry code (see [`base_entry`](Self::base_entry)).
     ///
     /// For an unknown codec this is the bare sample-entry code.
     #[must_use]
     pub fn codec_string(&self) -> CodecString {
         match &self.codec {
-            VideoCodec::Avc(config) => config.codec_string(self.entry),
-            VideoCodec::Hevc(config) => config.codec_string(self.entry),
+            VideoCodec::Avc(config) => config.codec_string(self.base_entry()),
+            VideoCodec::Hevc(config) => config.codec_string(self.base_entry()),
             VideoCodec::Av1(config) => config.codec_string(),
             VideoCodec::Other(code) => CodecString::new(code.to_string()),
         }
@@ -525,6 +541,8 @@ mod tests {
         let hevc = track(*b"hvc1", VideoCodec::Hevc(main10()));
         assert_eq!(hevc.codec_string().as_str(), "hvc1.2.4.L153.B0");
         assert_eq!(hevc.bit_depth(), Some(10));
+        let dv_only = track(*b"dvh1", VideoCodec::Hevc(main10()));
+        assert_eq!(dv_only.codec_string().as_str(), "hvc1.2.4.L153.B0");
         let other = track(*b"mp4v", VideoCodec::Other(FourCc::new(*b"mp4v")));
         assert_eq!(other.codec_string().as_str(), "mp4v");
         assert_eq!(other.bit_depth(), None);

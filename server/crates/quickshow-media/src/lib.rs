@@ -1,20 +1,32 @@
 //! ISO-BMFF / MP4 parsing and probing.
 //!
-//! Reads only the metadata of an MP4 file (the `moov` box and the iTunes-style tags inside it),
-//! never the media data, and turns it into `quickshow-core` domain values: tracks with exact
-//! RFC 6381 codec strings, HDR information, subtitles, chapters and ViDL-style metadata.
-//! The parser treats every file as untrusted input.
+//! [`Probe`] reads only the metadata of an MP4 file — box headers, `ftyp` and `moov`, never
+//! the media data — and turns it into a [`quickshow_core::MediaInfo`]: tracks with exact
+//! RFC 6381 codec strings, HDR and Dolby Vision information, embedded subtitles, chapters and
+//! ViDL-style iTunes metadata with cover-art locations.
+//!
+//! The parser is QuickShow's own (decision Q-MEDIA-1) and treats every file as untrusted:
+//! all reads are bounds-checked, allocation sizes are validated against the data actually
+//! present and against [`ProbeLimits`], and damaged optional boxes are skipped rather than
+//! failing the file.
 
-/// Unit tests for the crate skeleton.
+mod atom;
+mod bytes;
+mod chapters;
+mod codec_config;
+mod error;
+mod genres;
+mod ilst;
+mod probe;
 #[cfg(test)]
-mod tests {
-    /// The crate is versioned by the workspace, so its version must equal the single version
-    /// reported by `quickshow_core::build_info`.
-    #[test]
-    fn crate_version_matches_workspace_version() {
-        assert_eq!(
-            env!("CARGO_PKG_VERSION"),
-            quickshow_core::build_info::VERSION
-        );
-    }
-}
+mod robustness;
+mod sample_entry;
+mod sample_table;
+mod source;
+#[cfg(test)]
+mod testutil;
+mod track;
+
+pub use error::{ProbeError, Result};
+pub use probe::{Probe, ProbeLimits};
+pub use source::ReadAt;

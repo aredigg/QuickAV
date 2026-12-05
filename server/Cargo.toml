@@ -31,6 +31,10 @@ publish = false
 # Internal crates are listed here as soon as another crate depends on them.
 quickshow-core = { path = "crates/quickshow-core" }
 
+# External crates — strictly well-known only; each is justified in TODO.md §2.
+thiserror = "2.0"
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+
 [workspace.lints.rust]
 # Every item — public and private, including tests — carries a doc comment (see clippy below).
 missing_docs = "deny"
@@ -57,6 +61,8 @@ dbg_macro = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 pedantic = { level = "warn", priority = -1 }
+# ISO-BMFF box names (mvhd/mdhd, trak/track) are the spec's own names and must stay as-is.
+similar_names = "allow"
 
 [profile.release]
 lto = "thin"

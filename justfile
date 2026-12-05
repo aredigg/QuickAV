@@ -4,7 +4,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # SSH host aliases of the UTM test VMs (override in the environment or ~/.ssh/config).
-alpine_vm := env("QS_ALPINE_VM", "quickshow-alpine")
+alpine_vm := env("QS_ALPINE_VM", "dev@192.168.64.5")
 freebsd_vm := env("QS_FREEBSD_VM", "quickshow-freebsd")
 
 # List the available recipes.

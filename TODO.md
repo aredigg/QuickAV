@@ -37,9 +37,14 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
 
 ## 3. Open / next
 
-### 3.1 Test VMs (manual, needs UTM)
+### 3.1 Test VMs
 
-Not set up yet — UTM is not installed on the dev Mac. Steps:
+- [x] **Alpine 3.25 (aarch64)** at `dev@192.168.64.5` (UTM): `apk add rust cargo rust-clippy
+      rustfmt gcc musl-dev sqlite-dev pkgconf rsync` — Rust 1.100.1, SQLite 3.54.1;
+      `just test-alpine` green.
+- [ ] **FreeBSD (latest, aarch64)** — not set up yet.
+
+Setup steps for a VM:
 
 1. Install UTM; create an **Alpine Linux (latest, aarch64)** VM and a **FreeBSD (latest,
    aarch64)** VM.

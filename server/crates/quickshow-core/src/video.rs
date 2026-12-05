@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use crate::{CodecString, FourCc};
 
 /// Chroma subsampling of a video stream.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Chroma {
     /// Luma only (4:0:0).
     Monochrome,
@@ -32,7 +32,7 @@ impl Chroma {
 }
 
 /// The `avcC` configuration of an H.264/AVC stream.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct AvcConfig {
     /// `AVCProfileIndication` (66 Baseline, 77 Main, 100 High, 110 High 10, …).
     pub profile: u8,
@@ -60,7 +60,7 @@ impl AvcConfig {
 }
 
 /// The `hvcC` configuration of an H.265/HEVC stream.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct HevcConfig {
     /// `general_profile_space` (0–3); almost always 0.
     pub profile_space: u8,
@@ -116,7 +116,7 @@ impl HevcConfig {
 }
 
 /// The `av1C` configuration of an AV1 stream.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Av1Config {
     /// `seq_profile` (0 Main, 1 High, 2 Professional).
     pub profile: u8,
@@ -147,7 +147,7 @@ impl Av1Config {
 }
 
 /// The Dolby Vision configuration (`dvcC`, `dvvC` or `dvwC` box).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct DolbyVisionConfig {
     /// `dv_profile` (5, 7, 8, 10, …).
     pub profile: u8,
@@ -198,7 +198,7 @@ impl DolbyVisionConfig {
 }
 
 /// The video codec of a track, with its parsed configuration.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum VideoCodec {
     /// H.264/AVC.
     Avc(AvcConfig),
@@ -211,7 +211,7 @@ pub enum VideoCodec {
 }
 
 /// The `colr` (`nclx`) colour description of a video track.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ColorInfo {
     /// Colour primaries (ITU-T H.273): 1 BT.709, 9 BT.2020, 12 P3-D65, …
     pub primaries: u16,
@@ -231,7 +231,7 @@ impl ColorInfo {
 }
 
 /// Static HDR mastering display metadata (`mdcv` box, SMPTE ST 2086).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct MasteringDisplay {
     /// Maximum display luminance in units of 0.0001 cd/m².
     pub max_luminance: u32,
@@ -240,7 +240,7 @@ pub struct MasteringDisplay {
 }
 
 /// Content light level information (`clli` box, CTA-861.3).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ContentLightLevel {
     /// Maximum content light level (MaxCLL) in cd/m².
     pub max_content: u16,
@@ -253,7 +253,7 @@ pub struct ContentLightLevel {
 /// Dolby Vision is not a variant here: it is carried as [`VideoTrack::dolby_vision`] on top
 /// of whatever the base signal is, because a profile 8.1 stream *is* HDR10 to a player
 /// without Dolby Vision.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum DynamicRange {
     /// Standard dynamic range.
     Sdr,
@@ -264,7 +264,7 @@ pub enum DynamicRange {
 }
 
 /// A frame rate as an exact fraction, e.g. 24000/1001.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct FrameRate {
     /// Frames per `denominator` seconds.
     pub numerator: u32,
@@ -294,7 +294,7 @@ impl FrameRate {
 }
 
 /// Everything QuickShow knows about one video track.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
 pub struct VideoTrack {
     /// The sample-entry code (`avc1`, `hvc1`, `hev1`, `av01`, `dvh1`, …).
     pub entry: FourCc,

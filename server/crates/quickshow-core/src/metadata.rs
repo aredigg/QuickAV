@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 /// The media kind from the `stik` tag.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum MediaKind {
     /// `stik` 0: Home Video (historically also "Movie").
     HomeVideo,
@@ -72,7 +72,7 @@ impl MediaKind {
 
 /// The resolution class from the `hdvd` tag. Display only — the real resolution comes from
 /// the video track.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ResolutionClass {
     /// `hdvd` 0: below 720 lines.
     Sd,
@@ -101,7 +101,7 @@ impl ResolutionClass {
 }
 
 /// The content advisory from the `rtng` tag.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Advisory {
     /// `rtng` 0: no advisory.
     None,
@@ -127,7 +127,7 @@ impl Advisory {
 }
 
 /// A "number of total" pair, as used by the track (`trkn`) and disc (`disk`) tags.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NumberOfTotal {
     /// The number of this track or disc, starting at 1.
     pub number: u32,
@@ -136,7 +136,7 @@ pub struct NumberOfTotal {
 }
 
 /// The image format of embedded cover art.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ImageFormat {
     /// JPEG (`data` type 13).
     Jpeg,
@@ -161,7 +161,7 @@ impl ImageFormat {
 /// The location of an embedded cover image inside the media file.
 ///
 /// The bytes are not kept in memory; the artwork endpoint reads them from the file on demand.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ArtworkRef {
     /// The image format.
     pub format: ImageFormat,
@@ -186,7 +186,7 @@ pub mod freeform {
 }
 
 /// All embedded metadata QuickShow reads from a file. Every field is optional.
-#[derive(Clone, PartialEq, Eq, Default, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq, Default, Debug)]
 pub struct Metadata {
     /// Title (`©nam`).
     pub title: Option<String>,

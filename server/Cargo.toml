@@ -30,10 +30,17 @@ publish = false
 [workspace.dependencies]
 # Internal crates are listed here as soon as another crate depends on them.
 quickshow-core = { path = "crates/quickshow-core" }
+quickshow-media = { path = "crates/quickshow-media" }
 
 # External crates — strictly well-known only; each is justified in TODO.md §2.
 thiserror = "2.0"
 proptest = { version = "1.12", default-features = false, features = ["std"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+rusqlite = "0.43"
+notify = "9.0"
+tempfile = "3.27"
 
 [workspace.lints.rust]
 # Every item — public and private, including tests — carries a doc comment (see clippy below).

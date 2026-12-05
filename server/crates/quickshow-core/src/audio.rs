@@ -3,7 +3,7 @@
 use crate::{CodecString, FourCc};
 
 /// The audio codec of a track, with what QuickShow needs from its configuration.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum AudioCodec {
     /// MPEG-4 AAC; `object_type` is the Audio Object Type (2 LC, 5 HE-AAC, 29 HE-AACv2, 42
     /// xHE-AAC, …) from the `AudioSpecificConfig`.
@@ -63,7 +63,7 @@ impl AudioCodec {
 }
 
 /// Everything QuickShow knows about one audio track.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct AudioTrack {
     /// The sample-entry code (`mp4a`, `ac-3`, `ec-3`, `alac`, `fLaC`, `Opus`, …).
     pub entry: FourCc,

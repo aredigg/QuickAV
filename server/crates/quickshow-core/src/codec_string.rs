@@ -8,7 +8,10 @@ use std::fmt;
 /// `video/mp4; codecs=\"…\"`?") and the strings the server compares against a client's
 /// announced capabilities. The server produces them from the parsed codec configuration, so
 /// they are exact rather than guessed from the sample-entry code alone.
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug,
+)]
+#[serde(transparent)]
 pub struct CodecString(String);
 
 impl CodecString {

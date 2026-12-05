@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::{AudioTrack, CodecString, Language, SubtitleTrack, VideoTrack};
 
 /// The type-specific part of a [`Track`].
-#[derive(Clone, PartialEq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
 pub enum TrackKind {
     /// A video track.
     Video(VideoTrack),
@@ -16,7 +16,7 @@ pub enum TrackKind {
 }
 
 /// One track of a media file.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
 pub struct Track {
     /// The track ID from the `tkhd` box; unique within the file.
     pub id: u32,

@@ -3,7 +3,8 @@
 use std::fs::File;
 use std::path::Path;
 
-use quickshow_core::{FourCc, MediaInfo, TrackKind};
+use quickshow_core::{Fingerprint, FourCc, MediaInfo, TrackKind};
+use sha2::{Digest, Sha256};
 
 use crate::atom::{Atom, BoxHeader};
 use crate::chapters::{parse_chpl, read_chapter_track};
@@ -22,10 +23,28 @@ const FIRST_BOX_TYPES: [&[u8; 4]; 9] = [
 /// Largest movie fragment header (`moof`) read while timing a fragmented file.
 const MAX_MOOF_SIZE: u64 = 16 * 1024 * 1024;
 
+/// The result of probing a file: its description and its content fingerprint.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Probed {
+    /// Tracks, metadata and chapters.
+    pub info: MediaInfo,
+    /// SHA-256 over the `moov` box body followed by the file size (64-bit big-endian):
+    /// stable across renames and moves, different after any re-tag or re-encode.
+    pub fingerprint: Fingerprint,
+}
+
+/// Computes the fingerprint of a file from its `moov` body and total size.
+fn fingerprint(moov: &[u8], file_size: u64) -> Fingerprint {
+    let mut hasher = Sha256::new();
+    hasher.update(moov);
+    hasher.update(file_size.to_be_bytes());
+    Fingerprint(hasher.finalize().into())
+}
+
 /// A fragmented file whose `moov` has been read and whose fragments are being timed.
 struct FragmentedFile {
-    /// What the `moov` box described.
-    info: MediaInfo,
+    /// What the `moov` box described, with the file's fingerprint.
+    probed: Probed,
     /// Media timescale per track ID.
     timescales: Vec<(u32, u32)>,
     /// Sample timing collected from the fragments.
@@ -38,7 +57,8 @@ pub struct ProbeLimits {
     /// Largest `moov` box read into memory. Long 8K files have large sample tables
     /// (tens of MB); the default of 256 MiB leaves ample room.
     pub max_moov_size: u64,
-    /// Most top-level boxes scanned while looking for `moov`.
+    /// Most top-level boxes scanned while looking for `moov` (and, in fragmented files,
+    /// while timing the fragments).
     pub max_top_level_boxes: usize,
     /// Most tracks parsed from one file.
     pub max_tracks: usize,
@@ -62,8 +82,9 @@ impl Default for ProbeLimits {
 /// Reads MP4 files into [`MediaInfo`] values.
 ///
 /// Only box headers, the `ftyp` box and the `moov` box are read (plus the tiny samples of a
-/// chapter track), never the media data, so probing a 100 GB 8K file costs the same as a
-/// small one. `moov` may come before or after the media data.
+/// chapter track, and the `moof` headers of a fragmented file), never the media data, so
+/// probing a 100 GB 8K file costs about the same as a small one. `moov` may come before or
+/// after the media data.
 ///
 /// ```no_run
 /// use quickshow_media::Probe;
@@ -93,17 +114,28 @@ impl Probe {
         self.limits
     }
 
-    /// Opens and probes the file at `path`.
+    /// Opens and probes the file at `path`, returning only its description.
     ///
     /// # Errors
     ///
     /// Fails when the file cannot be opened or read, or for the reasons listed on
-    /// [`probe`](Self::probe).
+    /// [`probe_full`](Self::probe_full).
     pub fn probe_path(&self, path: &Path) -> Result<MediaInfo> {
         self.probe(&File::open(path)?)
     }
 
-    /// Probes an MP4 file from any random-access source.
+    /// Probes an MP4 file and returns only its description (see
+    /// [`probe_full`](Self::probe_full)).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`probe_full`](Self::probe_full).
+    pub fn probe<S: ReadAt + ?Sized>(&self, source: &S) -> Result<MediaInfo> {
+        self.probe_full(source).map(|probed| probed.info)
+    }
+
+    /// Probes an MP4 file from any random-access source, returning its description and
+    /// its content [`Fingerprint`].
     ///
     /// # Errors
     ///
@@ -111,7 +143,7 @@ impl Probe {
     /// [`ProbeError::MissingMoov`] when no `moov` box exists, [`ProbeError::MoovTooLarge`]
     /// or [`ProbeError::LimitExceeded`] when a limit is hit, structural errors from the
     /// `moov` content, and I/O errors from the source.
-    pub fn probe<S: ReadAt + ?Sized>(&self, source: &S) -> Result<MediaInfo> {
+    pub fn probe_full<S: ReadAt + ?Sized>(&self, source: &S) -> Result<Probed> {
         let length = source.len()?;
         let mut offset = 0_u64;
         let mut major_brand = None;
@@ -166,16 +198,20 @@ impl Probe {
                     };
                     let (mut info, timescales, timing) = self.parse_moov(source, &moov)?;
                     info.major_brand = major_brand;
+                    let probed = Probed {
+                        info,
+                        fingerprint: fingerprint(&body, length),
+                    };
                     match timing {
                         // Keep scanning: the timing lives in the fragments that follow.
                         Some(timing) => {
                             fragmented = Some(FragmentedFile {
-                                info,
+                                probed,
                                 timescales,
                                 timing,
                             });
                         }
-                        None => return Ok(info),
+                        None => return Ok(probed),
                     }
                 }
                 b"moof" if body_length <= MAX_MOOF_SIZE => {
@@ -208,12 +244,13 @@ impl Probe {
     /// Completes a fragmented file: track durations from the fragment timing, the file
     /// duration from the latest track end, and video frame rates from the dominant sample
     /// duration.
-    fn finish_fragmented(file: FragmentedFile) -> MediaInfo {
+    fn finish_fragmented(file: FragmentedFile) -> Probed {
         let FragmentedFile {
-            mut info,
+            mut probed,
             timescales,
             timing,
         } = file;
+        let info = &mut probed.info;
         let timescale_of = |id: u32| {
             timescales
                 .iter()
@@ -240,7 +277,7 @@ impl Probe {
         if info.duration.is_none() {
             info.duration = info.tracks.iter().filter_map(|track| track.duration).max();
         }
-        info
+        probed
     }
 
     /// Interprets a `moov` box: movie header, tracks, metadata and chapters.
@@ -460,6 +497,23 @@ mod tests {
         assert_eq!(info.tracks[0].codec_string().as_str(), "avc1.640028");
         assert_eq!(info.tracks[1].as_audio().unwrap().channels, Some(6));
         assert_eq!(info.category(), Some(Category::Movies));
+    }
+
+    /// The fingerprint depends on `moov` and size only: the same bytes give the same
+    /// fingerprint; a different size or different track data gives another one.
+    #[test]
+    fn fingerprint_tracks_content() {
+        let probe = Probe::default();
+        let base = file(&[trak(1, *b"vide", avc_entry(), vec![])]);
+        let first = probe.probe_full(&base).unwrap().fingerprint;
+        assert_eq!(probe.probe_full(&base.clone()).unwrap().fingerprint, first);
+
+        let mut grown = base.clone();
+        grown.extend_from_slice(&bx(*b"free", &[0; 8]));
+        assert_ne!(probe.probe_full(&grown).unwrap().fingerprint, first);
+
+        let other = file(&[trak(2, *b"vide", avc_entry(), vec![])]);
+        assert_ne!(probe.probe_full(&other).unwrap().fingerprint, first);
     }
 
     /// A chapter track referenced by `tref`/`chap` is removed from the track list.

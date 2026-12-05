@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phase 0 done; Phase 1 in progress** (core ✓, media ✓, library next). The plan and every decision are in
+Status: **Phases 0 and 1 done** (core, media, library). 128 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -52,6 +52,26 @@ dependencies admitted, and what is still open.
 - [x] Fixtures: `scripts/fixtures/make.sh` (ffmpeg + `tag.py` for ViDL tags), 11 files,
       436 KB, committed; expectations cross-checked with `ffprobe`.
 
+### 1.4 Phase 1 — library (`quickshow-library`)
+
+- [x] `FileSystem` trait (real `OsFileSystem`, in-memory `MemoryFileSystem` with symlinks
+      and mtimes) and an injectable `Clock`.
+- [x] `Scanner`: several roots, `.mp4`/`.m4v`/`.m4a`, hidden entries skipped, symlinks
+      followed only inside the roots, loops and duplicate links detected, real paths win.
+- [x] SQLite index (system `libsqlite3`, ≥ 3.35 checked at open, schema versioned via
+      `user_version`, WAL): items with stable `AUTOINCREMENT` IDs, raw-byte paths
+      (non-UTF-8 safe), stored `MediaInfo` JSON, indexed view columns, failure memory,
+      change log.
+- [x] Reconciliation: unchanged files not re-probed (size + mtime), in-place changes keep
+      their ID, renames/moves/restores matched by fingerprint (SHA-256 of `moov` + size),
+      vanished items kept 30 days then purged, duplicates reported and hideable, parallel
+      probing without holding the database lock.
+- [x] Views: category counts, Movies/Standalone grids, Show → Season → Episode, Channel →
+      groupings/episodes, albums/tracks, artists, music videos, recently added, search.
+- [x] Change detection: `Watch` with OS notifications (FSEvents/inotify/kqueue via
+      `notify`), debounced batches, rescan on lost events, periodic fallback, daily safety
+      net; real-filesystem test passes on macOS and Alpine.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -60,6 +80,11 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
 |---|---|---|
 | `thiserror` 2 | `quickshow-media` | Derives `std::error::Error`/`Display` for error enums; de-facto standard, no runtime cost. |
 | `proptest` 1 (dev) | `quickshow-media` | Property tests: the parser must never panic on hostile bytes. Default features off. |
+| `sha2` 0.11 | `quickshow-media` | SHA-256 content fingerprints (RustCrypto). |
+| `serde` 1 + `serde_json` 1 | `quickshow-core`, `quickshow-library` | Stores probe results in the index; will also serve the JSON API. |
+| `rusqlite` 0.43 | `quickshow-library` | SQLite access, linked to the system `libsqlite3` (decision Q-LIB-11). |
+| `notify` 9 | `quickshow-library` | OS file notifications (FSEvents, inotify, kqueue). License CC0-1.0; pulls `xxhash-rust` (BSL-1.0) — both added to the `deny.toml` allow list. |
+| `tempfile` 3 (dev) | `quickshow-library` | Temporary directories for real-filesystem tests. |
 
 ## 3. Open / next
 
@@ -102,6 +127,17 @@ Setup steps for a VM:
 - AVC bit depth/chroma for high profiles without the `avcC` extension stays unknown (would
   need SPS parsing).
 
-### 3.4 Next
+### 3.4 Known gaps (library)
 
-Phase 1 — `quickshow-library`: scanning, SQLite index, identity, change detection, views.
+- **Duplicate removal command** (`quickshowd duplicates --list/--remove`) belongs to the
+  daemon (Phase 2); the library already lists and hides duplicates.
+- **Retag + move in one step** (ViDL's retag changes `moov`) is seen as remove + add: the
+  item gets a new ID. Path-only renames and content-only changes are handled.
+- **Search** uses substring matching; FTS5 can replace it if libraries get very large.
+- **Per-device state** (resume, watched, favourites) tables come with the API in Phase 2.
+- **FreeBSD** watcher (kqueue / inotify on 15+) is untested until the FreeBSD VM exists.
+
+### 3.5 Next
+
+Phase 2 — HTTP server, native JSON API, capability matching, `MediaServer`, `quickshowd`;
+starts with its Q&A step.

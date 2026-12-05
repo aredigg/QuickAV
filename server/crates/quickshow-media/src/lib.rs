@@ -29,5 +29,5 @@ mod testutil;
 mod track;
 
 pub use error::{ProbeError, Result};
-pub use probe::{Probe, ProbeLimits};
+pub use probe::{Probe, ProbeLimits, Probed};
 pub use source::ReadAt;

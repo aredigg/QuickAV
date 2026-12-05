@@ -5,4 +5,4 @@ allow-print-in-tests = true
 allow-dbg-in-tests = true
 
 # Product and protocol names written as plain words in documentation; ".." keeps the defaults.
-doc-valid-idents = ["QuickShow", "ApusDLNA", "ViDL", "UPnP", "ContentDirectory", "ConnectionManager", "DIDL-Lite", "FreeBSD", "MediaServer", "MPEG-4", "YouTube", "WebVTT", "MaxCLL", "MaxFALL", "HDR10", "iTunes", "macOS", "tvOS", "iOS", "iPadOS", "SQLite", "AVFoundation", "VideoToolbox", "OpenRC", "QuickTime", "ID3v1", "AudioToolbox", ".."]
+doc-valid-idents = ["QuickShow", "ApusDLNA", "ViDL", "UPnP", "ContentDirectory", "ConnectionManager", "DIDL-Lite", "FreeBSD", "MediaServer", "MPEG-4", "YouTube", "WebVTT", "MaxCLL", "MaxFALL", "HDR10", "iTunes", "macOS", "tvOS", "iOS", "iPadOS", "SQLite", "AVFoundation", "VideoToolbox", "OpenRC", "QuickTime", "ID3v1", "AudioToolbox", "AppleDouble", "FSEvents", ".."]

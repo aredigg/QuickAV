@@ -3,7 +3,9 @@
 use crate::{MediaInfo, MediaKind};
 
 /// The top-level library categories shown by every client.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug,
+)]
 pub enum Category {
     /// Movies (`stik` 9): a flat grid, straight to the item.
     Movies,

@@ -6,7 +6,10 @@ use std::fmt;
 /// tag (`en-US`, `nb-NO`) from the `elng` box when one is present.
 ///
 /// The undetermined code `und` is never stored; a missing language is `None` on the track.
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug,
+)]
+#[serde(transparent)]
 pub struct Language(String);
 
 impl Language {

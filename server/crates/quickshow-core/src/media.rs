@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::{AudioTrack, Category, Chapter, FourCc, Metadata, SubtitleTrack, Track, VideoTrack};
 
 /// Everything the probe learned about one MP4 file: tracks, metadata and chapters.
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug, Default)]
 pub struct MediaInfo {
     /// The `ftyp` major brand (`isom`, `mp42`, `M4V `, `M4A `, …), when present.
     pub major_brand: Option<FourCc>,

@@ -1,19 +1,27 @@
-//! The media library.
+//! The QuickShow media library.
 //!
-//! Scans the configured media roots, keeps the persistent SQLite index (stable object IDs,
-//! per-device state), detects changes through OS file notifications or periodic rescans, and
-//! derives the metadata-driven categories: Movies, Shows, Channels, Standalone and Music.
+//! [`Library`] scans the configured media roots ([`Scanner`]), keeps the persistent SQLite
+//! index with stable object IDs and per-file fingerprints, carries IDs across renames and
+//! moves, detects changes ([`Watch`]: OS notifications or periodic rescans) and serves the
+//! metadata-driven views of the five categories: Movies, Shows, Channels, Standalone and
+//! Music.
+//!
+//! The filesystem ([`FileSystem`]) and the clock ([`Clock`]) are injected, so every
+//! behaviour can be tested with [`MemoryFileSystem`] and a fixed clock.
 
-/// Unit tests for the crate skeleton.
-#[cfg(test)]
-mod tests {
-    /// The crate is versioned by the workspace, so its version must equal the single version
-    /// reported by `quickshow_core::build_info`.
-    #[test]
-    fn crate_version_matches_workspace_version() {
-        assert_eq!(
-            env!("CARGO_PKG_VERSION"),
-            quickshow_core::build_info::VERSION
-        );
-    }
-}
+mod error;
+mod fs;
+mod index;
+mod library;
+mod model;
+mod scan;
+mod watch;
+
+pub use error::{LibraryError, Result};
+pub use fs::{DirEntry, EntryKind, FileMeta, FileSystem, MemoryFileSystem, OsFileSystem};
+pub use library::{Clock, Library, LibraryOptions, SystemClock};
+pub use model::{
+    Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, Page, ScanReport,
+};
+pub use scan::{MEDIA_EXTENSIONS, ScanResult, ScannedFile, Scanner};
+pub use watch::{ChangeBatch, Watch, WatchMode, WatchOptions, collect_batch};

@@ -3,7 +3,7 @@
 use crate::{CodecString, FourCc};
 
 /// The format of an embedded subtitle track.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum SubtitleFormat {
     /// 3GPP timed text (`tx3g`, also called `mov_text`) — what ffmpeg and ViDL write.
     Tx3g,
@@ -16,7 +16,7 @@ pub enum SubtitleFormat {
 }
 
 /// Everything QuickShow knows about one subtitle track.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct SubtitleTrack {
     /// The sample-entry code (`tx3g`, `wvtt`, `stpp`, …).
     pub entry: FourCc,

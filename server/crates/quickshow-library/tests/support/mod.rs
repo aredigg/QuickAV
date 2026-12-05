@@ -156,6 +156,14 @@ pub(crate) fn mp4(tags: &[Tag<'_>], audio_only: bool, salt: u32) -> Vec<u8> {
     file
 }
 
+/// Like [`mp4`], followed by an `mdat` box holding `media` — the media data the
+/// fingerprint is computed from.
+pub(crate) fn mp4_with_media(tags: &[Tag<'_>], media: &[u8]) -> Vec<u8> {
+    let mut file = mp4(tags, false, 0);
+    file.extend(bx(*b"mdat", media));
+    file
+}
+
 /// Reads a committed media fixture.
 pub(crate) fn fixture(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

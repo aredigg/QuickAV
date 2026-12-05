@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done** (core, media, library). 128 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done** (core, media, library). 131 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -63,8 +63,9 @@ dependencies admitted, and what is still open.
       (non-UTF-8 safe), stored `MediaInfo` JSON, indexed view columns, failure memory,
       change log.
 - [x] Reconciliation: unchanged files not re-probed (size + mtime), in-place changes keep
-      their ID, renames/moves/restores matched by fingerprint (SHA-256 of `moov` + size),
-      vanished items kept 30 days then purged, duplicates reported and hideable, parallel
+      their ID, renames/moves/restores matched by fingerprint (SHA-256 of sampled media data),
+      vanished items kept 30 days then purged, fingerprints sampled from the media data so
+      retag + move keeps the ID (Q-LIB-12), duplicates reported and hideable, parallel
       probing without holding the database lock.
 - [x] Views: category counts, Movies/Standalone grids, Show → Season → Episode, Channel →
       groupings/episodes, albums/tracks, artists, music videos, recently added, search.
@@ -129,12 +130,11 @@ Setup steps for a VM:
 
 ### 3.4 Known gaps (library)
 
-- **Duplicate removal command** (`quickshowd duplicates --list/--remove`) belongs to the
-  daemon (Phase 2); the library already lists and hides duplicates.
-- **Retag + move in one step** (ViDL's retag changes `moov`) is seen as remove + add: the
-  item gets a new ID. Path-only renames and content-only changes are handled.
+- **Duplicate removal** goes into the separate `quickshow-admin` tool (decision Q-ADMIN-1);
+  the library already lists and hides duplicates.
 - **Search** uses substring matching; FTS5 can replace it if libraries get very large.
-- **Per-device state** (resume, watched, favourites) tables come with the API in Phase 2.
+- **Profile state** (resume, watched, favourites per profile, Q-STATE-1) comes with the API
+  in Phase 2.
 - **FreeBSD** watcher (kqueue / inotify on 15+) is untested until the FreeBSD VM exists.
 
 ### 3.5 Next

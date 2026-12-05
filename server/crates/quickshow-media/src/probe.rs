@@ -28,27 +28,102 @@ const MAX_MOOF_SIZE: u64 = 16 * 1024 * 1024;
 pub struct Probed {
     /// Tracks, metadata and chapters.
     pub info: MediaInfo,
-    /// SHA-256 over the `moov` box body followed by the file size (64-bit big-endian):
-    /// stable across renames and moves, different after any re-tag or re-encode.
+    /// The content fingerprint (see [`Probe::probe_full`]): stable across renames, moves
+    /// and retagging, different for different media data.
     pub fingerprint: Fingerprint,
 }
 
-/// Computes the fingerprint of a file from its `moov` body and total size.
-fn fingerprint(moov: &[u8], file_size: u64) -> Fingerprint {
+/// Size of each sample of the media data hashed into a fingerprint.
+const FINGERPRINT_SAMPLE: u64 = 1024 * 1024;
+/// Media data up to this size is hashed completely instead of sampled.
+const FINGERPRINT_FULL_LIMIT: u64 = 3 * FINGERPRINT_SAMPLE;
+/// Domain tag of media-data fingerprints (version 1).
+const FINGERPRINT_MEDIA_TAG: &[u8] = b"quickshow-fingerprint-media-v1";
+/// Domain tag of the fallback fingerprint for files without media data.
+const FINGERPRINT_MOOV_TAG: &[u8] = b"quickshow-fingerprint-moov-v1";
+
+/// The media data of a file: the bodies of its `mdat` boxes, in file order, seen as one
+/// logical byte sequence.
+#[derive(Clone, Default, Debug)]
+struct MediaData {
+    /// `(file offset, length)` of each `mdat` body.
+    extents: Vec<(u64, u64)>,
+}
+
+impl MediaData {
+    /// Total length of the media data in bytes.
+    fn len(&self) -> u64 {
+        self.extents.iter().map(|&(_, length)| length).sum()
+    }
+
+    /// Reads `length` bytes at logical position `start` of the media data, crossing `mdat`
+    /// boundaries as needed, and feeds them to the hasher.
+    fn hash_range<S: ReadAt + ?Sized>(
+        &self,
+        source: &S,
+        start: u64,
+        length: u64,
+        hasher: &mut Sha256,
+    ) -> Result<()> {
+        let mut position = start;
+        let end = start.saturating_add(length);
+        let mut base = 0_u64;
+        for &(offset, extent) in &self.extents {
+            let extent_end = base + extent;
+            if position < extent_end && position < end {
+                let take = (extent_end.min(end)) - position;
+                let chunk = source.read_vec_at(offset + (position - base), take)?;
+                hasher.update(&chunk);
+                position += take;
+            }
+            base = extent_end;
+        }
+        Ok(())
+    }
+
+    /// Computes the media-data fingerprint: SHA-256 over a domain tag, the total length,
+    /// and either all media bytes (small files) or three samples at the start, middle and
+    /// end. Returns `None` when the file has no media data.
+    fn fingerprint<S: ReadAt + ?Sized>(&self, source: &S) -> Result<Option<Fingerprint>> {
+        let total = self.len();
+        if total == 0 {
+            return Ok(None);
+        }
+        let mut hasher = Sha256::new();
+        hasher.update(FINGERPRINT_MEDIA_TAG);
+        hasher.update(total.to_be_bytes());
+        if total <= FINGERPRINT_FULL_LIMIT {
+            self.hash_range(source, 0, total, &mut hasher)?;
+        } else {
+            let middle = total / 2 - FINGERPRINT_SAMPLE / 2;
+            for start in [0, middle, total - FINGERPRINT_SAMPLE] {
+                self.hash_range(source, start, FINGERPRINT_SAMPLE, &mut hasher)?;
+            }
+        }
+        Ok(Some(Fingerprint(hasher.finalize().into())))
+    }
+}
+
+/// The fallback fingerprint for files without media data: SHA-256 over a domain tag, the
+/// `moov` body and the file size.
+fn moov_fingerprint(moov: &[u8], file_size: u64) -> Fingerprint {
     let mut hasher = Sha256::new();
+    hasher.update(FINGERPRINT_MOOV_TAG);
     hasher.update(moov);
     hasher.update(file_size.to_be_bytes());
     Fingerprint(hasher.finalize().into())
 }
 
-/// A fragmented file whose `moov` has been read and whose fragments are being timed.
-struct FragmentedFile {
-    /// What the `moov` box described, with the file's fingerprint.
-    probed: Probed,
+/// A parsed `moov` box waiting for the rest of the top-level scan.
+struct ParsedMovie {
+    /// What the `moov` box described.
+    info: MediaInfo,
     /// Media timescale per track ID.
     timescales: Vec<(u32, u32)>,
-    /// Sample timing collected from the fragments.
-    timing: FragmentTiming,
+    /// Fragment timing to collect, for fragmented files that need it.
+    timing: Option<FragmentTiming>,
+    /// The `moov` body, for the fallback fingerprint.
+    moov: Vec<u8>,
 }
 
 /// Safety limits applied while probing untrusted files.
@@ -137,6 +212,12 @@ impl Probe {
     /// Probes an MP4 file from any random-access source, returning its description and
     /// its content [`Fingerprint`].
     ///
+    /// The fingerprint is SHA-256 over the media data (`mdat` payloads): all of it when it
+    /// is at most 3 MiB, otherwise three 1 MiB samples at its start, middle and end, plus its
+    /// total length. Tags live in `moov`, so retagging, renaming or moving a file keeps the
+    /// fingerprint (decision Q-LIB-12). A file without media data falls back to hashing its
+    /// `moov` box and size.
+    ///
     /// # Errors
     ///
     /// [`ProbeError::NotMp4`] when the source does not start with an ISO-BMFF box,
@@ -149,7 +230,8 @@ impl Probe {
         let mut major_brand = None;
         let mut boxes = 0_usize;
         let mut header_buf = [0_u8; BoxHeader::MAX_LEN];
-        let mut fragmented: Option<FragmentedFile> = None;
+        let mut movie: Option<ParsedMovie> = None;
+        let mut media = MediaData::default();
 
         while offset + 8 <= length {
             boxes += 1;
@@ -163,6 +245,8 @@ impl Probe {
             let header = match BoxHeader::parse(header_bytes) {
                 Ok(header) => header,
                 Err(_) if offset == 0 => return Err(ProbeError::NotMp4),
+                // Trailing garbage after the movie is tolerated; the movie is complete.
+                Err(_) if movie.is_some() => break,
                 Err(error) => return Err(error),
             };
             if offset == 0
@@ -173,84 +257,102 @@ impl Probe {
             }
             let size = header.size.unwrap_or(length - offset);
             let body_offset = offset + header.header_len;
-            let body_length = size - header.header_len;
+            // A box claiming to extend past the file is cut at the end of the file.
+            let body_length = (size - header.header_len).min(length.saturating_sub(body_offset));
             match &header.kind.0 {
                 b"ftyp" if body_length >= 4 => {
                     let mut brand = [0_u8; 4];
                     source.read_exact_at(&mut brand, body_offset)?;
                     major_brand = Some(FourCc::new(brand));
                 }
-                b"moov" => {
-                    if body_length > self.limits.max_moov_size {
-                        return Err(ProbeError::MoovTooLarge {
-                            size: body_length,
-                            limit: self.limits.max_moov_size,
-                        });
-                    }
-                    if body_offset + body_length > length {
-                        return Err(ProbeError::Truncated("moov"));
-                    }
-                    let body = source.read_vec_at(body_offset, body_length)?;
-                    let moov = Atom {
-                        kind: header.kind,
-                        body: &body,
-                        offset: body_offset,
-                    };
-                    let (mut info, timescales, timing) = self.parse_moov(source, &moov)?;
-                    info.major_brand = major_brand;
-                    let probed = Probed {
-                        info,
-                        fingerprint: fingerprint(&body, length),
-                    };
-                    match timing {
-                        // Keep scanning: the timing lives in the fragments that follow.
-                        Some(timing) => {
-                            fragmented = Some(FragmentedFile {
-                                probed,
-                                timescales,
-                                timing,
-                            });
-                        }
-                        None => return Ok(probed),
-                    }
+                b"moov" if movie.is_none() => {
+                    let declared = size - header.header_len;
+                    movie = Some(self.read_movie(source, body_offset, declared, length)?);
                 }
+                b"mdat" => media.extents.push((body_offset, body_length)),
                 b"moof" if body_length <= MAX_MOOF_SIZE => {
-                    if let Some(file) = &mut fragmented {
+                    if let Some(ParsedMovie {
+                        timing: Some(timing),
+                        ..
+                    }) = &mut movie
+                    {
                         let body = source.read_vec_at(body_offset, body_length)?;
-                        let moof = Atom {
+                        timing.add_moof(&Atom {
                             kind: header.kind,
                             body: &body,
                             offset: body_offset,
-                        };
-                        file.timing.add_moof(&moof);
+                        });
                     }
                 }
                 _ => {}
             }
-            offset = offset
-                .checked_add(size)
-                .ok_or(ProbeError::Malformed("box size"))?;
+            match offset.checked_add(size) {
+                Some(next) => offset = next,
+                None if movie.is_some() => break,
+                None => return Err(ProbeError::Malformed("box size")),
+            }
         }
-        if let Some(file) = fragmented {
-            return Ok(Self::finish_fragmented(file));
+
+        let Some(movie) = movie else {
+            return Err(if boxes == 0 {
+                ProbeError::NotMp4
+            } else {
+                ProbeError::MissingMoov
+            });
+        };
+        let fingerprint = match media.fingerprint(source)? {
+            Some(fingerprint) => fingerprint,
+            None => moov_fingerprint(&movie.moov, length),
+        };
+        let mut info = movie.info;
+        info.major_brand = major_brand;
+        if let Some(timing) = movie.timing {
+            Self::finish_fragmented(&mut info, &movie.timescales, &timing);
         }
-        if boxes == 0 {
-            Err(ProbeError::NotMp4)
-        } else {
-            Err(ProbeError::MissingMoov)
+        Ok(Probed { info, fingerprint })
+    }
+
+    /// Reads and parses the `moov` body of `declared` bytes at `body_offset`.
+    ///
+    /// # Errors
+    ///
+    /// [`ProbeError::MoovTooLarge`] above the limit, [`ProbeError::Truncated`] when the box
+    /// runs past the end of the file, and errors from parsing its content.
+    fn read_movie<S: ReadAt + ?Sized>(
+        &self,
+        source: &S,
+        body_offset: u64,
+        declared: u64,
+        length: u64,
+    ) -> Result<ParsedMovie> {
+        if declared > self.limits.max_moov_size {
+            return Err(ProbeError::MoovTooLarge {
+                size: declared,
+                limit: self.limits.max_moov_size,
+            });
         }
+        if body_offset.saturating_add(declared) > length {
+            return Err(ProbeError::Truncated("moov"));
+        }
+        let body = source.read_vec_at(body_offset, declared)?;
+        let moov = Atom {
+            kind: FourCc::new(*b"moov"),
+            body: &body,
+            offset: body_offset,
+        };
+        let (info, timescales, timing) = self.parse_moov(source, &moov)?;
+        Ok(ParsedMovie {
+            info,
+            timescales,
+            timing,
+            moov: body,
+        })
     }
 
     /// Completes a fragmented file: track durations from the fragment timing, the file
     /// duration from the latest track end, and video frame rates from the dominant sample
     /// duration.
-    fn finish_fragmented(file: FragmentedFile) -> Probed {
-        let FragmentedFile {
-            mut probed,
-            timescales,
-            timing,
-        } = file;
-        let info = &mut probed.info;
+    fn finish_fragmented(info: &mut MediaInfo, timescales: &[(u32, u32)], timing: &FragmentTiming) {
         let timescale_of = |id: u32| {
             timescales
                 .iter()
@@ -277,7 +379,6 @@ impl Probe {
         if info.duration.is_none() {
             info.duration = info.tracks.iter().filter_map(|track| track.duration).max();
         }
-        probed
     }
 
     /// Interprets a `moov` box: movie header, tracks, metadata and chapters.
@@ -499,21 +600,99 @@ mod tests {
         assert_eq!(info.category(), Some(Category::Movies));
     }
 
-    /// The fingerprint depends on `moov` and size only: the same bytes give the same
-    /// fingerprint; a different size or different track data gives another one.
+    /// Builds a file with the given track ID (changes `moov`, like a retag) and media data.
+    fn file_with_media(track_id: u32, media: &[u8]) -> Vec<u8> {
+        let mut data = file(&[trak(track_id, *b"vide", avc_entry(), vec![])]);
+        data.extend_from_slice(&bx(*b"mdat", media));
+        data
+    }
+
+    /// The fingerprint follows the media data: a retag (different `moov`) or moving the
+    /// data keeps it; different media data changes it.
     #[test]
-    fn fingerprint_tracks_content() {
+    fn fingerprint_follows_media_data() {
         let probe = Probe::default();
-        let base = file(&[trak(1, *b"vide", avc_entry(), vec![])]);
-        let first = probe.probe_full(&base).unwrap().fingerprint;
-        assert_eq!(probe.probe_full(&base.clone()).unwrap().fingerprint, first);
+        let media = vec![7_u8; 4096];
+        let first = probe
+            .probe_full(&file_with_media(1, &media))
+            .unwrap()
+            .fingerprint;
+        assert_eq!(
+            probe
+                .probe_full(&file_with_media(2, &media))
+                .unwrap()
+                .fingerprint,
+            first
+        );
 
-        let mut grown = base.clone();
-        grown.extend_from_slice(&bx(*b"free", &[0; 8]));
-        assert_ne!(probe.probe_full(&grown).unwrap().fingerprint, first);
+        let mut other = media.clone();
+        other[100] = 8;
+        assert_ne!(
+            probe
+                .probe_full(&file_with_media(1, &other))
+                .unwrap()
+                .fingerprint,
+            first
+        );
+    }
 
-        let other = file(&[trak(2, *b"vide", avc_entry(), vec![])]);
-        assert_ne!(probe.probe_full(&other).unwrap().fingerprint, first);
+    /// Large media data is sampled at start, middle and end; bytes between the samples do
+    /// not affect the fingerprint, bytes inside them do.
+    #[test]
+    fn large_media_is_sampled() {
+        let probe = Probe::default();
+        let size = 8 * 1024 * 1024;
+        let media = vec![1_u8; size];
+        let base = probe
+            .probe_full(&file_with_media(1, &media))
+            .unwrap()
+            .fingerprint;
+
+        let mut outside = media.clone();
+        outside[2 * 1024 * 1024] = 9; // between the first and middle samples
+        assert_eq!(
+            probe
+                .probe_full(&file_with_media(1, &outside))
+                .unwrap()
+                .fingerprint,
+            base
+        );
+
+        for position in [10, size / 2, size - 10] {
+            let mut inside = media.clone();
+            inside[position] = 9;
+            assert_ne!(
+                probe
+                    .probe_full(&file_with_media(1, &inside))
+                    .unwrap()
+                    .fingerprint,
+                base,
+                "byte {position}"
+            );
+        }
+    }
+
+    /// Without media data the fingerprint falls back to `moov` and size.
+    #[test]
+    fn fingerprint_without_media_uses_moov() {
+        let probe = Probe::default();
+        let bare = |id| {
+            let mut data = cat(&[bx(*b"ftyp", b"isom")]);
+            let mvhd = full(
+                *b"mvhd",
+                0,
+                0,
+                &cat(&[vec![0; 8], be32(600), be32(600), vec![0; 80]]),
+            );
+            data.extend(bx(
+                *b"moov",
+                &cat(&[mvhd, trak(id, *b"vide", avc_entry(), vec![])]),
+            ));
+            data
+        };
+        let first = probe.probe_full(&bare(1)).unwrap().fingerprint;
+        assert_eq!(probe.probe_full(&bare(1)).unwrap().fingerprint, first);
+        assert_ne!(probe.probe_full(&bare(2)).unwrap().fingerprint, first);
     }
 
     /// A chapter track referenced by `tref`/`chap` is removed from the track list.

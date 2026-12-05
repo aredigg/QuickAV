@@ -12,7 +12,7 @@ use quickshow_core::Category;
 use quickshow_library::{
     ChangeKind, Library, LibraryOptions, MemoryFileSystem, OsFileSystem, SystemClock,
 };
-use support::{Tag, TestClock, fixture, library, mp4};
+use support::{Tag, TestClock, fixture, library, mp4, mp4_with_media};
 
 /// A movie file with a title, distinct per `salt`.
 fn movie(title: &str, salt: u32) -> Vec<u8> {
@@ -99,6 +99,32 @@ fn rename_and_move_keep_id() {
         kinds,
         [ChangeKind::Added, ChangeKind::Moved, ChangeKind::Moved]
     );
+}
+
+/// Retagging and moving a file in one step (ViDL's retag, then reorganising folders) keeps
+/// its ID, because the fingerprint follows the media data, not the tags.
+#[test]
+fn retag_and_move_keep_id() {
+    let fs = Arc::new(MemoryFileSystem::new());
+    let media = vec![42_u8; 10_000];
+    fs.add_file(
+        "/media/in/video.mp4",
+        mp4_with_media(&[Tag::Text(*b"\xA9nam", "Old Title")], &media),
+        100,
+    );
+    let library = library(&fs, &TestClock::at(1_000));
+    library.scan_all().unwrap();
+    let id = id_of(&library, "old title");
+
+    fs.remove("/media/in/video.mp4");
+    fs.add_file(
+        "/media/sorted/video.mp4",
+        mp4_with_media(&[Tag::Text(*b"\xA9nam", "New Title")], &media),
+        200,
+    );
+    let report = library.scan_all().unwrap();
+    assert_eq!((report.moved, report.added, report.removed), (1, 0, 0));
+    assert_eq!(id_of(&library, "new title"), id);
 }
 
 /// A removed file disappears from views but returns with its old ID; after the retention

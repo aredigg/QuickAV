@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use quickshow_core::Category;
 use quickshow_library::{
-    ChangeKind, Library, LibraryOptions, MemoryFileSystem, OsFileSystem, SystemClock,
+    Access, ChangeKind, Library, LibraryOptions, MemoryFileSystem, OsFileSystem, SystemClock,
 };
 use support::{Tag, TestClock, fixture, library, mp4, mp4_with_media};
 
@@ -25,7 +25,7 @@ fn movie(title: &str, salt: u32) -> Vec<u8> {
 
 /// Finds the ID of the only item with the given title.
 fn id_of(library: &Library, title: &str) -> quickshow_library::ItemId {
-    let found = library.search(title, 10).unwrap();
+    let found = library.search(title, 10, Access::Full).unwrap();
     assert_eq!(found.len(), 1, "exactly one item titled {title}: {found:?}");
     found[0].id
 }
@@ -76,7 +76,7 @@ fn rename_and_move_keep_id() {
     fs.rename("/media/old/a.mp4", "/media/old/renamed.mp4");
     let report = library.scan_all().unwrap();
     assert_eq!((report.moved, report.added, report.removed), (1, 0, 0));
-    let item = library.item(id).unwrap().unwrap();
+    let item = library.item(id, Access::Full).unwrap().unwrap();
     assert_eq!(item.path, PathBuf::from("/media/old/renamed.mp4"));
 
     fs.rename("/media/old", "/media/new");
@@ -85,7 +85,7 @@ fn rename_and_move_keep_id() {
         .unwrap();
     assert_eq!(report.moved, 1);
     assert_eq!(
-        library.item(id).unwrap().unwrap().path,
+        library.item(id, Access::Full).unwrap().unwrap().path,
         PathBuf::from("/media/new/renamed.mp4")
     );
 
@@ -140,8 +140,8 @@ fn removal_restore_and_purge() {
 
     fs.remove("/media/a.mp4");
     assert_eq!(library.scan_all().unwrap().removed, 1);
-    assert!(library.item(id).unwrap().is_none());
-    assert_eq!(library.search("alpha", 10).unwrap(), []);
+    assert!(library.item(id, Access::Full).unwrap().is_none());
+    assert_eq!(library.search("alpha", 10, Access::Full).unwrap(), []);
 
     // Comes back (e.g. a disk re-mounted) under another name in a later scan.
     fs.add_file("/media/back.mp4", movie("Alpha", 1), 100);
@@ -167,20 +167,20 @@ fn duplicates_and_hiding() {
     let report = library.scan_all().unwrap();
     assert_eq!((report.added, report.duplicate_groups), (2, 1));
 
-    let groups = library.duplicates().unwrap();
+    let groups = library.duplicates(Access::Full).unwrap();
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].len(), 2);
     let hidden = groups[0][1].id;
     assert!(library.set_hidden(hidden, true).unwrap());
     assert_eq!(
         library
-            .items(Category::Movies, quickshow_library::Page::ALL)
+            .items(Category::Movies, quickshow_library::Page::ALL, Access::Full)
             .unwrap()
             .len(),
         1
     );
     assert!(
-        library.duplicates().unwrap()[0]
+        library.duplicates(Access::Full).unwrap()[0]
             .iter()
             .any(|item| item.hidden)
     );
@@ -221,7 +221,7 @@ fn fixtures_are_categorized() {
     }
     let library = library(&fs, &TestClock::at(1_000));
     assert_eq!(library.scan_all().unwrap().added, 5);
-    let counts = library.category_counts().unwrap();
+    let counts = library.category_counts(Access::Full).unwrap();
     assert_eq!(
         counts,
         [
@@ -232,8 +232,11 @@ fn fixtures_are_categorized() {
             (Category::Music, 1)
         ]
     );
-    let channel = &library.channels().unwrap()[0];
-    let episode = library.item(channel.representative).unwrap().unwrap();
+    let channel = &library.channels(Access::Full).unwrap()[0];
+    let episode = library
+        .item(channel.representative, Access::Full)
+        .unwrap()
+        .unwrap();
     assert_eq!(episode.summary.episode, Some(268));
     assert!(episode.info.metadata.is_vidl());
 }
@@ -259,13 +262,13 @@ fn index_persists_across_restarts() {
 
     let first = open();
     assert_eq!(first.scan_all().unwrap().added, 1);
-    let id = first.search("test movie", 1).unwrap()[0].id;
+    let id = first.search("test movie", 1, Access::Full).unwrap()[0].id;
     drop(first);
 
     let second = open();
     let report = second.scan_all().unwrap();
     assert_eq!((report.added, report.unchanged), (0, 1));
-    let item = second.item(id).unwrap().unwrap();
+    let item = second.item(id, Access::Full).unwrap().unwrap();
     assert!(item.path.ends_with(Path::new("media/movie.mp4")));
     assert_eq!(item.info.metadata.title.as_deref(), Some("Test Movie"));
 }

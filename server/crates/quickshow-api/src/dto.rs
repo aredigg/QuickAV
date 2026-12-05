@@ -25,6 +25,28 @@ pub struct ServerInfo {
     pub api_version: u32,
     /// The library's update ID; it grows with every change.
     pub update_id: u64,
+    /// Whether a PIN protects some media (`POST /unlock` shows it).
+    pub pin_required: bool,
+    /// Whether this request carried a valid unlock token.
+    pub unlocked: bool,
+}
+
+/// `POST /api/v1/unlock` request body.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinEntry {
+    /// The PIN.
+    pub pin: String,
+}
+
+/// `POST /api/v1/unlock` response body.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unlocked {
+    /// The token to send as `X-QuickShow-Unlock`.
+    pub token: String,
+    /// Seconds until the token expires (then the PIN is needed again).
+    pub expires_in_seconds: u64,
 }
 
 /// `GET /api/v1/codecs`.

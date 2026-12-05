@@ -17,11 +17,13 @@ const MIN_SQLITE_NUMBER: i32 = 3_035_000;
 /// [`MIN_SQLITE_NUMBER`] as text, for the error message.
 const MIN_SQLITE_TEXT: &str = "3.35.0";
 /// The schema version this build creates and understands.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 /// The version-1 schema.
 const SCHEMA_V1: &str = include_str!("schema.sql");
 /// The changes from version 1 to version 2.
 const SCHEMA_V2: &str = include_str!("schema_v2.sql");
+/// The changes from version 2 to version 3.
+const SCHEMA_V3: &str = include_str!("schema_v3.sql");
 
 /// Fallback album artist for music without artist tags.
 pub(crate) const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -92,6 +94,62 @@ fn migrate(conn: &Connection) -> Result<()> {
         })?;
         migrated?;
     }
+    if version < 3 {
+        conn.execute_batch("BEGIN;")?;
+        let migrated = migrate_to_v3(conn);
+        conn.execute_batch(if migrated.is_ok() {
+            "COMMIT;"
+        } else {
+            "ROLLBACK;"
+        })?;
+        migrated?;
+    }
+    Ok(())
+}
+
+/// Applies schema version 3 inside the caller's transaction and fills the new `explicit`
+/// column of existing items from their stored descriptions.
+fn migrate_to_v3(conn: &Connection) -> Result<()> {
+    conn.execute_batch(SCHEMA_V3)?;
+    let rows: Vec<(i64, String)> = {
+        let mut statement = conn.prepare("SELECT id, info FROM items")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, info) in rows {
+        let info: MediaInfo = serde_json::from_str(&info)?;
+        conn.execute(
+            "UPDATE items SET explicit = ?2 WHERE id = ?1",
+            params![id, is_explicit(&info)],
+        )?;
+    }
+    conn.execute_batch("PRAGMA user_version = 3;")?;
+    Ok(())
+}
+
+/// Whether a file is tagged explicit (`rtng`).
+pub(crate) fn is_explicit(info: &MediaInfo) -> bool {
+    info.metadata.advisory == Some(quickshow_core::Advisory::Explicit)
+}
+
+/// SQL expression deciding whether the row in `items` is locked: a PIN is set, and the item
+/// lies at or below a locked folder or is explicit while explicit items are locked.
+pub(crate) const LOCKED_EXPRESSION: &str = "EXISTS (SELECT 1 FROM settings WHERE key = 'pin_hash') AND ((items.path IS NOT NULL AND EXISTS (SELECT 1 FROM locks
+         WHERE items.path = locks.path
+            OR (substr(items.path, 1, length(locks.path)) = locks.path
+                AND substr(items.path, length(locks.path) + 1, 1) = x'2f')))
+     OR (items.explicit = 1 AND coalesce((SELECT value FROM settings WHERE key = 'lock_explicit'), '0') = '1'))";
+
+/// Recomputes the `locked` flag of one item (after it was inserted or its path changed).
+///
+/// # Errors
+///
+/// Fails on database errors.
+pub(crate) fn refresh_lock(conn: &Connection, id: ItemId) -> Result<()> {
+    conn.execute(
+        &format!("UPDATE items SET locked = ({LOCKED_EXPRESSION}) WHERE id = ?1"),
+        params![id.0],
+    )?;
     Ok(())
 }
 
@@ -420,9 +478,9 @@ pub(crate) fn insert_item(
     conn.execute(
         "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key,
              show, season, episode, grouping, artist, album_artist, album, disc, track, year,
-             duration_ms, search_text, added_at, changed_at, codecs)
+             duration_ms, search_text, added_at, changed_at, codecs, explicit)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-             ?19, ?20, ?21, ?21, ?22)",
+             ?19, ?20, ?21, ?21, ?22, ?23)",
         params![
             path_bytes(file.path),
             to_i64(file.size),
@@ -446,9 +504,12 @@ pub(crate) fn insert_item(
             fields.search_text,
             now,
             codec_column(info),
+            is_explicit(info),
         ],
     )?;
-    Ok(ItemId(conn.last_insert_rowid()))
+    let id = ItemId(conn.last_insert_rowid());
+    refresh_lock(conn, id)?;
+    Ok(id)
 }
 
 /// Rewrites an item's file state, description and indexed columns, and marks it present.
@@ -469,7 +530,7 @@ pub(crate) fn update_item(
              info = ?7, title = ?8, sort_key = ?9, show = ?10, season = ?11, episode = ?12,
              grouping = ?13, artist = ?14, album_artist = ?15, album = ?16, disc = ?17,
              track = ?18, year = ?19, duration_ms = ?20, search_text = ?21, changed_at = ?22,
-             codecs = ?23, missing_since = NULL
+             codecs = ?23, explicit = ?24, missing_since = NULL
          WHERE id = ?1",
         params![
             id.0,
@@ -495,9 +556,10 @@ pub(crate) fn update_item(
             fields.search_text,
             now,
             codec_column(info),
+            is_explicit(info),
         ],
     )?;
-    Ok(())
+    refresh_lock(conn, id)
 }
 
 /// Marks an item missing: its path is released and the time noted for later purging.

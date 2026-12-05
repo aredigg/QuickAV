@@ -13,7 +13,7 @@ use quickshow_api::{Api, ApiConfig, Event, EventHub, HostPolicy, session::random
 use quickshow_core::build_info;
 use quickshow_http::{Request, Response, RunningServer, ServerConfig, Status};
 use quickshow_library::{
-    Library, LibraryError, LibraryOptions, OsFileSystem, SystemClock, Watch, WatchMode,
+    Access, Library, LibraryError, LibraryOptions, OsFileSystem, SystemClock, Watch, WatchMode,
     WatchOptions,
 };
 
@@ -255,9 +255,18 @@ impl MediaServer {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         let thread = std::thread::spawn(move || {
-            let mut codecs = library.codecs().unwrap_or_default();
+            let mut codecs = library.codecs(Access::Full).unwrap_or_default();
+            let mut published = library.update_id().unwrap_or(0);
             while !stopping.load(Ordering::Relaxed) {
                 let Some(batch) = watch.next_batch(Duration::from_millis(500)) else {
+                    // Changes made by another process (quickshow-admin: locks, PIN, hiding)
+                    // show up as a newer update ID; tell the clients.
+                    if let Ok(update_id) = library.update_id()
+                        && update_id > published
+                    {
+                        published = update_id;
+                        events.publish(Event::Library(update_id));
+                    }
                     continue;
                 };
                 let result = if batch.rescan_all {
@@ -275,9 +284,10 @@ impl MediaServer {
                             ),
                         );
                         if let Ok(update_id) = library.update_id() {
+                            published = update_id;
                             events.publish(Event::Library(update_id));
                         }
-                        let now = library.codecs().unwrap_or_default();
+                        let now = library.codecs(Access::Full).unwrap_or_default();
                         if now != codecs {
                             codecs = now;
                             events.publish(Event::Codecs);

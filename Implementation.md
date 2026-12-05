@@ -59,10 +59,11 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 | 2026-12-05 | Q-OPS-7 | Configuration is a JSON file at each platform's default location: Alpine/Linux `/etc/quickshow/quickshowd.json`, FreeBSD `/usr/local/etc/quickshow/quickshowd.json`, macOS `~/Library/Application Support/QuickShow/quickshowd.json`; `--config` overrides. Database defaults: `/var/lib/quickshow/`, `/var/db/quickshow/`, `~/Library/Application Support/QuickShow/`. |
 | 2026-12-05 | Q-ADMIN-1 | Admin tasks (duplicates list/remove, rescan, stats) live in a **separate tool**, `quickshow-admin`, working locally on the database and files — each binary keeps to its task, and the unauthenticated network API gets no admin endpoints. Refines Q-LIB-9. |
 | 2026-12-05 | Q-STATE-2 | Any client may create, rename and delete profiles (no passwords). |
-| 2026-12-05 | Q-PIN-1 | The server admin (via `quickshow-admin`) can put certain media behind a **PIN**; a client must enter it at least once a day (unlock valid 24 h). Until unlocked, locked media is **hidden** everywhere (lists, search, artwork, streams). DLNA renderers cannot enter a PIN, so locked media is always hidden from DLNA. Scope of a lock (items / groups / categories / folders): ❓ Q-PIN-2, asked when PIN is implemented. |
+| 2026-12-05 | Q-PIN-1 | The server admin (via `quickshow-admin`) can put certain media behind a **PIN**; a client must enter it at least once a day (unlock valid 24 h). Until unlocked, locked media is **hidden** everywhere (lists, search, artwork, streams). DLNA renderers cannot enter a PIN, so locked media is always hidden from DLNA. Scope: see Q-PIN-2. |
 | 2026-12-05 | Q-API-6 | Bonjour: `quickshowd` has its own small mDNS responder (shares UDP 5353 with any system daemon); no extra packages. |
 | 2026-12-05 | Q-OPS-8 | Config JSON has no comments; options are few and explained in [`docs/configuration.md`](docs/configuration.md). |
 | 2026-12-05 | Q-CAP-4 | Capability check is two-step and exact: the server lists the distinct codec strings in the library (`GET /api/v1/codecs`, incl. Dolby Vision strings); the client asks its platform about each one and registers the decodable set plus display limits. A file is playable when one video and one audio track are; Dolby Vision falls back to a compatible base layer; HDR does not decide playability (Apple platforms tone-map). |
+| 2026-12-05 | Q-PIN-2 | PIN locks apply to **folders** (everything below, incl. future files), plus an optional switch that locks every item tagged **explicit** (`rtng`). **One server PIN** (4–8 digits, salted SHA-256). Locks are active only while a PIN is set. `POST /api/v1/unlock` returns a 24 h unlock token (`X-QuickShow-Unlock`), kept by the client across restarts; wrong PINs are rate-limited. DLNA always sees the restricted view. |
 
 ---
 
@@ -546,8 +547,7 @@ Each phase: questions → failing tests → implementation → docs → `TODO.md
 - ✅ Q-OPS-5: One or several media roots?
 - ✅ Q-OPS-6: Port 9393?
 - ✅ Q-SEC-2: Which mitigations from §8.1 to include (recommended: all — each is small)?
-- Q-PIN-2: What can be locked behind the PIN — single items, shows/channels/albums, whole
-  categories, folders?
+- ✅ Q-PIN-2: What can be locked behind the PIN?
 - ✅ Q-SEC-3: Symlinks — skip, or follow within media roots?
 - ✅ Q-APPLE-4: Confirm the v1 feature list in §6.
 - ✅ Q-CAP-2: Unplayable items always shown-but-marked, or optionally hidden?

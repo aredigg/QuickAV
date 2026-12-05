@@ -561,3 +561,108 @@ async fn event_stream() {
     assert!(!replayed.contains("id: 2\n"));
     fixture.server.stop().await;
 }
+
+/// PIN locks: hidden until unlocked; wrong PINs are refused and then throttled.
+#[tokio::test]
+async fn pin_unlock_flow() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let private = fixture.media.join("private");
+    std::fs::create_dir(&private).unwrap();
+    std::fs::rename(
+        fixture.media.join("movie_h264_aac.mp4"),
+        private.join("movie_h264_aac.mp4"),
+    )
+    .unwrap();
+    fixture.library.scan_all().unwrap();
+    fixture.library.set_pin(Some("2468")).unwrap();
+    fixture.library.add_lock(&private).unwrap();
+
+    let info = get(addr, "/api/v1/server", &[]).await.json();
+    assert_eq!(
+        (info["pinRequired"].as_bool(), info["unlocked"].as_bool()),
+        (Some(true), Some(false))
+    );
+    assert_eq!(
+        get(addr, "/api/v1/categories/movies/items", &[])
+            .await
+            .json(),
+        json!([])
+    );
+    let movie = fixture
+        .library
+        .search("test movie", 1, quickshow_library::Access::Full)
+        .unwrap()[0]
+        .id
+        .0;
+    assert_eq!(
+        get(addr, &format!("/api/v1/items/{movie}/stream"), &[])
+            .await
+            .status,
+        404
+    );
+
+    let wrong = request(
+        addr,
+        "POST",
+        "/api/v1/unlock",
+        &[],
+        Some(&json!({"pin": "0000"})),
+    )
+    .await;
+    assert_eq!(
+        (wrong.status, wrong.json()["error"].as_str()),
+        (403, Some("wrong_pin"))
+    );
+    let right = request(
+        addr,
+        "POST",
+        "/api/v1/unlock",
+        &[],
+        Some(&json!({"pin": "2468"})),
+    )
+    .await;
+    assert_eq!(right.status, 200);
+    let token = right.json()["token"].as_str().unwrap().to_owned();
+    let unlocked = [("X-QuickShow-Unlock", token.as_str())];
+    assert_eq!(
+        get(addr, "/api/v1/categories/movies/items", &unlocked)
+            .await
+            .json()[0]["title"],
+        "Test Movie"
+    );
+    assert_eq!(
+        get(addr, "/api/v1/server", &unlocked).await.json()["unlocked"],
+        true
+    );
+    assert_eq!(
+        get(addr, &format!("/api/v1/items/{movie}/stream"), &unlocked)
+            .await
+            .status,
+        200
+    );
+
+    for _ in 0..5 {
+        request(
+            addr,
+            "POST",
+            "/api/v1/unlock",
+            &[],
+            Some(&json!({"pin": "1111"})),
+        )
+        .await;
+    }
+    let throttled = request(
+        addr,
+        "POST",
+        "/api/v1/unlock",
+        &[],
+        Some(&json!({"pin": "2468"})),
+    )
+    .await;
+    assert_eq!(
+        (throttled.status, throttled.json()["error"].as_str()),
+        (429, Some("too_many_attempts"))
+    );
+    fixture.server.stop().await;
+}

@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓). 184 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓). 194 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -121,6 +121,19 @@ dependencies admitted, and what is still open.
       injected logger (libraries never print); SIGINT/SIGTERM shutdown. Verified live on
       macOS.
 
+### 1.9 Phase 2 — PIN locks
+
+- [x] Library schema v3: `settings`, `locks`, per-item `explicit` and computed `locked`
+      flags; locks only active while a PIN is set; salted SHA-256 PIN (4–8 digits);
+      folder locks (canonical, inside the roots) and the explicit switch; every flip is
+      logged as an `updated` change.
+- [x] Every view takes an `Access` level (`Full`/`Restricted`); restricted queries add
+      `locked = 0` to each visibility condition, so counts, paging, search, details,
+      streams and artwork never reveal locked media.
+- [x] API: `POST /unlock` (24 h in-memory tokens, 5 wrong PINs per address per minute →
+      429), `X-QuickShow-Unlock`, `pinRequired`/`unlocked` in `/server`; the server
+      publishes update-ID changes made by other processes (the admin tool).
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -191,6 +204,6 @@ Setup steps for a VM:
 
 - Bonjour: own mDNS responder for `_quickshow._tcp` (Q-API-6).
 - DLNA (best effort): SSDP, device description, ContentDirectory, ConnectionManager, GENA.
-- `quickshow-admin`: duplicates list/remove, rescan, stats, PIN locks.
-- PIN restriction (Q-PIN-1) — scope question Q-PIN-2 still open.
+- `quickshow-admin`: duplicates list/remove, rescan, stats, PIN and folder locks (library
+  support is done).
 - Golden JSON fixtures in `protocol/fixtures/` for the Swift client tests.

@@ -8,7 +8,9 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use quickshow_library::{ItemId, Library, LibraryError, MemoryFileSystem, ProfileId, StateUpdate};
+use quickshow_library::{
+    Access, ItemId, Library, LibraryError, MemoryFileSystem, ProfileId, StateUpdate,
+};
 use support::{Tag, TestClock, library, mp4};
 
 /// A library with a three-episode show (one minute each) and a movie.
@@ -46,7 +48,7 @@ fn setup() -> (Library, Arc<TestClock>) {
 
 /// Finds an item ID by title.
 fn id(library: &Library, title: &str) -> ItemId {
-    library.search(title, 1).unwrap()[0].id
+    library.search(title, 1, Access::Full).unwrap()[0].id
 }
 
 /// Profiles: create, list, rename, conflicts (case-insensitive), invalid names, delete.
@@ -175,13 +177,16 @@ fn continue_watching_per_profile() {
         .update_item_state(are, id(&library, "episode 2"), position(30))
         .unwrap();
     let titles: Vec<_> = library
-        .continue_watching(are, 10)
+        .continue_watching(are, 10, Access::Full)
         .unwrap()
         .into_iter()
         .map(|(item, _)| item.title)
         .collect();
     assert_eq!(titles, ["Episode 2", "Movie"]);
-    assert_eq!(library.continue_watching(kids, 10).unwrap(), []);
+    assert_eq!(
+        library.continue_watching(kids, 10, Access::Full).unwrap(),
+        []
+    );
 }
 
 /// Up next follows the most recently finished episode of each show.
@@ -197,7 +202,7 @@ fn up_next_follows_episodes() {
         .update_item_state(profile, id(&library, "episode 1"), watched)
         .unwrap();
     let next: Vec<_> = library
-        .up_next(profile, 10)
+        .up_next(profile, 10, Access::Full)
         .unwrap()
         .into_iter()
         .map(|item| item.title)
@@ -212,7 +217,7 @@ fn up_next_follows_episodes() {
     library
         .update_item_state(profile, id(&library, "episode 3"), watched)
         .unwrap();
-    assert_eq!(library.up_next(profile, 10).unwrap(), []);
+    assert_eq!(library.up_next(profile, 10, Access::Full).unwrap(), []);
 }
 
 /// Favourites, and deleting a profile removes its state.
@@ -227,16 +232,16 @@ fn favourites_and_cascade() {
     library
         .update_item_state(profile, id(&library, "movie"), favourite)
         .unwrap();
-    assert_eq!(library.favorites(profile).unwrap().len(), 1);
+    assert_eq!(library.favorites(profile, Access::Full).unwrap().len(), 1);
     library.delete_profile(profile).unwrap();
     let again = library.create_profile("Are").unwrap().id;
-    assert_eq!(library.favorites(again).unwrap(), []);
+    assert_eq!(library.favorites(again, Access::Full).unwrap(), []);
 }
 
 /// The codec set covers every visible item.
 #[test]
 fn codec_set() {
     let (library, _) = setup();
-    let codecs: Vec<_> = library.codecs().unwrap().into_iter().collect();
+    let codecs: Vec<_> = library.codecs(Access::Full).unwrap().into_iter().collect();
     assert_eq!(codecs, ["ac-3", "avc1.640028"]);
 }

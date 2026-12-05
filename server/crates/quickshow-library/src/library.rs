@@ -9,6 +9,7 @@ use quickshow_core::{Category, Fingerprint};
 use quickshow_media::{Probe, Probed};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::access::{Access, restrict};
 use crate::error::{LibraryError, Result};
 use crate::fs::FileSystem;
 use crate::index::{self, Fields, FileState, Known, SUMMARY_COLUMNS, summary_from_row};
@@ -419,17 +420,27 @@ impl Library {
     // ----- Views ---------------------------------------------------------------------------
 
     /// Runs a summary query and collects the rows.
-    fn summaries(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Result<Vec<ItemSummary>> {
+    fn summaries(
+        &self,
+        access: Access,
+        sql: &str,
+        params: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<ItemSummary>> {
         let conn = self.conn()?;
-        let mut statement = conn.prepare(sql)?;
+        let mut statement = conn.prepare(&restrict(sql, access))?;
         let rows = statement.query_map(params, summary_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Runs a grouping query returning `(key, title, count, year, representative)` rows.
-    fn groups(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Result<Vec<Group>> {
+    fn groups(
+        &self,
+        access: Access,
+        sql: &str,
+        params: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<Group>> {
         let conn = self.conn()?;
-        let mut statement = conn.prepare(sql)?;
+        let mut statement = conn.prepare(&restrict(sql, access))?;
         let rows = statement.query_map(params, |row| {
             Ok(Group {
                 key: row.get(0)?,
@@ -448,11 +459,12 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn category_counts(&self) -> Result<Vec<(Category, u32)>> {
+    pub fn category_counts(&self, access: Access) -> Result<Vec<(Category, u32)>> {
         let conn = self.conn()?;
-        let mut statement = conn.prepare(
+        let mut statement = conn.prepare(&restrict(
             "SELECT category, COUNT(*) FROM items WHERE path IS NOT NULL AND hidden = 0 GROUP BY category",
-        )?;
+            access,
+        ))?;
         let counts: HashMap<String, u32> = statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
@@ -467,8 +479,14 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn items(&self, category: Category, page: Page) -> Result<Vec<ItemSummary>> {
+    pub fn items(
+        &self,
+        category: Category,
+        page: Page,
+        access: Access,
+    ) -> Result<Vec<ItemSummary>> {
         self.summaries(
+            access,
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = ?1
                  ORDER BY sort_key, id LIMIT ?2 OFFSET ?3"
@@ -482,8 +500,8 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn shows(&self) -> Result<Vec<Group>> {
-        self.show_like_groups(Category::Shows)
+    pub fn shows(&self, access: Access) -> Result<Vec<Group>> {
+        self.show_like_groups(Category::Shows, access)
     }
 
     /// Lists the channels (Channels category), by name.
@@ -491,13 +509,14 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn channels(&self) -> Result<Vec<Group>> {
-        self.show_like_groups(Category::Channels)
+    pub fn channels(&self, access: Access) -> Result<Vec<Group>> {
+        self.show_like_groups(Category::Channels, access)
     }
 
     /// Groups a category by its `show` column.
-    fn show_like_groups(&self, category: Category) -> Result<Vec<Group>> {
+    fn show_like_groups(&self, category: Category, access: Access) -> Result<Vec<Group>> {
         self.groups(
+            access,
             "SELECT show, show, COUNT(*), MAX(year),
                  (SELECT id FROM items i2 WHERE i2.category = items.category AND i2.show = items.show
                   AND i2.path IS NOT NULL AND i2.hidden = 0 ORDER BY season, episode, sort_key LIMIT 1)
@@ -512,8 +531,9 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn seasons(&self, show: &str) -> Result<Vec<Group>> {
+    pub fn seasons(&self, show: &str, access: Access) -> Result<Vec<Group>> {
         self.groups(
+            access,
             "SELECT CAST(season AS TEXT), 'Season ' || season, COUNT(*), MAX(year), MIN(id)
              FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = 'shows' AND show = ?1
              GROUP BY season ORDER BY season",
@@ -526,8 +546,9 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn episodes(&self, show: &str, season: u32) -> Result<Vec<ItemSummary>> {
+    pub fn episodes(&self, show: &str, season: u32, access: Access) -> Result<Vec<ItemSummary>> {
         self.summaries(
+            access,
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
                  AND category = 'shows' AND show = ?1 AND season = ?2 ORDER BY episode, sort_key, id"
@@ -543,8 +564,9 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn channel_groupings(&self, channel: &str) -> Result<Vec<Group>> {
+    pub fn channel_groupings(&self, channel: &str, access: Access) -> Result<Vec<Group>> {
         self.groups(
+            access,
             "SELECT grouping, grouping, COUNT(*), MAX(year), MIN(id)
              FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = 'channels' AND show = ?1
              AND grouping IS NOT NULL GROUP BY grouping ORDER BY lower(grouping)",
@@ -562,8 +584,10 @@ impl Library {
         channel: &str,
         grouping: Option<&str>,
         page: Page,
+        access: Access,
     ) -> Result<Vec<ItemSummary>> {
         self.summaries(
+            access,
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
                  AND category = 'channels' AND show = ?1 AND (?2 IS NULL OR grouping = ?2)
@@ -578,14 +602,15 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn albums(&self, page: Page) -> Result<Vec<Album>> {
+    pub fn albums(&self, page: Page, access: Access) -> Result<Vec<Album>> {
         let conn = self.conn()?;
-        let mut statement = conn.prepare(
+        let mut statement = conn.prepare(&restrict(
             "SELECT album_artist, album, COUNT(*), MAX(year), MIN(id) FROM items
              WHERE path IS NOT NULL AND hidden = 0 AND category = 'music' AND album IS NOT NULL
              GROUP BY album_artist, album ORDER BY lower(album_artist), lower(album)
              LIMIT ?1 OFFSET ?2",
-        )?;
+            access,
+        ))?;
         let rows = statement.query_map(params![page.limit, page.offset], |row| {
             Ok(Album {
                 artist: row.get(0)?,
@@ -603,8 +628,14 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn album_tracks(&self, artist: &str, album: &str) -> Result<Vec<ItemSummary>> {
+    pub fn album_tracks(
+        &self,
+        artist: &str,
+        album: &str,
+        access: Access,
+    ) -> Result<Vec<ItemSummary>> {
         self.summaries(
+            access,
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
                  AND category = 'music' AND album_artist = ?1 AND album = ?2
@@ -619,8 +650,9 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn artists(&self) -> Result<Vec<Group>> {
+    pub fn artists(&self, access: Access) -> Result<Vec<Group>> {
         self.groups(
+            access,
             "SELECT album_artist, album_artist, COUNT(*), MAX(year), MIN(id)
              FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = 'music'
              GROUP BY album_artist ORDER BY lower(album_artist)",
@@ -633,8 +665,9 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn music_videos(&self, artist: &str) -> Result<Vec<ItemSummary>> {
+    pub fn music_videos(&self, artist: &str, access: Access) -> Result<Vec<ItemSummary>> {
         self.summaries(
+            access,
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
                  AND category = 'music' AND album_artist = ?1 AND album IS NULL ORDER BY sort_key, id"
@@ -652,8 +685,10 @@ impl Library {
         &self,
         category: Option<Category>,
         limit: u32,
+        access: Access,
     ) -> Result<Vec<ItemSummary>> {
         self.summaries(
+            access,
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
                  AND (?1 IS NULL OR category = ?1) ORDER BY added_at DESC, id DESC LIMIT ?2"
@@ -668,12 +703,13 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn search(&self, query: &str, limit: u32) -> Result<Vec<ItemSummary>> {
+    pub fn search(&self, query: &str, limit: u32, access: Access) -> Result<Vec<ItemSummary>> {
         let needle = query.trim().to_lowercase();
         if needle.is_empty() {
             return Ok(Vec::new());
         }
         self.summaries(
+            access,
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
                  AND instr(search_text, ?1) > 0 ORDER BY sort_key, id LIMIT ?2"
@@ -687,13 +723,18 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors or when the stored description cannot be decoded.
-    pub fn item(&self, id: ItemId) -> Result<Option<LibraryItem>> {
+    pub fn item(&self, id: ItemId, access: Access) -> Result<Option<LibraryItem>> {
         let conn = self.conn()?;
+        let lock = if access == Access::Restricted {
+            " AND locked = 0"
+        } else {
+            ""
+        };
         let row = conn
             .query_row(
                 &format!(
                     "SELECT {SUMMARY_COLUMNS}, path, size, fingerprint, info FROM items
-                     WHERE id = ?1 AND path IS NOT NULL"
+                     WHERE id = ?1 AND path IS NOT NULL{lock}"
                 ),
                 params![id.0],
                 |row| {
@@ -753,11 +794,18 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn duplicates(&self) -> Result<Vec<Vec<ItemSummary>>> {
+    pub fn duplicates(&self, access: Access) -> Result<Vec<Vec<ItemSummary>>> {
         let conn = self.conn()?;
+        // Hidden items are included on purpose (so they can be un-hidden); locked ones are
+        // not, in the restricted view.
+        let lock = if access == Access::Restricted {
+            " AND locked = 0"
+        } else {
+            ""
+        };
         let mut statement = conn.prepare(&format!(
-            "SELECT {SUMMARY_COLUMNS}, fingerprint FROM items WHERE path IS NOT NULL AND fingerprint IN
-             (SELECT fingerprint FROM items WHERE path IS NOT NULL GROUP BY fingerprint HAVING COUNT(*) > 1)
+            "SELECT {SUMMARY_COLUMNS}, fingerprint FROM items WHERE path IS NOT NULL{lock} AND fingerprint IN
+             (SELECT fingerprint FROM items WHERE path IS NOT NULL{lock} GROUP BY fingerprint HAVING COUNT(*) > 1)
              ORDER BY fingerprint, id"
         ))?;
         let rows = statement.query_map([], |row| {

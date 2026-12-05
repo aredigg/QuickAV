@@ -16,6 +16,13 @@ info:
     `playability` section to item details. A 404 with `unknown_session` (after a server
     restart or long idle time) means: register again.
 
+    **PIN.** The server admin may put folders (and optionally everything tagged explicit)
+    behind one server PIN. Until a client unlocks with `POST /unlock`, locked media does
+    not exist for it: it is not listed, counted, searchable or streamable. The unlock
+    token lasts 24 hours and is sent as `X-QuickShow-Unlock`; keep it across app restarts.
+    `GET /server` tells whether a PIN is set (`pinRequired`) and whether the request was
+    unlocked.
+
     **Changes.** `GET /events` is a Server-Sent Events stream; see its description.
 
     **Names in paths** (shows, channels, albums, artists) are percent-encoded; an encoded
@@ -90,17 +97,19 @@ components:
           description: |
             Stable code: `not_found`, `bad_request`, `unknown_session`, `profile_exists`,
             `invalid_name`, `host_not_allowed`, `json_required`, `method_not_allowed`,
-            `too_large`, `internal`.
+            `too_large`, `no_pin`, `wrong_pin`, `too_many_attempts`, `internal`.
         message: {type: string}
     ServerInfo:
       type: object
-      required: [name, id, version, apiVersion, updateId]
+      required: [name, id, version, apiVersion, updateId, pinRequired, unlocked]
       properties:
         name: {type: string}
         id: {type: string, description: Stable identifier of this installation.}
         version: {type: string}
         apiVersion: {type: integer, const: 1}
         updateId: {type: integer, description: Grows with every library change.}
+        pinRequired: {type: boolean, description: A PIN protects some media.}
+        unlocked: {type: boolean, description: This request carried a valid unlock token.}
     Capabilities:
       type: object
       required: [codecs]
@@ -292,6 +301,24 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {codecs: {type: array, items: {type: string}}}}
+  /unlock:
+    post:
+      summary: Unlock PIN-protected media for 24 hours.
+      description: Five wrong PINs from one address within a minute block further attempts for that minute (429).
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [pin], properties: {pin: {type: string, pattern: "^[0-9]{4,8}$"}}}}}}
+      responses:
+        "200":
+          description: Unlocked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string, description: Send as X-QuickShow-Unlock.}
+                  expiresInSeconds: {type: integer}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
   /sessions:
     post:
       summary: Register what this client can play.

@@ -42,6 +42,9 @@ pub enum LibraryError {
     /// A profile name is empty or too long.
     #[error("profile names must be 1 to 64 characters")]
     InvalidProfileName,
+    /// A PIN must be 4 to 8 digits.
+    #[error("a PIN must be 4 to 8 digits")]
+    InvalidPin,
     /// The database lock was poisoned by a panic in another thread.
     #[error("the library is unusable after a panic in another thread")]
     Poisoned,

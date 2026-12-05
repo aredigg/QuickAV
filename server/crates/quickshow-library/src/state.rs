@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use rusqlite::{OptionalExtension, params};
 
+use crate::access::{Access, restrict};
 use crate::error::{LibraryError, Result};
 use crate::index::{SUMMARY_COLUMNS, summary_from_row, to_i64};
 use crate::library::Library;
@@ -297,11 +298,12 @@ impl Library {
     /// Runs a query returning summary columns followed by state columns.
     fn summaries_with_state(
         &self,
+        access: Access,
         sql: &str,
         params: &[&dyn rusqlite::ToSql],
     ) -> Result<Vec<(ItemSummary, ItemState)>> {
         let conn = self.conn()?;
-        let mut statement = conn.prepare(sql)?;
+        let mut statement = conn.prepare(&restrict(sql, access))?;
         let rows = statement.query_map(params, |row| {
             Ok((summary_from_row(row)?, state_from_row(row, 16)?))
         })?;
@@ -317,8 +319,10 @@ impl Library {
         &self,
         profile: ProfileId,
         limit: u32,
+        access: Access,
     ) -> Result<Vec<(ItemSummary, ItemState)>> {
         self.summaries_with_state(
+            access,
             &format!(
                 "SELECT {}, s.position_ms, s.watched, s.favorite, s.updated_at
                  FROM item_state s JOIN items ON items.id = s.item_id
@@ -336,8 +340,13 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn favorites(&self, profile: ProfileId) -> Result<Vec<(ItemSummary, ItemState)>> {
+    pub fn favorites(
+        &self,
+        profile: ProfileId,
+        access: Access,
+    ) -> Result<Vec<(ItemSummary, ItemState)>> {
         self.summaries_with_state(
+            access,
             &format!(
                 "SELECT {}, s.position_ms, s.watched, s.favorite, s.updated_at
                  FROM item_state s JOIN items ON items.id = s.item_id
@@ -356,9 +365,14 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn up_next(&self, profile: ProfileId, limit: u32) -> Result<Vec<ItemSummary>> {
+    pub fn up_next(
+        &self,
+        profile: ProfileId,
+        limit: u32,
+        access: Access,
+    ) -> Result<Vec<ItemSummary>> {
         let conn = self.conn()?;
-        let mut statement = conn.prepare(&format!(
+        let sql = format!(
             "WITH last AS (
                  SELECT items.category, items.show, items.season, items.episode, s.updated_at,
                         ROW_NUMBER() OVER (PARTITION BY items.category, items.show ORDER BY s.updated_at DESC) AS rank
@@ -376,7 +390,8 @@ impl Library {
                    AND NOT EXISTS (SELECT 1 FROM item_state w WHERE w.profile_id = ?1
                                    AND w.item_id = items.id AND w.watched = 1)
              ) AS items WHERE position = 1 ORDER BY activity DESC LIMIT ?2"
-        ))?;
+        );
+        let mut statement = conn.prepare(&restrict(&sql, access))?;
         let rows = statement.query_map(params![profile.0, limit], summary_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -387,10 +402,12 @@ impl Library {
     /// # Errors
     ///
     /// Fails on database errors.
-    pub fn codecs(&self) -> Result<BTreeSet<String>> {
+    pub fn codecs(&self, access: Access) -> Result<BTreeSet<String>> {
         let conn = self.conn()?;
-        let mut statement = conn
-            .prepare("SELECT DISTINCT codecs FROM items WHERE path IS NOT NULL AND hidden = 0")?;
+        let mut statement = conn.prepare(&restrict(
+            "SELECT DISTINCT codecs FROM items WHERE path IS NOT NULL AND hidden = 0",
+            access,
+        ))?;
         let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
         let mut codecs = BTreeSet::new();
         for row in rows {

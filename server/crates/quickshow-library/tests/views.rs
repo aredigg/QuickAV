@@ -7,7 +7,7 @@ mod support;
 use std::sync::Arc;
 
 use quickshow_core::Category;
-use quickshow_library::{Library, MemoryFileSystem, Page};
+use quickshow_library::{Access, Library, MemoryFileSystem, Page};
 use support::{Tag, TestClock, library, mp4};
 
 /// Builds a library with a varied set of items, each added at a distinct time.
@@ -130,7 +130,7 @@ fn populated() -> Library {
 /// Category counts cover every category.
 #[test]
 fn counts() {
-    let counts = populated().category_counts().unwrap();
+    let counts = populated().category_counts(Access::Full).unwrap();
     assert_eq!(
         counts,
         [
@@ -150,7 +150,7 @@ fn movies_and_standalone() {
     let library = populated();
     let titles = |category, page| -> Vec<String> {
         library
-            .items(category, page)
+            .items(category, page, Access::Full)
             .unwrap()
             .into_iter()
             .map(|item| item.title)
@@ -172,7 +172,7 @@ fn movies_and_standalone() {
 fn shows_seasons_episodes() {
     let library = populated();
     let shows: Vec<_> = library
-        .shows()
+        .shows(Access::Full)
         .unwrap()
         .into_iter()
         .map(|g| (g.title, g.count))
@@ -182,7 +182,7 @@ fn shows_seasons_episodes() {
         [("Alpha Show".to_owned(), 1), ("Zeta Show".to_owned(), 3)]
     );
     let seasons: Vec<_> = library
-        .seasons("Zeta Show")
+        .seasons("Zeta Show", Access::Full)
         .unwrap()
         .into_iter()
         .map(|g| (g.key, g.title, g.count))
@@ -195,7 +195,7 @@ fn shows_seasons_episodes() {
         ]
     );
     let episodes: Vec<_> = library
-        .episodes("Zeta Show", 1)
+        .episodes("Zeta Show", 1, Access::Full)
         .unwrap()
         .into_iter()
         .map(|e| e.title)
@@ -207,14 +207,14 @@ fn shows_seasons_episodes() {
 #[test]
 fn channels_and_groupings() {
     let library = populated();
-    let channels = library.channels().unwrap();
+    let channels = library.channels(Access::Full).unwrap();
     assert_eq!(channels.len(), 1);
     assert_eq!(
         (channels[0].title.as_str(), channels[0].count),
         ("Some Channel", 3)
     );
     let groupings: Vec<_> = library
-        .channel_groupings("Some Channel")
+        .channel_groupings("Some Channel", Access::Full)
         .unwrap()
         .into_iter()
         .map(|g| (g.key, g.count))
@@ -224,14 +224,14 @@ fn channels_and_groupings() {
         [("Shorts".to_owned(), 1), ("Videos".to_owned(), 2)]
     );
     let all: Vec<_> = library
-        .channel_episodes("Some Channel", None, Page::ALL)
+        .channel_episodes("Some Channel", None, Page::ALL, Access::Full)
         .unwrap()
         .into_iter()
         .map(|e| e.episode)
         .collect();
     assert_eq!(all, [Some(1), Some(2), Some(3)]);
     let videos: Vec<_> = library
-        .channel_episodes("Some Channel", Some("Videos"), Page::ALL)
+        .channel_episodes("Some Channel", Some("Videos"), Page::ALL, Access::Full)
         .unwrap()
         .into_iter()
         .map(|e| e.episode)
@@ -245,7 +245,7 @@ fn channels_and_groupings() {
 fn music_albums_artists_and_videos() {
     let library = populated();
     let albums: Vec<_> = library
-        .albums(Page::ALL)
+        .albums(Page::ALL, Access::Full)
         .unwrap()
         .into_iter()
         .map(|a| (a.artist, a.title, a.tracks))
@@ -259,14 +259,14 @@ fn music_albums_artists_and_videos() {
         ]
     );
     let tracks: Vec<_> = library
-        .album_tracks("Band", "Debut")
+        .album_tracks("Band", "Debut", Access::Full)
         .unwrap()
         .into_iter()
         .map(|t| t.title)
         .collect();
     assert_eq!(tracks, ["First", "Second"]);
     let artists: Vec<_> = library
-        .artists()
+        .artists(Access::Full)
         .unwrap()
         .into_iter()
         .map(|a| (a.title, a.count))
@@ -276,7 +276,7 @@ fn music_albums_artists_and_videos() {
         [("Band".to_owned(), 4), ("Unknown Artist".to_owned(), 1)]
     );
     let videos: Vec<_> = library
-        .music_videos("Band")
+        .music_videos("Band", Access::Full)
         .unwrap()
         .into_iter()
         .map(|v| v.title)
@@ -288,7 +288,7 @@ fn music_albums_artists_and_videos() {
 #[test]
 fn search() {
     let library = populated();
-    let count = |query: &str| library.search(query, 100).unwrap().len();
+    let count = |query: &str| library.search(query, 100, Access::Full).unwrap().len();
     assert_eq!(count("ZETA"), 4);
     assert_eq!(count("#rust"), 3);
     assert_eq!(count("band"), 4);
@@ -301,8 +301,13 @@ fn search() {
 #[test]
 fn recently_added() {
     let library = populated();
-    assert_eq!(library.recently_added(None, 5).unwrap().len(), 5);
-    let music = library.recently_added(Some(Category::Music), 100).unwrap();
+    assert_eq!(
+        library.recently_added(None, 5, Access::Full).unwrap().len(),
+        5
+    );
+    let music = library
+        .recently_added(Some(Category::Music), 100, Access::Full)
+        .unwrap();
     assert_eq!(music.len(), 5);
     assert!(music.iter().all(|item| item.category == Category::Music));
 }

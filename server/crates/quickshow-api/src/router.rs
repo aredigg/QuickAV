@@ -5,24 +5,29 @@ use std::time::Duration;
 
 use quickshow_core::{Category, ClientCapabilities, build_info};
 use quickshow_http::{Body, Method, Request, Response, Status, percent_decode, range};
-use quickshow_library::{ItemId, ItemSummary, Library, LibraryError, Page, ProfileId, StateUpdate};
+use quickshow_library::{
+    Access, ItemId, ItemSummary, Library, LibraryError, Page, ProfileId, StateUpdate,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::dto::{
     AlbumEntry, CategoryEntry, ChangeEntry, CodecList, ErrorBody, GroupEntry, HiddenChange,
-    ItemDetail, ItemEntry, ProfileEntry, ProfileName, ServerInfo, SessionCreated, SessionRequest,
-    StateChange, StateEntry,
+    ItemDetail, ItemEntry, PinEntry, ProfileEntry, ProfileName, ServerInfo, SessionCreated,
+    SessionRequest, StateChange, StateEntry, Unlocked,
 };
 use crate::events::{Event, EventHub, sse_message};
 use crate::guard::{HostPolicy, is_json_write};
 use crate::session::SessionStore;
+use crate::unlock::{UNLOCK_DURATION, UnlockStore};
 
 /// The API version served under `/api/v1`.
 pub const API_VERSION: u32 = 1;
 /// The request header carrying the session token.
 pub const SESSION_HEADER: &str = "X-QuickShow-Session";
+/// The request header carrying a PIN unlock token.
+pub const UNLOCK_HEADER: &str = "X-QuickShow-Unlock";
 /// Default page size of list endpoints.
 const DEFAULT_LIMIT: u32 = 100;
 /// Largest page size a client may request.
@@ -173,6 +178,8 @@ pub struct Api {
     sessions: SessionStore,
     /// The change feed.
     events: Arc<EventHub>,
+    /// PIN unlock tokens.
+    unlocks: UnlockStore,
     /// Identity and policies.
     config: ApiConfig,
 }
@@ -186,6 +193,7 @@ impl Api {
             library,
             sessions,
             events,
+            unlocks: UnlockStore::default(),
             config,
         }
     }
@@ -259,28 +267,32 @@ impl Api {
         let Some(path) = parts.strip_prefix(&["api", "v1"]) else {
             return Err(ApiError::not_found("endpoint"));
         };
+        let access = self.access(request).await?;
         match path.first().copied() {
-            Some("server" | "codecs" | "sessions" | "events") => {
-                self.route_service(request, path).await
+            Some("server" | "codecs" | "sessions" | "events" | "unlock") => {
+                self.route_service(request, path, access).await
             }
-            Some("categories" | "shows" | "channels") => self.route_video(request, path).await,
+            Some("categories" | "shows" | "channels") => {
+                self.route_video(request, path, access).await
+            }
             Some("albums" | "artists" | "recent" | "search") => {
-                self.route_music_and_search(request, path).await
+                self.route_music_and_search(request, path, access).await
             }
-            Some("items" | "duplicates") => self.route_items(request, path).await,
-            Some("profiles") => self.route_profiles(request, path).await,
+            Some("items" | "duplicates") => self.route_items(request, path, access).await,
+            Some("profiles") => self.route_profiles(request, path, access).await,
             _ => Err(ApiError::not_found("endpoint")),
         }
     }
 
     /// Server info, codec list, sessions and the event stream.
-    async fn route_service(&self, request: &Request, path: &[&str]) -> ApiResult {
+    async fn route_service(&self, request: &Request, path: &[&str], access: Access) -> ApiResult {
         let method = &request.method;
         let get = matches!(method, Method::Get | Method::Head);
         match (method, path) {
-            (_, ["server"]) if get => self.server_info().await,
+            (_, ["server"]) if get => self.server_info(request).await,
+            (Method::Post, ["unlock"]) => self.unlock(request).await,
             (_, ["codecs"]) if get => {
-                let codecs = self.blocking(Library::codecs).await?;
+                let codecs = self.blocking(move |library| library.codecs(access)).await?;
                 Ok(json(
                     Status::OK,
                     &CodecList {
@@ -307,12 +319,14 @@ impl Api {
     }
 
     /// Categories, shows and channels.
-    async fn route_video(&self, request: &Request, path: &[&str]) -> ApiResult {
+    async fn route_video(&self, request: &Request, path: &[&str], access: Access) -> ApiResult {
         let method = &request.method;
         let get = matches!(method, Method::Get | Method::Head);
         match (method, path) {
             (_, ["categories"]) if get => {
-                let counts = self.blocking(Library::category_counts).await?;
+                let counts = self
+                    .blocking(move |library| library.category_counts(access))
+                    .await?;
                 let entries: Vec<CategoryEntry> = counts
                     .into_iter()
                     .map(|(category, count)| CategoryEntry {
@@ -328,26 +342,27 @@ impl Api {
                     Category::from_id(category).ok_or_else(|| ApiError::not_found("category"))?;
                 let page = page(request)?;
                 let items = self
-                    .blocking(move |library| library.items(category, page))
+                    .blocking(move |library| library.items(category, page, access))
                     .await?;
                 self.items(request, items).await
             }
-            (_, ["shows"]) if get => self.groups(Library::shows).await,
+            (_, ["shows"]) if get => self.groups(move |library| library.shows(access)).await,
             (_, ["shows", show, "seasons"]) if get => {
                 let show = (*show).to_owned();
-                self.groups(move |library| library.seasons(&show)).await
+                self.groups(move |library| library.seasons(&show, access))
+                    .await
             }
             (_, ["shows", show, "seasons", season, "episodes"]) if get => {
                 let (show, season) = ((*show).to_owned(), number::<u32>(season, "season")?);
                 let items = self
-                    .blocking(move |library| library.episodes(&show, season))
+                    .blocking(move |library| library.episodes(&show, season, access))
                     .await?;
                 self.items(request, items).await
             }
-            (_, ["channels"]) if get => self.groups(Library::channels).await,
+            (_, ["channels"]) if get => self.groups(move |library| library.channels(access)).await,
             (_, ["channels", channel, "groupings"]) if get => {
                 let channel = (*channel).to_owned();
-                self.groups(move |library| library.channel_groupings(&channel))
+                self.groups(move |library| library.channel_groupings(&channel, access))
                     .await
             }
             (_, ["channels", channel, "episodes"]) if get => {
@@ -356,7 +371,7 @@ impl Api {
                 let page = page(request)?;
                 let items = self
                     .blocking(move |library| {
-                        library.channel_episodes(&channel, grouping.as_deref(), page)
+                        library.channel_episodes(&channel, grouping.as_deref(), page, access)
                     })
                     .await?;
                 self.items(request, items).await
@@ -371,13 +386,20 @@ impl Api {
     }
 
     /// Albums, artists, recently added and search.
-    async fn route_music_and_search(&self, request: &Request, path: &[&str]) -> ApiResult {
+    async fn route_music_and_search(
+        &self,
+        request: &Request,
+        path: &[&str],
+        access: Access,
+    ) -> ApiResult {
         let method = &request.method;
         let get = matches!(method, Method::Get | Method::Head);
         match (method, path) {
             (_, ["albums"]) if get => {
                 let page = page(request)?;
-                let albums = self.blocking(move |library| library.albums(page)).await?;
+                let albums = self
+                    .blocking(move |library| library.albums(page, access))
+                    .await?;
                 Ok(json(
                     Status::OK,
                     &albums.iter().map(AlbumEntry::from).collect::<Vec<_>>(),
@@ -386,15 +408,15 @@ impl Api {
             (_, ["albums", artist, album, "tracks"]) if get => {
                 let (artist, album) = ((*artist).to_owned(), (*album).to_owned());
                 let items = self
-                    .blocking(move |library| library.album_tracks(&artist, &album))
+                    .blocking(move |library| library.album_tracks(&artist, &album, access))
                     .await?;
                 self.items(request, items).await
             }
-            (_, ["artists"]) if get => self.groups(Library::artists).await,
+            (_, ["artists"]) if get => self.groups(move |library| library.artists(access)).await,
             (_, ["artists", artist, "videos"]) if get => {
                 let artist = (*artist).to_owned();
                 let items = self
-                    .blocking(move |library| library.music_videos(&artist))
+                    .blocking(move |library| library.music_videos(&artist, access))
                     .await?;
                 self.items(request, items).await
             }
@@ -410,7 +432,7 @@ impl Api {
                     .unwrap_or(DEFAULT_LIMIT)
                     .min(MAX_LIMIT);
                 let items = self
-                    .blocking(move |library| library.recently_added(category, limit))
+                    .blocking(move |library| library.recently_added(category, limit, access))
                     .await?;
                 self.items(request, items).await
             }
@@ -420,7 +442,7 @@ impl Api {
                     .unwrap_or(DEFAULT_LIMIT)
                     .min(MAX_LIMIT);
                 let items = self
-                    .blocking(move |library| library.search(&query, limit))
+                    .blocking(move |library| library.search(&query, limit, access))
                     .await?;
                 self.items(request, items).await
             }
@@ -434,12 +456,14 @@ impl Api {
     }
 
     /// Item details, streams, artwork, hiding and duplicates.
-    async fn route_items(&self, request: &Request, path: &[&str]) -> ApiResult {
+    async fn route_items(&self, request: &Request, path: &[&str], access: Access) -> ApiResult {
         let method = &request.method;
         let get = matches!(method, Method::Get | Method::Head);
         match (method, path) {
             (_, ["duplicates"]) if get => {
-                let groups = self.blocking(Library::duplicates).await?;
+                let groups = self
+                    .blocking(move |library| library.duplicates(access))
+                    .await?;
                 let groups: Vec<Vec<ItemEntry>> = groups
                     .iter()
                     .map(|group| group.iter().map(ItemEntry::from).collect())
@@ -447,13 +471,16 @@ impl Api {
                 Ok(json(Status::OK, &groups))
             }
             (_, ["items", id]) if get => {
-                self.item_detail(request, ItemId(number(id, "item")?)).await
+                self.item_detail(request, ItemId(number(id, "item")?), access)
+                    .await
             }
             (_, ["items", id, "stream"]) if get => {
-                self.stream(request, ItemId(number(id, "item")?)).await
+                self.stream(request, ItemId(number(id, "item")?), access)
+                    .await
             }
             (_, ["items", id, "artwork"]) if get => {
-                self.artwork(request, ItemId(number(id, "item")?)).await
+                self.artwork(request, ItemId(number(id, "item")?), access)
+                    .await
             }
             (Method::Put, ["items", id, "hidden"]) => {
                 let (id, change) = (ItemId(number(id, "item")?), body::<HiddenChange>(request)?);
@@ -476,7 +503,7 @@ impl Api {
     }
 
     /// Profiles and their item state.
-    async fn route_profiles(&self, request: &Request, path: &[&str]) -> ApiResult {
+    async fn route_profiles(&self, request: &Request, path: &[&str], access: Access) -> ApiResult {
         let method = &request.method;
         let get = matches!(method, Method::Get | Method::Head);
         match (method, path) {
@@ -526,13 +553,15 @@ impl Api {
                     query_number(request, "limit")?.unwrap_or(20),
                 );
                 let rows = self
-                    .blocking(move |library| library.continue_watching(id, limit))
+                    .blocking(move |library| library.continue_watching(id, limit, access))
                     .await?;
                 self.items_with_state(request, rows).await
             }
             (_, ["profiles", id, "favorites"]) if get => {
                 let id = ProfileId(number(id, "profile")?);
-                let rows = self.blocking(move |library| library.favorites(id)).await?;
+                let rows = self
+                    .blocking(move |library| library.favorites(id, access))
+                    .await?;
                 self.items_with_state(request, rows).await
             }
             (_, ["profiles", id, "up-next"]) if get => {
@@ -541,7 +570,7 @@ impl Api {
                     query_number(request, "limit")?.unwrap_or(20),
                 );
                 let items = self
-                    .blocking(move |library| library.up_next(id, limit))
+                    .blocking(move |library| library.up_next(id, limit, access))
                     .await?;
                 self.items(request, items).await
             }
@@ -612,9 +641,69 @@ impl Api {
         Ok(json(Status::OK, &StateEntry::from(state)))
     }
 
+    /// Decides the access level of a request: full when no PIN is set or the request
+    /// carries a valid unlock token, restricted otherwise.
+    async fn access(&self, request: &Request) -> Result<Access, ApiError> {
+        let unlocked = request
+            .headers
+            .get(UNLOCK_HEADER)
+            .is_some_and(|token| self.unlocks.is_valid(token));
+        if unlocked {
+            return Ok(Access::Full);
+        }
+        let pin = self.blocking(Library::has_pin).await?;
+        Ok(if pin {
+            Access::Restricted
+        } else {
+            Access::Full
+        })
+    }
+
+    /// `POST /api/v1/unlock`: checks the PIN and issues a 24-hour unlock token.
+    async fn unlock(&self, request: &Request) -> ApiResult {
+        let peer = request.peer.ip();
+        if self.unlocks.is_throttled(peer) {
+            return Err(ApiError::new(
+                Status::TOO_MANY_REQUESTS,
+                "too_many_attempts",
+                "too many wrong PINs; wait a minute",
+            ));
+        }
+        let pin = body::<PinEntry>(request)?.pin;
+        if !self.blocking(Library::has_pin).await? {
+            return Err(ApiError::new(
+                Status::CONFLICT,
+                "no_pin",
+                "this server has no PIN",
+            ));
+        }
+        if !self
+            .blocking(move |library| library.verify_pin(&pin))
+            .await?
+        {
+            self.unlocks.record_failure(peer);
+            return Err(ApiError::new(Status::FORBIDDEN, "wrong_pin", "wrong PIN"));
+        }
+        let token = self.unlocks.issue().map_err(|error| {
+            ApiError::new(Status::INTERNAL_ERROR, "internal", error.to_string())
+        })?;
+        Ok(json(
+            Status::OK,
+            &Unlocked {
+                token,
+                expires_in_seconds: UNLOCK_DURATION.as_secs(),
+            },
+        ))
+    }
+
     /// `GET /api/v1/server`.
-    async fn server_info(&self) -> ApiResult {
+    async fn server_info(&self, request: &Request) -> ApiResult {
         let update_id = self.blocking(Library::update_id).await?;
+        let pin_required = self.blocking(Library::has_pin).await?;
+        let unlocked = request
+            .headers
+            .get(UNLOCK_HEADER)
+            .is_some_and(|token| self.unlocks.is_valid(token));
         Ok(json(
             Status::OK,
             &ServerInfo {
@@ -623,6 +712,8 @@ impl Api {
                 version: build_info::VERSION.to_owned(),
                 api_version: API_VERSION,
                 update_id,
+                pin_required,
+                unlocked,
             },
         ))
     }
@@ -723,10 +814,10 @@ impl Api {
     }
 
     /// `GET /api/v1/items/{id}`.
-    async fn item_detail(&self, request: &Request, id: ItemId) -> ApiResult {
+    async fn item_detail(&self, request: &Request, id: ItemId, access: Access) -> ApiResult {
         let capabilities = self.capabilities(request)?;
         let item = self
-            .blocking(move |library| library.item(id))
+            .blocking(move |library| library.item(id, access))
             .await?
             .ok_or_else(|| ApiError::not_found("item"))?;
         let mut detail = ItemDetail::new(&item);
@@ -745,9 +836,9 @@ impl Api {
     }
 
     /// `GET /api/v1/items/{id}/stream`: the original file, with byte ranges.
-    async fn stream(&self, request: &Request, id: ItemId) -> ApiResult {
+    async fn stream(&self, request: &Request, id: ItemId, access: Access) -> ApiResult {
         let item = self
-            .blocking(move |library| library.item(id))
+            .blocking(move |library| library.item(id, access))
             .await?
             .ok_or_else(|| ApiError::not_found("item"))?;
         let path = item.path.clone();
@@ -792,10 +883,10 @@ impl Api {
     }
 
     /// `GET /api/v1/items/{id}/artwork[?index=n]`: an embedded cover image.
-    async fn artwork(&self, request: &Request, id: ItemId) -> ApiResult {
+    async fn artwork(&self, request: &Request, id: ItemId, access: Access) -> ApiResult {
         let index: usize = query_number(request, "index")?.unwrap_or(0);
         let item = self
-            .blocking(move |library| library.item(id))
+            .blocking(move |library| library.item(id, access))
             .await?
             .ok_or_else(|| ApiError::not_found("item"))?;
         let art = *item

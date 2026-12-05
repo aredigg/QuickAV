@@ -9,15 +9,18 @@
 //! The filesystem ([`FileSystem`]) and the clock ([`Clock`]) are injected, so every
 //! behaviour can be tested with [`MemoryFileSystem`] and a fixed clock.
 
+mod access;
 mod error;
 mod fs;
 mod index;
 mod library;
 mod model;
+mod pin;
 mod scan;
 mod state;
 mod watch;
 
+pub use access::Access;
 pub use error::{LibraryError, Result};
 pub use fs::{DirEntry, EntryKind, FileMeta, FileSystem, MemoryFileSystem, OsFileSystem};
 pub use library::{Clock, Library, LibraryOptions, SystemClock};

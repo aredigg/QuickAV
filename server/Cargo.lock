@@ -415,6 +415,7 @@ dependencies = [
  "quickshow-media",
  "rusqlite",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
 ]

@@ -58,6 +58,10 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 | 2026-12-05 | Q-CAP-3 | Capability sessions are client-driven: a client registers its capabilities on every start (in-memory session on the server; an unknown session ID answers 404 → re-register). `GET /api/v1/server` returns server version, API version and library update ID; clients call it on start and when reconnecting, and may poll it as a lightweight heartbeat while the push channel is down. |
 | 2026-12-05 | Q-OPS-7 | Configuration is a JSON file at each platform's default location: Alpine/Linux `/etc/quickshow/quickshowd.json`, FreeBSD `/usr/local/etc/quickshow/quickshowd.json`, macOS `~/Library/Application Support/QuickShow/quickshowd.json`; `--config` overrides. Database defaults: `/var/lib/quickshow/`, `/var/db/quickshow/`, `~/Library/Application Support/QuickShow/`. |
 | 2026-12-05 | Q-ADMIN-1 | Admin tasks (duplicates list/remove, rescan, stats) live in a **separate tool**, `quickshow-admin`, working locally on the database and files — each binary keeps to its task, and the unauthenticated network API gets no admin endpoints. Refines Q-LIB-9. |
+| 2026-12-05 | Q-STATE-2 | Any client may create, rename and delete profiles (no passwords). |
+| 2026-12-05 | Q-PIN-1 | The server admin (via `quickshow-admin`) can put certain media behind a **PIN**; a client must enter it at least once a day (unlock valid 24 h). Until unlocked, locked media is **hidden** everywhere (lists, search, artwork, streams). DLNA renderers cannot enter a PIN, so locked media is always hidden from DLNA. Scope of a lock (items / groups / categories / folders): ❓ Q-PIN-2, asked when PIN is implemented. |
+| 2026-12-05 | Q-API-6 | Bonjour: `quickshowd` has its own small mDNS responder (shares UDP 5353 with any system daemon); no extra packages. |
+| 2026-12-05 | Q-OPS-8 | Config JSON has no comments; options are few and explained in [`docs/configuration.md`](docs/configuration.md). |
 
 ---
 
@@ -541,6 +545,8 @@ Each phase: questions → failing tests → implementation → docs → `TODO.md
 - ✅ Q-OPS-5: One or several media roots?
 - ✅ Q-OPS-6: Port 9393?
 - ✅ Q-SEC-2: Which mitigations from §8.1 to include (recommended: all — each is small)?
+- Q-PIN-2: What can be locked behind the PIN — single items, shows/channels/albums, whole
+  categories, folders?
 - ✅ Q-SEC-3: Symlinks — skip, or follow within media roots?
 - ✅ Q-APPLE-4: Confirm the v1 feature list in §6.
 - ✅ Q-CAP-2: Unplayable items always shown-but-marked, or optionally hidden?

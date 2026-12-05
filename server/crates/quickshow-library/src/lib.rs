@@ -15,6 +15,7 @@ mod index;
 mod library;
 mod model;
 mod scan;
+mod state;
 mod watch;
 
 pub use error::{LibraryError, Result};
@@ -24,4 +25,5 @@ pub use model::{
     Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, Page, ScanReport,
 };
 pub use scan::{MEDIA_EXTENSIONS, ScanResult, ScannedFile, Scanner};
+pub use state::{ItemState, Profile, ProfileId, StateUpdate};
 pub use watch::{ChangeBatch, Watch, WatchMode, WatchOptions, collect_batch};

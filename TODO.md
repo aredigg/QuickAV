@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓). 153 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓). 165 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -86,6 +86,14 @@ dependencies admitted, and what is still open.
 - [x] Keep-alive and pipelining, `Connection: close` and HTTP/1.0 honoured, request
       timeouts, connection cap with backpressure, peer filter, separate IPv4/IPv6-only
       listeners, `stop()` aborts every connection and frees the port.
+
+### 1.6 Phase 2 — capabilities and profiles
+
+- [x] `ClientCapabilities` / `Playability` in core: exact codec-string membership, display
+      limits (size, frame rate), Dolby Vision with base-layer fallback, reasons per track.
+- [x] Library schema v2 (migrated in place, codecs backfilled): profiles (no passwords,
+      case-insensitive unique names), per-profile resume/watched/favourite with the 95 %
+      watched rule, continue watching, up next, favourites, the library codec set.
 
 ## 2. Dependencies admitted
 

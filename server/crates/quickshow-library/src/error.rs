@@ -36,6 +36,12 @@ pub enum LibraryError {
     /// A path is not inside any configured media root.
     #[error("path is outside the media roots: {0}")]
     OutsideRoots(std::path::PathBuf),
+    /// A profile with this name already exists (names are compared case-insensitively).
+    #[error("a profile named {0:?} already exists")]
+    ProfileExists(String),
+    /// A profile name is empty or too long.
+    #[error("profile names must be 1 to 64 characters")]
+    InvalidProfileName,
     /// The database lock was poisoned by a panic in another thread.
     #[error("the library is unusable after a panic in another thread")]
     Poisoned,

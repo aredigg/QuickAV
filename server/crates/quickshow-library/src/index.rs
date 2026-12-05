@@ -17,9 +17,11 @@ const MIN_SQLITE_NUMBER: i32 = 3_035_000;
 /// [`MIN_SQLITE_NUMBER`] as text, for the error message.
 const MIN_SQLITE_TEXT: &str = "3.35.0";
 /// The schema version this build creates and understands.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 /// The version-1 schema.
 const SCHEMA_V1: &str = include_str!("schema.sql");
+/// The changes from version 1 to version 2.
+const SCHEMA_V2: &str = include_str!("schema_v2.sql");
 
 /// Fallback album artist for music without artist tags.
 pub(crate) const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -80,7 +82,45 @@ fn migrate(conn: &Connection) -> Result<()> {
             "BEGIN; {SCHEMA_V1} PRAGMA user_version = 1; COMMIT;"
         ))?;
     }
+    if version < 2 {
+        conn.execute_batch("BEGIN;")?;
+        let migrated = migrate_to_v2(conn);
+        conn.execute_batch(if migrated.is_ok() {
+            "COMMIT;"
+        } else {
+            "ROLLBACK;"
+        })?;
+        migrated?;
+    }
     Ok(())
+}
+
+/// Applies schema version 2 inside the caller's transaction and fills the new `codecs`
+/// column of existing items from their stored descriptions.
+fn migrate_to_v2(conn: &Connection) -> Result<()> {
+    conn.execute_batch(SCHEMA_V2)?;
+    let rows: Vec<(i64, String)> = {
+        let mut statement = conn.prepare("SELECT id, info FROM items")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, info) in rows {
+        let info: MediaInfo = serde_json::from_str(&info)?;
+        conn.execute(
+            "UPDATE items SET codecs = ?2 WHERE id = ?1",
+            params![id, codec_column(&info)],
+        )?;
+    }
+    conn.execute_batch("PRAGMA user_version = 2;")?;
+    Ok(())
+}
+
+/// Formats the `codecs` column: the file's codec strings, space separated.
+pub(crate) fn codec_column(info: &MediaInfo) -> String {
+    quickshow_core::codec_strings(info)
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Converts a path to the raw bytes stored in the database.
@@ -380,9 +420,9 @@ pub(crate) fn insert_item(
     conn.execute(
         "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key,
              show, season, episode, grouping, artist, album_artist, album, disc, track, year,
-             duration_ms, search_text, added_at, changed_at)
+             duration_ms, search_text, added_at, changed_at, codecs)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-             ?19, ?20, ?21, ?21)",
+             ?19, ?20, ?21, ?21, ?22)",
         params![
             path_bytes(file.path),
             to_i64(file.size),
@@ -405,6 +445,7 @@ pub(crate) fn insert_item(
             fields.duration_ms,
             fields.search_text,
             now,
+            codec_column(info),
         ],
     )?;
     Ok(ItemId(conn.last_insert_rowid()))
@@ -428,7 +469,7 @@ pub(crate) fn update_item(
              info = ?7, title = ?8, sort_key = ?9, show = ?10, season = ?11, episode = ?12,
              grouping = ?13, artist = ?14, album_artist = ?15, album = ?16, disc = ?17,
              track = ?18, year = ?19, duration_ms = ?20, search_text = ?21, changed_at = ?22,
-             missing_since = NULL
+             codecs = ?23, missing_since = NULL
          WHERE id = ?1",
         params![
             id.0,
@@ -453,6 +494,7 @@ pub(crate) fn update_item(
             fields.duration_ms,
             fields.search_text,
             now,
+            codec_column(info),
         ],
     )?;
     Ok(())
@@ -615,6 +657,34 @@ mod tests {
             open(Some(&path)),
             Err(LibraryError::SchemaTooNew { found: 99, .. })
         ));
+    }
+
+    /// A version-1 database with items is migrated: profiles exist and codecs are filled.
+    #[test]
+    fn migrates_v1_with_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(&format!("{} PRAGMA user_version = 1;", super::SCHEMA_V1))
+            .unwrap();
+        let info = r#"{"major_brand":null,"duration":null,"fragmented":false,"tracks":[{"id":1,"language":null,"title":null,"enabled":true,"alternate_group":0,"duration":null,"kind":{"Audio":{"entry":"ac-3","codec":"Ac3","channels":6,"sample_rate":48000,"bit_depth":null,"average_bitrate":null}}}],"metadata":{"title":null,"sort_title":null,"artist":null,"sort_artist":null,"album_artist":null,"album":null,"sort_album":null,"composer":null,"show":null,"sort_show":null,"season":null,"episode":null,"episode_id":null,"network":null,"kind":null,"resolution_class":null,"date":null,"genre":null,"description":null,"long_description":null,"show_description":null,"keywords":null,"advisory":null,"grouping":null,"comment":null,"copyright":null,"track_number":null,"disc_number":null,"artwork":[],"freeform":{}},"chapters":[]}"#;
+        conn.execute(
+            "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key, search_text, added_at, changed_at)
+             VALUES (x'2f612e6d7034', 1, 1, x'00', 'music', ?1, 'a', 'a', 'a', 1, 1)",
+            [info],
+        )
+        .unwrap();
+        drop(conn);
+
+        let conn = open(Some(&path)).unwrap();
+        let codecs: String = conn
+            .query_row("SELECT codecs FROM items", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(codecs, "ac-3");
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
     }
 
     /// Paths round-trip as raw bytes, including non-UTF-8 names.

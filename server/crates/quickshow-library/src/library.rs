@@ -82,17 +82,17 @@ enum ProbeOutcome {
 /// `Library` can be shared between threads (the server wraps it in an `Arc`).
 pub struct Library {
     /// The index connection.
-    conn: Mutex<Connection>,
+    pub(crate) conn: Mutex<Connection>,
     /// The filesystem the media lives on.
-    fs: Arc<dyn FileSystem>,
+    pub(crate) fs: Arc<dyn FileSystem>,
     /// The configured media roots (as given).
-    roots: Vec<PathBuf>,
+    pub(crate) roots: Vec<PathBuf>,
     /// The probe used for new and changed files.
-    probe: Probe,
+    pub(crate) probe: Probe,
     /// The time source.
-    clock: Arc<dyn Clock>,
+    pub(crate) clock: Arc<dyn Clock>,
     /// Behaviour options.
-    options: LibraryOptions,
+    pub(crate) options: LibraryOptions,
 }
 
 impl Library {
@@ -146,7 +146,7 @@ impl Library {
     }
 
     /// Locks the connection.
-    fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
+    pub(crate) fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
         self.conn.lock().map_err(|_| LibraryError::Poisoned)
     }
 

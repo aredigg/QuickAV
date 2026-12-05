@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓). 177 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓). 184 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -108,6 +108,19 @@ dependencies admitted, and what is still open.
 - [x] Guards: DNS-rebinding `Host` policy (R1), JSON-only writes (R2), in-memory sessions
       with idle expiry and a cap (R6); SQLite work on the blocking pool.
 
+### 1.8 Phase 2 — server and daemon (`quickshow-server`, `quickshowd`)
+
+- [x] JSON configuration with platform defaults, unknown options rejected
+      (`docs/configuration.md`).
+- [x] `MediaServer`: fail-hard startup (media folders, database, port), stable server ID
+      (`server.id`), initial scan, IPv4 + IPv6 listeners (IPv4-only fallback), private-
+      address peer filter incl. CGNAT/ULA (R7), watcher thread → scans → `item`/`codecs`
+      events, clean stop.
+- [x] `quickshowd`: `--config`, `--version`, `--help`; single ready line
+      (`QuickShow <version> ready — serving <ip>:<port>`); opt-in logging to stderr via an
+      injected logger (libraries never print); SIGINT/SIGTERM shutdown. Verified live on
+      macOS.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -174,7 +187,10 @@ Setup steps for a VM:
   in Phase 2.
 - **FreeBSD** watcher (kqueue / inotify on 15+) is untested until the FreeBSD VM exists.
 
-### 3.5 Next
+### 3.5 Next (Phase 2, remaining)
 
-Phase 2 — HTTP server, native JSON API, capability matching, `MediaServer`, `quickshowd`;
-starts with its Q&A step.
+- Bonjour: own mDNS responder for `_quickshow._tcp` (Q-API-6).
+- DLNA (best effort): SSDP, device description, ContentDirectory, ConnectionManager, GENA.
+- `quickshow-admin`: duplicates list/remove, rescan, stats, PIN locks.
+- PIN restriction (Q-PIN-1) — scope question Q-PIN-2 still open.
+- Golden JSON fixtures in `protocol/fixtures/` for the Swift client tests.

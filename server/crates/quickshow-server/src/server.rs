@@ -1,0 +1,326 @@
+//! `MediaServer`: composition and lifecycle of the whole server.
+
+use std::fs;
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use quickshow_api::{Api, ApiConfig, Event, EventHub, HostPolicy, session::random_token};
+use quickshow_core::build_info;
+use quickshow_http::{Request, Response, RunningServer, ServerConfig, Status};
+use quickshow_library::{
+    Library, LibraryError, LibraryOptions, OsFileSystem, SystemClock, Watch, WatchMode,
+    WatchOptions,
+};
+
+use crate::config::{LogLevel, Settings};
+use crate::log::Logger;
+use crate::network::{is_private_peer, primary_ipv4};
+
+/// Why the server could not start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// No media folder exists.
+    #[error("none of the media folders exist: {0:?}")]
+    NoMediaFolder(Vec<PathBuf>),
+    /// The database folder could not be created or the identity file written.
+    #[error("cannot prepare {path}: {source}")]
+    Storage {
+        /// The path.
+        path: PathBuf,
+        /// The cause.
+        source: io::Error,
+    },
+    /// The library database could not be opened or scanned.
+    #[error("library: {0}")]
+    Library(#[from] LibraryError),
+    /// The HTTP port could not be bound (e.g. in use).
+    #[error("cannot listen on port {port}: {source}")]
+    Bind {
+        /// The port.
+        port: u16,
+        /// The cause.
+        source: io::Error,
+    },
+}
+
+/// Routes requests to the API (and, when enabled, DLNA).
+struct Router {
+    /// The native API.
+    api: Api,
+}
+
+impl Router {
+    /// Handles one request.
+    async fn handle(&self, request: Request) -> Response {
+        if Api::handles(&request.path) {
+            self.api.handle(request).await
+        } else {
+            Response::error(Status::NOT_FOUND)
+        }
+    }
+}
+
+/// The background change-detection thread.
+struct Watcher {
+    /// Set to stop the thread.
+    stop: Arc<AtomicBool>,
+    /// The thread.
+    thread: JoinHandle<()>,
+}
+
+/// The running QuickShow server.
+///
+/// Lifecycle (as in ApusDLNA): [`start`](Self::start) opens and scans the library, binds
+/// the port, starts change detection, and returns; the caller then prints
+/// [`ready_line`](Self::ready_line). [`stop`](Self::stop) reverses everything. Startup
+/// fails hard — a missing media folder, an unusable database or a taken port is an error,
+/// not a degraded server.
+pub struct MediaServer {
+    /// The HTTP server.
+    http: RunningServer,
+    /// Change detection.
+    watcher: Watcher,
+    /// The address shown in the ready line.
+    announce: SocketAddr,
+    /// How changes are detected.
+    watch_mode: WatchMode,
+}
+
+/// Reads the installation's stable ID from `server.id` next to the database, creating it
+/// on first start.
+fn server_id(database: &Path) -> Result<String, StartError> {
+    let path = database.with_file_name("server.id");
+    if let Ok(id) = fs::read_to_string(&path)
+        && !id.trim().is_empty()
+    {
+        return Ok(id.trim().to_owned());
+    }
+    let id = random_token().map_err(|source| StartError::Storage {
+        path: path.clone(),
+        source,
+    })?;
+    fs::write(&path, &id).map_err(|source| StartError::Storage { path, source })?;
+    Ok(id)
+}
+
+/// Returns the machine's host name (`hostname` command; "QuickShow" when unavailable).
+#[must_use]
+pub fn host_name() -> String {
+    std::process::Command::new("hostname")
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "QuickShow".to_owned())
+}
+
+impl MediaServer {
+    /// Starts the server.
+    ///
+    /// # Errors
+    ///
+    /// See [`StartError`].
+    pub async fn start(settings: Settings, logger: Arc<dyn Logger>) -> Result<Self, StartError> {
+        let roots: Vec<PathBuf> = settings
+            .media
+            .iter()
+            .filter(|root| root.is_dir())
+            .cloned()
+            .collect();
+        if roots.is_empty() {
+            return Err(StartError::NoMediaFolder(settings.media.clone()));
+        }
+        let (library, id) = Self::open_library(&settings, &roots, logger.as_ref()).await?;
+        let events = Arc::new(EventHub::default());
+        let mut names = vec![host_name()];
+        names.extend(settings.hostnames.iter().cloned());
+        let api = Api::new(
+            Arc::clone(&library),
+            Arc::clone(&events),
+            ApiConfig {
+                name: settings.name.clone(),
+                server_id: id,
+                hosts: HostPolicy::new(names),
+                session_expiry: Duration::from_secs(24 * 3600),
+            },
+        );
+        let router = Arc::new(Router { api });
+        let handler = Arc::new(move |request: Request| {
+            let router = Arc::clone(&router);
+            async move { router.handle(request).await }
+        });
+        let config = ServerConfig {
+            server_name: format!(
+                "{} UPnP/1.0 {}/{}",
+                std::env::consts::OS,
+                build_info::NAME,
+                build_info::VERSION
+            ),
+            accept_peer: Arc::new(is_private_peer),
+            ..ServerConfig::default()
+        };
+        let both: [SocketAddr; 2] = [
+            (Ipv4Addr::UNSPECIFIED, settings.port).into(),
+            (std::net::Ipv6Addr::UNSPECIFIED, settings.port).into(),
+        ];
+        let http = match quickshow_http::start(config.clone(), &both, &handler) {
+            Ok(http) => http,
+            // No IPv6 on this host: serve IPv4 only.
+            Err(_) => quickshow_http::start(config, &both[..1], &handler).map_err(|source| {
+                StartError::Bind {
+                    port: settings.port,
+                    source,
+                }
+            })?,
+        };
+        let port = http.local_addrs()[0].port();
+        let announce = SocketAddr::from((primary_ipv4().unwrap_or(Ipv4Addr::LOCALHOST), port));
+
+        let watch = Watch::start(&roots, WatchOptions::default());
+        let watch_mode = watch.mode();
+        logger.log(LogLevel::Info, &format!("change detection: {watch_mode:?}"));
+        let watcher = Self::spawn_watcher(watch, library, events, logger);
+        Ok(Self {
+            http,
+            watcher,
+            announce,
+            watch_mode,
+        })
+    }
+
+    /// Prepares the database folder and identity, opens the library and runs the initial
+    /// scan.
+    async fn open_library(
+        settings: &Settings,
+        roots: &[PathBuf],
+        logger: &dyn Logger,
+    ) -> Result<(Arc<Library>, String), StartError> {
+        if let Some(folder) = settings
+            .database
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+        {
+            fs::create_dir_all(folder).map_err(|source| StartError::Storage {
+                path: folder.to_path_buf(),
+                source,
+            })?;
+        }
+        let id = server_id(&settings.database)?;
+        let library = Arc::new(Library::open(
+            &settings.database,
+            roots.to_vec(),
+            Arc::new(OsFileSystem),
+            Arc::new(SystemClock),
+            LibraryOptions::default(),
+        )?);
+        let scan_library = Arc::clone(&library);
+        let report = tokio::task::spawn_blocking(move || scan_library.scan_all())
+            .await
+            .map_err(|_| StartError::Library(LibraryError::Poisoned))??;
+        logger.log(
+            LogLevel::Info,
+            &format!(
+                "initial scan: {} added, {} updated, {} moved, {} removed, {} unchanged, {} failed",
+                report.added,
+                report.updated,
+                report.moved,
+                report.removed,
+                report.unchanged,
+                report.failed.len()
+            ),
+        );
+        for (path, error) in &report.failed {
+            logger.log(
+                LogLevel::Debug,
+                &format!("cannot use {}: {error}", path.display()),
+            );
+        }
+
+        Ok((library, id))
+    }
+
+    /// Starts the thread that turns change batches into scans and events.
+    fn spawn_watcher(
+        mut watch: Watch,
+        library: Arc<Library>,
+        events: Arc<EventHub>,
+        logger: Arc<dyn Logger>,
+    ) -> Watcher {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || {
+            let mut codecs = library.codecs().unwrap_or_default();
+            while !stopping.load(Ordering::Relaxed) {
+                let Some(batch) = watch.next_batch(Duration::from_millis(500)) else {
+                    continue;
+                };
+                let result = if batch.rescan_all {
+                    library.scan_all()
+                } else {
+                    library.scan_paths(&batch.paths)
+                };
+                match result {
+                    Ok(report) if report.changed() => {
+                        logger.log(
+                            LogLevel::Info,
+                            &format!(
+                                "library changed: {} added, {} updated, {} moved, {} removed",
+                                report.added, report.updated, report.moved, report.removed
+                            ),
+                        );
+                        if let Ok(update_id) = library.update_id() {
+                            events.publish(Event::Library(update_id));
+                        }
+                        let now = library.codecs().unwrap_or_default();
+                        if now != codecs {
+                            codecs = now;
+                            events.publish(Event::Codecs);
+                        }
+                    }
+                    Ok(_) => logger.log(
+                        LogLevel::Debug,
+                        &format!("{} paths checked, no change", batch.paths.len()),
+                    ),
+                    Err(error) => logger.log(LogLevel::Info, &format!("scan failed: {error}")),
+                }
+            }
+        });
+        Watcher { stop, thread }
+    }
+
+    /// Returns the single line printed once startup is complete.
+    #[must_use]
+    pub fn ready_line(&self) -> String {
+        format!(
+            "{} ready — serving {}",
+            build_info::product_string(),
+            self.announce
+        )
+    }
+
+    /// Returns the address and port the server announces.
+    #[must_use]
+    pub const fn address(&self) -> SocketAddr {
+        self.announce
+    }
+
+    /// Returns how library changes are detected.
+    #[must_use]
+    pub const fn watch_mode(&self) -> WatchMode {
+        self.watch_mode
+    }
+
+    /// Stops serving, ends all connections and change detection, and releases the port.
+    pub async fn stop(self) {
+        self.http.stop().await;
+        self.watcher.stop.store(true, Ordering::Relaxed);
+        let thread = self.watcher.thread;
+        let _ = tokio::task::spawn_blocking(move || thread.join()).await;
+    }
+}

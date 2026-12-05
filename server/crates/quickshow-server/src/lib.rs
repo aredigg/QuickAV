@@ -1,19 +1,16 @@
 //! Composition and lifecycle of the QuickShow media server.
 //!
-//! `MediaServer` wires the library, HTTP server, native API, DLNA and Bonjour together and
-//! owns their lifecycle: start (scan → bind → announce → ready) and stop (byebye → close →
-//! release). Startup fails hard rather than degrading silently, as in ApusDLNA.
+//! [`MediaServer`] wires the library, the HTTP server, the native API (and, later, DLNA and
+//! Bonjour) together and owns their lifecycle: start (scan → bind → watch → ready) and
+//! stop. Startup fails hard rather than degrading silently, as in ApusDLNA. Settings come
+//! from the JSON configuration ([`config`]); logging goes through an injected [`Logger`] so
+//! that only the daemon writes to the terminal.
 
-/// Unit tests for the crate skeleton.
-#[cfg(test)]
-mod tests {
-    /// The crate is versioned by the workspace, so its version must equal the single version
-    /// reported by `quickshow_core::build_info`.
-    #[test]
-    fn crate_version_matches_workspace_version() {
-        assert_eq!(
-            env!("CARGO_PKG_VERSION"),
-            quickshow_core::build_info::VERSION
-        );
-    }
-}
+pub mod config;
+mod log;
+pub mod network;
+mod server;
+
+pub use config::{ConfigError, ConfigFile, Defaults, LogLevel, Settings};
+pub use log::{Logger, NoLogger};
+pub use server::{MediaServer, StartError, host_name};

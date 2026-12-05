@@ -433,7 +433,15 @@ dependencies = [
 name = "quickshow-server"
 version = "0.1.0"
 dependencies = [
+ "quickshow-api",
  "quickshow-core",
+ "quickshow-http",
+ "quickshow-library",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -441,6 +449,8 @@ name = "quickshowd"
 version = "0.1.0"
 dependencies = [
  "quickshow-core",
+ "quickshow-server",
+ "tokio",
 ]
 
 [[package]]

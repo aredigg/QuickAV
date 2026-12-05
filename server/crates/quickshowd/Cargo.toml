@@ -11,6 +11,8 @@ publish.workspace = true
 
 [dependencies]
 quickshow-core = { workspace = true }
+quickshow-server = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

@@ -33,6 +33,8 @@ quickshow-core = { path = "crates/quickshow-core" }
 quickshow-media = { path = "crates/quickshow-media" }
 quickshow-library = { path = "crates/quickshow-library" }
 quickshow-http = { path = "crates/quickshow-http" }
+quickshow-api = { path = "crates/quickshow-api" }
+quickshow-server = { path = "crates/quickshow-server" }
 
 # External crates — strictly well-known only; each is justified in TODO.md §2.
 thiserror = "2.0"

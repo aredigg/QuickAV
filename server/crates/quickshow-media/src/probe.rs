@@ -3,14 +3,34 @@
 use std::fs::File;
 use std::path::Path;
 
-use quickshow_core::{FourCc, MediaInfo};
+use quickshow_core::{FourCc, MediaInfo, TrackKind};
 
 use crate::atom::{Atom, BoxHeader};
 use crate::chapters::{parse_chpl, read_chapter_track};
 use crate::error::{ProbeError, Result};
+use crate::fragments::FragmentTiming;
 use crate::ilst::{find_ilst, parse_ilst};
+use crate::sample_table::reduced_rate;
 use crate::source::ReadAt;
 use crate::track::{ParsedTrack, parse_trak, to_duration};
+
+/// Box types a file may start with. Anything else at offset 0 is not an MP4 file.
+const FIRST_BOX_TYPES: [&[u8; 4]; 9] = [
+    b"ftyp", b"styp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot", b"uuid",
+];
+
+/// Largest movie fragment header (`moof`) read while timing a fragmented file.
+const MAX_MOOF_SIZE: u64 = 16 * 1024 * 1024;
+
+/// A fragmented file whose `moov` has been read and whose fragments are being timed.
+struct FragmentedFile {
+    /// What the `moov` box described.
+    info: MediaInfo,
+    /// Media timescale per track ID.
+    timescales: Vec<(u32, u32)>,
+    /// Sample timing collected from the fragments.
+    timing: FragmentTiming,
+}
 
 /// Safety limits applied while probing untrusted files.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -97,6 +117,7 @@ impl Probe {
         let mut major_brand = None;
         let mut boxes = 0_usize;
         let mut header_buf = [0_u8; BoxHeader::MAX_LEN];
+        let mut fragmented: Option<FragmentedFile> = None;
 
         while offset + 8 <= length {
             boxes += 1;
@@ -112,7 +133,10 @@ impl Probe {
                 Err(_) if offset == 0 => return Err(ProbeError::NotMp4),
                 Err(error) => return Err(error),
             };
-            if offset == 0 && !header.kind.0.iter().all(|b| (0x20..=0x7E).contains(b)) {
+            if offset == 0
+                && (!FIRST_BOX_TYPES.contains(&&header.kind.0)
+                    || header.size.is_some_and(|size| size > length))
+            {
                 return Err(ProbeError::NotMp4);
             }
             let size = header.size.unwrap_or(length - offset);
@@ -140,15 +164,39 @@ impl Probe {
                         body: &body,
                         offset: body_offset,
                     };
-                    let mut info = self.parse_moov(source, &moov)?;
+                    let (mut info, timescales, timing) = self.parse_moov(source, &moov)?;
                     info.major_brand = major_brand;
-                    return Ok(info);
+                    match timing {
+                        // Keep scanning: the timing lives in the fragments that follow.
+                        Some(timing) => {
+                            fragmented = Some(FragmentedFile {
+                                info,
+                                timescales,
+                                timing,
+                            });
+                        }
+                        None => return Ok(info),
+                    }
+                }
+                b"moof" if body_length <= MAX_MOOF_SIZE => {
+                    if let Some(file) = &mut fragmented {
+                        let body = source.read_vec_at(body_offset, body_length)?;
+                        let moof = Atom {
+                            kind: header.kind,
+                            body: &body,
+                            offset: body_offset,
+                        };
+                        file.timing.add_moof(&moof);
+                    }
                 }
                 _ => {}
             }
             offset = offset
                 .checked_add(size)
                 .ok_or(ProbeError::Malformed("box size"))?;
+        }
+        if let Some(file) = fragmented {
+            return Ok(Self::finish_fragmented(file));
         }
         if boxes == 0 {
             Err(ProbeError::NotMp4)
@@ -157,8 +205,58 @@ impl Probe {
         }
     }
 
+    /// Completes a fragmented file: track durations from the fragment timing, the file
+    /// duration from the latest track end, and video frame rates from the dominant sample
+    /// duration.
+    fn finish_fragmented(file: FragmentedFile) -> MediaInfo {
+        let FragmentedFile {
+            mut info,
+            timescales,
+            timing,
+        } = file;
+        let timescale_of = |id: u32| {
+            timescales
+                .iter()
+                .find(|&&(track, _)| track == id)
+                .map(|&(_, scale)| scale)
+        };
+        for track in &mut info.tracks {
+            let Some(timescale) = timescale_of(track.id) else {
+                continue;
+            };
+            if track.duration.is_none() {
+                track.duration = timing
+                    .end(track.id)
+                    .and_then(|end| to_duration(end, timescale));
+            }
+            if let TrackKind::Video(video) = &mut track.kind
+                && video.frame_rate.is_none()
+            {
+                video.frame_rate = timing
+                    .dominant_duration(track.id)
+                    .and_then(|delta| reduced_rate(timescale, delta));
+            }
+        }
+        if info.duration.is_none() {
+            info.duration = info.tracks.iter().filter_map(|track| track.duration).max();
+        }
+        info
+    }
+
     /// Interprets a `moov` box: movie header, tracks, metadata and chapters.
-    fn parse_moov<S: ReadAt + ?Sized>(&self, source: &S, moov: &Atom<'_>) -> Result<MediaInfo> {
+    ///
+    /// Also returns the media timescale per track ID and, for a fragmented file whose
+    /// duration or frame rate is not known from `moov`, an empty [`FragmentTiming`] to fill
+    /// from the fragments that follow.
+    #[expect(
+        clippy::type_complexity,
+        reason = "private helper returning its three results"
+    )]
+    fn parse_moov<S: ReadAt + ?Sized>(
+        &self,
+        source: &S,
+        moov: &Atom<'_>,
+    ) -> Result<(MediaInfo, Vec<(u32, u32)>, Option<FragmentTiming>)> {
         let mut info = MediaInfo::default();
         let mut timescale = 0_u32;
         let mut movie_duration = None;
@@ -166,6 +264,7 @@ impl Probe {
         let mut parsed: Vec<ParsedTrack> = Vec::new();
         let mut udta = None;
         let mut moov_meta = None;
+        let mut mvex = None;
 
         for atom in moov.children() {
             let atom = atom?;
@@ -184,6 +283,7 @@ impl Probe {
                 }
                 b"mvex" => {
                     info.fragmented = true;
+                    mvex = Some(atom);
                     fragment_duration = atom.child(*b"mehd").and_then(|mehd| {
                         let mut reader = mehd.reader("mehd");
                         let (version, _) = reader.full_box_header().ok()?;
@@ -240,12 +340,20 @@ impl Probe {
         }
         info.chapters.sort_by_key(|chapter| chapter.start);
 
+        let timescales: Vec<(u32, u32)> = parsed
+            .iter()
+            .filter_map(|p| Some((p.track.as_ref()?.id, p.timescale)))
+            .collect();
         info.tracks = parsed
             .into_iter()
             .filter(|p| !is_chapter_track(p))
             .filter_map(|p| p.track)
             .collect();
-        Ok(info)
+        let needs_fragments = info.fragmented
+            && (info.duration.is_none()
+                || info.video_tracks().any(|video| video.frame_rate.is_none()));
+        let timing = needs_fragments.then(|| FragmentTiming::new(mvex.as_ref()));
+        Ok((info, timescales, timing))
     }
 }
 

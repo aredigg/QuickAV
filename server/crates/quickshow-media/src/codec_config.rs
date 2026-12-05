@@ -341,21 +341,45 @@ pub(crate) fn parse_esds(body: &[u8]) -> Result<EsdsInfo> {
     Ok(info)
 }
 
-/// Decodes the start of an AAC `AudioSpecificConfig`: Audio Object Type (with the escape for
-/// types above 30), sample rate and channel count.
-fn parse_audio_specific_config(data: &[u8]) -> Result<(u8, Option<u32>, Option<u16>)> {
-    let mut bits = BitReader::new(data, "AudioSpecificConfig");
-    let mut object_type = bits.bits_u8(5)?;
-    if object_type == 31 {
-        object_type = 32 + bits.bits_u8(6)?;
-    }
-    let frequency_index = bits.bits_u8(4)?;
-    let sample_rate = if frequency_index == 0x0F {
+/// Audio Object Types whose `AudioSpecificConfig` continues with a `GASpecificConfig`.
+const GA_OBJECT_TYPES: [u8; 12] = [1, 2, 3, 4, 6, 7, 17, 19, 20, 21, 22, 23];
+/// `syncExtensionType` announcing backward-compatible SBR signalling.
+const SYNC_EXTENSION_SBR: u32 = 0x2B7;
+/// `syncExtensionType` announcing backward-compatible PS signalling.
+const SYNC_EXTENSION_PS: u32 = 0x548;
+
+/// Reads a sampling frequency: a 4-bit table index, or the escape 0xF followed by 24 bits.
+fn sampling_frequency(bits: &mut BitReader<'_>) -> Result<Option<u32>> {
+    let index = bits.bits_u8(4)?;
+    Ok(if index == 0x0F {
         Some(bits.bits(24)?)
     } else {
-        AAC_SAMPLE_RATES.get(usize::from(frequency_index)).copied()
+        AAC_SAMPLE_RATES.get(usize::from(index)).copied()
+    })
+}
+
+/// Decodes an AAC `AudioSpecificConfig` (ISO/IEC 14496-3 §1.6.2.1): Audio Object Type,
+/// output sample rate and channel count.
+///
+/// HE-AAC (SBR) and HE-AACv2 (PS) are recognised in both signalling forms:
+/// * explicit — the object type is 5 or 29 and an extension sampling rate follows;
+/// * implicit, backward-compatible — an AAC-LC config followed by a `0x2B7` sync extension
+///   (what AudioToolbox writes). The reported object type is then 5 or 29 and the sample
+///   rate is the SBR output rate, matching what decoders and `ffprobe` report.
+fn parse_audio_specific_config(data: &[u8]) -> Result<(u8, Option<u32>, Option<u16>)> {
+    let mut bits = BitReader::new(data, "AudioSpecificConfig");
+    let read_object_type = |bits: &mut BitReader<'_>| -> Result<u8> {
+        let object_type = bits.bits_u8(5)?;
+        Ok(if object_type == 31 {
+            32 + bits.bits_u8(6)?
+        } else {
+            object_type
+        })
     };
-    let channels = match bits.bits_u8(4)? {
+    let mut object_type = read_object_type(&mut bits)?;
+    let mut sample_rate = sampling_frequency(&mut bits)?;
+    let channel_config = bits.bits_u8(4)?;
+    let channels = match channel_config {
         7 | 12 | 14 => Some(8),
         11 => Some(7),
         13 => Some(24),
@@ -363,7 +387,39 @@ fn parse_audio_specific_config(data: &[u8]) -> Result<(u8, Option<u32>, Option<u
         // 0: defined by a program config element; others reserved.
         _ => None,
     };
+    if matches!(object_type, 5 | 29) {
+        // Explicit SBR/PS: the extension rate is the output rate; the core type follows.
+        sample_rate = sampling_frequency(&mut bits)?.or(sample_rate);
+        return Ok((object_type, sample_rate, channels));
+    }
+    if GA_OBJECT_TYPES.contains(&object_type)
+        && channel_config != 0
+        && let Ok(Some((extended, rate))) = implicit_sbr(&mut bits)
+    {
+        object_type = extended;
+        sample_rate = rate.or(sample_rate);
+    }
     Ok((object_type, sample_rate, channels))
+}
+
+/// Skips a `GASpecificConfig` and looks for backward-compatible SBR/PS signalling after
+/// it. Returns the effective object type (5 or 29) and the SBR output rate when found.
+fn implicit_sbr(bits: &mut BitReader<'_>) -> Result<Option<(u8, Option<u32>)>> {
+    bits.skip(1)?; // frameLengthFlag
+    if bits.flag()? {
+        bits.skip(14)?; // coreCoderDelay
+    }
+    bits.skip(1)?; // extensionFlag
+    if bits.remaining_bits() < 16 || bits.bits(11)? != SYNC_EXTENSION_SBR {
+        return Ok(None);
+    }
+    if bits.bits_u8(5)? != 5 || !bits.flag()? {
+        return Ok(None);
+    }
+    let rate = sampling_frequency(bits)?;
+    let parametric_stereo =
+        bits.remaining_bits() >= 12 && bits.bits(11)? == SYNC_EXTENSION_PS && bits.flag()?;
+    Ok(Some((if parametric_stereo { 29 } else { 5 }, rate)))
 }
 
 /// Full-bandwidth channels for each AC-3 / E-AC-3 `acmod` value.
@@ -662,10 +718,18 @@ mod tests {
         assert_eq!((lc.sample_rate, lc.channels), (Some(48_000), Some(2)));
         assert_eq!(lc.average_bitrate, Some(128_000));
 
-        // AOT 5 (HE-AAC), index 6, channels 6.
-        let he = parse_esds(&esds(0x40, &[0x2B, 0x30])).unwrap();
+        // Explicit HE-AAC: AOT 5, core index 6 (24 kHz), channels 6, extension index 3
+        // (48 kHz), core AOT 2: 00101 0110 0110 0011 00010 → 0x2B 0x31 0x88.
+        let he = parse_esds(&esds(0x40, &[0x2B, 0x31, 0x88])).unwrap();
         assert_eq!(he.codec.codec_string().as_str(), "mp4a.40.5");
-        assert_eq!(he.channels, Some(6));
+        assert_eq!((he.channels, he.sample_rate), (Some(6), Some(48_000)));
+
+        // Implicit HE-AAC (AudioToolbox): AAC-LC at 24 kHz stereo, GA config 000, then sync
+        // extension 0x2B7, ext AOT 5, sbr 1, ext index 3 (48 kHz):
+        // 00010 0110 0010 000 | 01010110111 00101 1 0011 → 0x13 0x10 0x56 0xE5 0x98
+        let implicit = parse_esds(&esds(0x40, &[0x13, 0x10, 0x56, 0xE5, 0x98])).unwrap();
+        assert_eq!(implicit.codec, AudioCodec::Aac { object_type: 5 });
+        assert_eq!(implicit.sample_rate, Some(48_000));
 
         // AOT 31 escape + 10 → 42 (xHE-AAC): 11111 001010 0011 0010
         let xhe = parse_esds(&esds(0x40, &[0xF9, 0x46, 0x40])).unwrap();

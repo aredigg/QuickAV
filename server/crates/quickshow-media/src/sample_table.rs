@@ -125,8 +125,7 @@ impl SampleTable {
             }
         }
         let (delta, _) = totals.into_iter().max_by_key(|&(_, total)| total)?;
-        let divisor = gcd(timescale, delta);
-        FrameRate::new(timescale / divisor.max(1), delta / divisor.max(1))
+        reduced_rate(timescale, delta)
     }
 
     /// Returns the sum of all sample sizes in bytes.
@@ -185,6 +184,12 @@ impl SampleTable {
         }
         samples
     }
+}
+
+/// Returns the frame rate `timescale / delta` reduced to lowest terms, e.g. 24000/1001.
+pub(crate) fn reduced_rate(timescale: u32, delta: u32) -> Option<FrameRate> {
+    let divisor = gcd(timescale, delta).max(1);
+    FrameRate::new(timescale / divisor, delta / divisor)
 }
 
 /// Greatest common divisor (Euclid).

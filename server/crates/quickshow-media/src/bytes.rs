@@ -182,6 +182,11 @@ impl<'a> BitReader<'a> {
         Ok(self.bits(1)? == 1)
     }
 
+    /// Returns the number of unread bits.
+    pub(crate) const fn remaining_bits(&self) -> usize {
+        self.data.len() * 8 - self.bit
+    }
+
     /// Skips `count` bits.
     pub(crate) fn skip(&mut self, count: usize) -> Result<()> {
         let end = self

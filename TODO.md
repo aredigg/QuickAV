@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phase 0 (skeleton) in progress.** The plan and every decision are in
+Status: **Phase 0 done; Phase 1 in progress** (core ✓, media ✓, library next). The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -27,13 +27,39 @@ dependencies admitted, and what is still open.
 - [x] `scripts/vm-test.sh`: rsync the workspace to a VM over SSH and run the tests there.
 - [x] `deny.toml`: licenses, advisories, crates.io only.
 
+### 1.2 Phase 1 — domain model (`quickshow-core`)
+
+- [x] Tracks with exact RFC 6381 codec strings: AVC, HEVC (ISO/IEC 14496-15 Annex E), AV1
+      (short form), Dolby Vision (incl. base-entry mapping `dvh1`→`hvc1`), AAC/MP3/AC-3/
+      E-AC-3/AC-4/ALAC/FLAC/Opus, `tx3g`/`wvtt`/`stpp`.
+- [x] Dynamic range: PQ → HDR10, HLG, Dolby Vision on top of its base layer.
+- [x] ViDL tag vocabulary (`Metadata`, `stik`/`hdvd`/`rtng`, freeform tags, artwork refs).
+- [x] Category rules (Music, Channels, Shows, Movies, Standalone), table-tested.
+
+### 1.3 Phase 1 — MP4 parser (`quickshow-media`)
+
+- [x] Own zero-copy ISO-BMFF parser; reads box headers, `ftyp` and `moov` only.
+- [x] Codec configs: `avcC`, `hvcC`, `av1C`, `dvcC`/`dvvC`/`dvwC`, `colr`, `mdcv`, `clli`,
+      `pasp`, `btrt`, `esds` (incl. explicit **and implicit** HE-AAC/HE-AACv2), `dac3`,
+      `dec3` (Atmos/JOC), `dOps`, `dfLa`, `alac`; QuickTime sound v1/v2 and `wave`.
+- [x] Sample tables: frame rate (dominant delta), derived bitrates, sample locations.
+- [x] Fragmented MP4: duration and frame rate from `moof`/`tfdt`/`trun` (+`trex` defaults).
+- [x] iTunes/ViDL metadata incl. whole-number `tves`/`tvsn`, UTF-16, ID3 `gnre`, cover-art
+      offsets; Nero `chpl` and QuickTime chapter tracks (chapter tracks are not listed).
+- [x] Safety: bounds-checked reads, entry counts checked against data present, limits on
+      `moov` size, top-level boxes, tracks, chapters; property tests (random and corrupted
+      input never panics).
+- [x] Fixtures: `scripts/fixtures/make.sh` (ffmpeg + `tag.py` for ViDL tags), 11 files,
+      436 KB, committed; expectations cross-checked with `ffprobe`.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
 
 | Crate | Used by | Why |
 |---|---|---|
-| — | — | Phase 0 has no external dependencies. |
+| `thiserror` 2 | `quickshow-media` | Derives `std::error::Error`/`Display` for error enums; de-facto standard, no runtime cost. |
+| `proptest` 1 (dev) | `quickshow-media` | Property tests: the parser must never panic on hostile bytes. Default features off. |
 
 ## 3. Open / next
 
@@ -64,7 +90,18 @@ Setup steps for a VM:
   `x86_64-unknown-linux-musl` / `x86_64-unknown-freebsd` targets (decide in Phase 5).
 - `just` and `cargo-deny` were installed with `cargo install --locked` (no Homebrew).
 
-### 3.3 Next phase
+### 3.3 Known gaps (media)
 
-Phase 1 — `quickshow-core` domain model, `quickshow-media` MP4 parser, `quickshow-library`;
-starts with its Q&A step (see `Implementation.md` §9).
+- **AV1 and Dolby Vision** are covered by hand-built byte tests only (no encoder on the
+  dev Mac). Verify with real files from the test media set.
+- **E-AC-3 `chan_loc` bit order** (7.1 via dependent substream) follows the spec table but
+  is unverified against a real 7.1 file.
+- **HDR10+** cannot be told from HDR10 without reading SEI from the stream (not in `moov`).
+- **Forced subtitles**: only the `tx3g` "all samples forced" flag is read.
+- **Fuzzing** with `cargo-fuzz` (nightly) not set up yet; property tests run in every test.
+- AVC bit depth/chroma for high profiles without the `avcC` extension stays unknown (would
+  need SPS parsing).
+
+### 3.4 Next
+
+Phase 1 — `quickshow-library`: scanning, SQLite index, identity, change detection, views.

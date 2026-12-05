@@ -15,6 +15,7 @@ mod bytes;
 mod chapters;
 mod codec_config;
 mod error;
+mod fragments;
 mod genres;
 mod ilst;
 mod probe;

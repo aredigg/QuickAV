@@ -672,12 +672,14 @@ async fn pin_unlock_flow() {
 fn normalize(value: &mut Value) {
     match value {
         Value::Object(map) => {
+            // Only the server's own ID (in the object that also has `apiVersion`) varies.
+            let is_server = map.contains_key("apiVersion");
             for (key, child) in map.iter_mut() {
                 match key.as_str() {
                     "addedAt" | "createdAt" | "updatedAt" if child.is_number() => {
                         *child = json!(1_700_000_000);
                     }
-                    "id" if child.is_string() => *child = json!("server-id"),
+                    "id" if is_server => *child = json!("server-id"),
                     "session" | "token" => *child = json!("token"),
                     _ => normalize(child),
                 }

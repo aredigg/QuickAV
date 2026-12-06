@@ -47,6 +47,17 @@ test-freebsd:
 # Run the tests on macOS, Alpine and FreeBSD.
 test-all: test test-alpine test-freebsd
 
+# QuickAVKit tests on this Mac (the end-to-end tests use the debug server build).
+test-apple:
+    cd server && cargo build -q -p quickavd
+    cd clients/apple/QuickAVKit && swift test
+
+# Swift documentation check, and QuickAVKit builds for iOS and tvOS.
+lint-apple:
+    python3 -I scripts/check-swift-docs.py clients/apple
+    cd clients/apple/QuickAVKit && xcodebuild -scheme QuickAVKit -destination generic/platform=iOS -quiet build
+    cd clients/apple/QuickAVKit && xcodebuild -scheme QuickAVKit -destination generic/platform=tvOS -quiet build
+
 # Build and print the daemon version, as a smoke test of the binary.
 version:
     cd server && cargo run -q -p quickavd -- --version

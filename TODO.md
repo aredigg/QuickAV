@@ -1,7 +1,7 @@
 # QuickAV — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0–2 done** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓, golden fixtures ✓). 226 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0–2 done; Phase 3 in progress** (QuickAVKit ✓) (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓, golden fixtures ✓). 226 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -176,6 +176,21 @@ dependencies admitted, and what is still open.
       `golden_fixtures` test on every run (regenerate with `QUICKAV_UPDATE_GOLDEN=1`);
       the VM script now syncs `protocol/` too.
 
+### 1.14 Phase 3 — `QuickAVKit` (Swift package)
+
+- [x] Swift 6.4, macOS/iOS/tvOS 27, no third-party packages.
+- [x] Codable models for every API shape, verified against `protocol/fixtures` (which caught a
+      bug in the server's golden-file normaliser: category IDs were overwritten).
+- [x] `APIClient` actor: per-segment percent-encoding, typed errors, session and unlock
+      headers, transparent re-registration on `unknown_session`, stream/artwork URLs.
+- [x] `EventStream`: SSE parser, reconnect with backoff, `Last-Event-ID` resume.
+- [x] `ServerDiscovery` (Network.framework Bonjour, TXT `id`, IPv4 resolution),
+      `CapabilityProbe` (`AVURLAsset.isPlayableExtendedMIMEType` per codec string),
+      `ServerStore` (`UserDefaults`), `KeychainStore` (unlock tokens).
+- [x] 16 swift-testing tests incl. an end-to-end suite against the real `quickavd`.
+- [x] `scripts/check-swift-docs.py`: every Swift declaration documented (members, not
+      locals); `just test-apple`, `just lint-apple` (also builds for iOS and tvOS).
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -244,4 +259,4 @@ Setup steps for a VM:
 
 ### 3.5 Next
 
-Phase 3 — Apple clients (`QuickAVKit` + apps), starting with its Q&A step.
+Phase 3 — the multiplatform SwiftUI app (Xcode project) on top of `QuickAVKit`.

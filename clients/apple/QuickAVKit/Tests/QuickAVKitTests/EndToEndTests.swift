@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+@testable import QuickAVKit
+
+/// The debug build of the server, when it exists.
+let serverBinary = repositoryRoot.appending(path: "server/target/debug/quickavd")
+
+/// A running `quickavd` with a temporary library, stopped when the test ends.
+final class RunningServer: Sendable {
+    /// The server process.
+    let process: Process
+    /// The base URL.
+    let url: URL
+    /// The media folder (to add files).
+    let media: URL
+    /// The temporary directory.
+    let directory: URL
+
+    /// Starts the server with the given fixtures and waits for its ready line.
+    init(fixtures: [String]) async throws {
+        directory = FileManager.default.temporaryDirectory.appending(path: "quickav-e2e-\(UUID().uuidString)")
+        media = directory.appending(path: "media")
+        try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+        for name in fixtures {
+            try FileManager.default.copyItem(at: Self.fixtureFile(name), to: media.appending(path: name))
+        }
+        let port = Int.random(in: 20_000..<40_000)
+        let config = directory.appending(path: "config.json")
+        let json = #"{"name": "E2E", "media": ["\#(media.path)"], "port": \#(port), "database": "\#(directory.path)/db/library.db", "dlna": false}"#
+        try Data(json.utf8).write(to: config)
+        process = Process()
+        process.executableURL = serverBinary
+        process.arguments = ["--config", config.path]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        url = URL(string: "http://127.0.0.1:\(port)")!
+        // The ready line is printed once startup (including the scan) is complete.
+        var line = Data()
+        for try await byte in output.fileHandleForReading.bytes {
+            if byte == UInt8(ascii: "\n") { break }
+            line.append(byte)
+        }
+        #expect(String(decoding: line, as: UTF8.self).contains("ready"))
+    }
+
+    /// The path of a server media fixture.
+    static func fixtureFile(_ name: String) -> URL {
+        repositoryRoot.appending(path: "server/crates/quickav-media/tests/fixtures/\(name)")
+    }
+
+    /// Stops the server and removes the temporary files.
+    deinit {
+        process.terminate()
+        process.waitUntilExit()
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+/// The client against a real server (built with `cargo build`); skipped otherwise.
+@Suite(.enabled(if: FileManager.default.isExecutableFile(atPath: serverBinary.path)), .serialized)
+struct EndToEndTests {
+    /// Registration with the real capability probe, browsing, details, streaming,
+    /// profiles and state.
+    @Test func browseDetailStreamAndState() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4", "music_alac.m4a"])
+        let client = APIClient(baseURL: server.url, provider: ProbingSessionProvider(client: ClientInfo(name: "E2E", platform: "macOS", appVersion: "test")))
+        let info = try await client.serverInfo()
+        #expect(info.name == "E2E")
+
+        let movies = try await client.items(in: .movies)
+        #expect(movies.first?.title == "Test Movie")
+        #expect(movies.first?.playable == true, "this Mac plays H.264 + AAC")
+
+        let detail = try await client.item(movies[0].id)
+        #expect(detail.chapters.count == 2)
+        #expect(detail.playability?.playable == true)
+
+        var request = URLRequest(url: client.streamURL(item: movies[0].id))
+        request.setValue("bytes=4-7", forHTTPHeaderField: "Range")
+        let (bytes, response) = try await URLSession.shared.data(for: request)
+        #expect((response as? HTTPURLResponse)?.statusCode == 206)
+        #expect(String(decoding: bytes, as: UTF8.self) == "ftyp")
+
+        let albums = try await client.albums()
+        let tracks = try await client.tracks(artist: albums[0].artist, album: albums[0].title)
+        #expect(tracks.first?.title == "Track Three")
+
+        let profile = try await client.createProfile(named: "E2E Profile")
+        try await client.updateState(profile: profile.id, item: movies[0].id, change: StateChange(positionSeconds: 1))
+        let continuing = try await client.continueWatching(profile: profile.id)
+        #expect(continuing.map(\.id) == [movies[0].id])
+        try await client.deleteProfile(profile.id)
+    }
+
+    /// The event stream reports a file added while connected.
+    @Test func eventsFollowLibraryChanges() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
+        let stream = EventStream(baseURL: server.url)
+        let watcher = Task<ServerEvent?, Never> {
+            var sawHello = false
+            for await event in stream {
+                if case .hello = event {
+                    sawHello = true
+                    try? FileManager.default.copyItem(at: RunningServer.fixtureFile("music_alac.m4a"), to: server.media.appending(path: "music_alac.m4a"))
+                } else if sawHello, case .item(_, _, "added") = event {
+                    return event
+                }
+            }
+            return nil
+        }
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(20))
+            watcher.cancel()
+        }
+        let event = await watcher.value
+        timeout.cancel()
+        #expect(event != nil, "an item event for the new file")
+    }
+}

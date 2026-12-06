@@ -1,0 +1,292 @@
+import Foundation
+
+/// Supplies what to register when a session is (re)created: who the client is and what it
+/// can play. Called again whenever the server forgets the session or the codec list changes.
+public protocol SessionProvider: Sendable {
+    /// Returns the registration, given the server's current codec list.
+    func registration(for codecs: [String]) async -> SessionRequest
+}
+
+/// Talks to one `quickavd` server.
+///
+/// Sends the capability session (`X-QuickAV-Session`) and the PIN unlock token
+/// (`X-QuickAV-Unlock`) with every request. When the server answers `unknown_session`
+/// (it restarted or the session idled out), the client registers again and retries the
+/// request once — callers never see that error.
+public actor APIClient {
+    /// The server's base URL (`http://host:port`).
+    public nonisolated let baseURL: URL
+    /// The URL session used for all requests.
+    private let urlSession: URLSession
+    /// What to register.
+    private let provider: (any SessionProvider)?
+    /// The current session token.
+    private var sessionToken: String?
+    /// The current unlock token.
+    private var unlockToken: String?
+    /// JSON decoder.
+    private let decoder = JSONDecoder()
+    /// JSON encoder.
+    private let encoder = JSONEncoder()
+
+    /// Creates a client. Without a `provider`, no session is registered and lists carry no
+    /// playability.
+    public init(baseURL: URL, provider: (any SessionProvider)? = nil, unlockToken: String? = nil, urlSession: URLSession = .shared) {
+        self.baseURL = baseURL
+        self.provider = provider
+        self.unlockToken = unlockToken
+        self.urlSession = urlSession
+    }
+
+    /// The unlock token currently in use (for storing across launches).
+    public var currentUnlockToken: String? { unlockToken }
+
+    /// Uses (or forgets) an unlock token.
+    public func setUnlockToken(_ token: String?) {
+        unlockToken = token
+    }
+
+    /// The URL of an item's original file, for `AVPlayer`.
+    public nonisolated func streamURL(item: Int) -> URL {
+        Endpoint("items", String(item), "stream").url(base: baseURL)
+    }
+
+    /// The URL of an item's embedded cover image.
+    public nonisolated func artworkURL(item: Int, index: Int = 0) -> URL {
+        Endpoint("items", String(item), "artwork", query: index == 0 ? [] : [("index", String(index))]).url(base: baseURL)
+    }
+
+    /// The headers a player must send (unlock token), for `AVURLAsset` options.
+    public func playbackHeaders() -> [String: String] {
+        unlockToken.map { ["X-QuickAV-Unlock": $0] } ?? [:]
+    }
+
+    // MARK: Requests
+
+    /// Performs a request, renewing the session once on `unknown_session`.
+    private func send(_ endpoint: Endpoint, method: String = "GET", body: Data? = nil) async throws -> Data {
+        if sessionToken == nil, provider != nil {
+            try await registerSession()
+        }
+        do {
+            return try await perform(endpoint, method: method, body: body)
+        } catch APIError.unknownSession where provider != nil {
+            try await registerSession()
+            return try await perform(endpoint, method: method, body: body)
+        }
+    }
+
+    /// Performs one HTTP request and maps errors.
+    private func perform(_ endpoint: Endpoint, method: String, body: Data?) async throws -> Data {
+        var request = URLRequest(url: endpoint.url(base: baseURL))
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let sessionToken {
+            request.setValue(sessionToken, forHTTPHeaderField: "X-QuickAV-Session")
+        }
+        if let unlockToken {
+            request.setValue(unlockToken, forHTTPHeaderField: "X-QuickAV-Unlock")
+        }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await urlSession.data(for: request)
+        } catch {
+            throw APIError.transport(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse("not HTTP")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError.from(status: http.statusCode, body: try? decoder.decode(APIErrorBody.self, from: data))
+        }
+        return data
+    }
+
+    /// Decodes a response.
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            throw APIError.invalidResponse(String(describing: error))
+        }
+    }
+
+    /// GETs and decodes.
+    private func get<T: Decodable>(_ endpoint: Endpoint, as type: T.Type = T.self) async throws -> T {
+        try decode(type, from: try await send(endpoint))
+    }
+
+    /// Sends a JSON body and decodes the answer.
+    private func write<Body: Encodable, T: Decodable>(_ endpoint: Endpoint, method: String, body: Body, as type: T.Type = T.self) async throws -> T {
+        try decode(type, from: try await send(endpoint, method: method, body: try encoder.encode(body)))
+    }
+
+    /// Sends a JSON body and ignores the (empty) answer.
+    private func writeIgnoringResult<Body: Encodable>(_ endpoint: Endpoint, method: String, body: Body?) async throws {
+        _ = try await send(endpoint, method: method, body: try body.map { try encoder.encode($0) })
+    }
+
+    /// Registers a new capability session.
+    public func registerSession() async throws {
+        guard let provider else { return }
+        let codecs = try decode(CodecList.self, from: try await perform(Endpoint("codecs"), method: "GET", body: nil)).codecs
+        let registration = await provider.registration(for: codecs)
+        let data = try await perform(Endpoint("sessions"), method: "POST", body: try encoder.encode(registration))
+        sessionToken = try decode(SessionCreated.self, from: data).session
+    }
+
+    // MARK: Server
+
+    /// `GET /server`.
+    public func serverInfo() async throws -> ServerInfo { try await get(Endpoint("server")) }
+
+    /// `GET /codecs`.
+    public func codecs() async throws -> [String] { try await get(Endpoint("codecs"), as: CodecList.self).codecs }
+
+    /// `POST /unlock`; on success the token is used from now on and returned for storage.
+    public func unlock(pin: String) async throws -> UnlockGranted {
+        struct PIN: Encodable { let pin: String }
+        let granted: UnlockGranted = try await write(Endpoint("unlock"), method: "POST", body: PIN(pin: pin))
+        unlockToken = granted.token
+        return granted
+    }
+
+    // MARK: Browsing
+
+    /// Builds the common list query: profile state and playable-only filter.
+    private func listQuery(profile: Int?, playableOnly: Bool, extra: [(String, String)] = []) -> [(String, String)] {
+        var query = extra
+        if let profile { query.append(("profile", String(profile))) }
+        if playableOnly { query.append(("playable", "only")) }
+        return query
+    }
+
+    /// `GET /categories`.
+    public func categories() async throws -> [CategoryEntry] { try await get(Endpoint("categories")) }
+
+    /// `GET /categories/{category}/items`.
+    public func items(in category: Category, offset: Int = 0, limit: Int = 100, profile: Int? = nil, playableOnly: Bool = false) async throws -> [Item] {
+        try await get(Endpoint(segments: ["categories", category.rawValue, "items"], query: listQuery(profile: profile, playableOnly: playableOnly, extra: [("offset", String(offset)), ("limit", String(limit))])))
+    }
+
+    /// `GET /shows`.
+    public func shows() async throws -> [Group] { try await get(Endpoint("shows")) }
+
+    /// `GET /shows/{show}/seasons`.
+    public func seasons(show: String) async throws -> [Group] { try await get(Endpoint("shows", show, "seasons")) }
+
+    /// `GET /shows/{show}/seasons/{season}/episodes`.
+    public func episodes(show: String, season: Int, profile: Int? = nil) async throws -> [Item] {
+        try await get(Endpoint(segments: ["shows", show, "seasons", String(season), "episodes"], query: listQuery(profile: profile, playableOnly: false)))
+    }
+
+    /// `GET /channels`.
+    public func channels() async throws -> [Group] { try await get(Endpoint("channels")) }
+
+    /// `GET /channels/{channel}/groupings`.
+    public func groupings(channel: String) async throws -> [Group] { try await get(Endpoint("channels", channel, "groupings")) }
+
+    /// `GET /channels/{channel}/episodes`.
+    public func channelEpisodes(channel: String, grouping: String? = nil, offset: Int = 0, limit: Int = 100, profile: Int? = nil) async throws -> [Item] {
+        var extra = [("offset", String(offset)), ("limit", String(limit))]
+        if let grouping { extra.append(("grouping", grouping)) }
+        return try await get(Endpoint(segments: ["channels", channel, "episodes"], query: listQuery(profile: profile, playableOnly: false, extra: extra)))
+    }
+
+    /// `GET /albums`.
+    public func albums(offset: Int = 0, limit: Int = 1000) async throws -> [Album] {
+        try await get(Endpoint(segments: ["albums"], query: [("offset", String(offset)), ("limit", String(limit))]))
+    }
+
+    /// `GET /albums/{artist}/{album}/tracks`.
+    public func tracks(artist: String, album: String, profile: Int? = nil) async throws -> [Item] {
+        try await get(Endpoint(segments: ["albums", artist, album, "tracks"], query: listQuery(profile: profile, playableOnly: false)))
+    }
+
+    /// `GET /artists`.
+    public func artists() async throws -> [Group] { try await get(Endpoint("artists")) }
+
+    /// `GET /artists/{artist}/videos`.
+    public func musicVideos(artist: String) async throws -> [Item] { try await get(Endpoint("artists", artist, "videos")) }
+
+    /// `GET /recent`.
+    public func recent(category: Category? = nil, limit: Int = 30, profile: Int? = nil) async throws -> [Item] {
+        var extra = [("limit", String(limit))]
+        if let category { extra.append(("category", category.rawValue)) }
+        return try await get(Endpoint(segments: ["recent"], query: listQuery(profile: profile, playableOnly: false, extra: extra)))
+    }
+
+    /// `GET /search`.
+    public func search(_ text: String, limit: Int = 100) async throws -> [Item] {
+        try await get(Endpoint(segments: ["search"], query: [("q", text), ("limit", String(limit))]))
+    }
+
+    /// `GET /items/{id}`.
+    public func item(_ id: Int, profile: Int? = nil) async throws -> ItemDetail {
+        try await get(Endpoint(segments: ["items", String(id)], query: listQuery(profile: profile, playableOnly: false)))
+    }
+
+    /// `GET /duplicates`.
+    public func duplicates() async throws -> [[Item]] { try await get(Endpoint("duplicates")) }
+
+    /// `PUT /items/{id}/hidden`.
+    public func setHidden(_ hidden: Bool, item: Int) async throws {
+        struct Hidden: Encodable { let hidden: Bool }
+        try await writeIgnoringResult(Endpoint("items", String(item), "hidden"), method: "PUT", body: Hidden(hidden: hidden))
+    }
+
+    // MARK: Profiles
+
+    /// The JSON body with a profile name.
+    private struct ProfileName: Encodable {
+        /// The name.
+        let name: String
+    }
+
+    /// `GET /profiles`.
+    public func profiles() async throws -> [Profile] { try await get(Endpoint("profiles")) }
+
+    /// `POST /profiles`.
+    public func createProfile(named name: String) async throws -> Profile {
+        try await write(Endpoint("profiles"), method: "POST", body: ProfileName(name: name))
+    }
+
+    /// `PATCH /profiles/{id}`.
+    public func renameProfile(_ id: Int, to name: String) async throws {
+        try await writeIgnoringResult(Endpoint("profiles", String(id)), method: "PATCH", body: ProfileName(name: name))
+    }
+
+    /// `DELETE /profiles/{id}`.
+    public func deleteProfile(_ id: Int) async throws {
+        try await writeIgnoringResult(Endpoint("profiles", String(id)), method: "DELETE", body: Optional<ProfileName>.none)
+    }
+
+    /// `GET /profiles/{id}/continue`.
+    public func continueWatching(profile: Int, limit: Int = 20) async throws -> [Item] {
+        try await get(Endpoint(segments: ["profiles", String(profile), "continue"], query: [("limit", String(limit))]))
+    }
+
+    /// `GET /profiles/{id}/up-next`.
+    public func upNext(profile: Int, limit: Int = 20) async throws -> [Item] {
+        try await get(Endpoint(segments: ["profiles", String(profile), "up-next"], query: [("limit", String(limit)), ("profile", String(profile))]))
+    }
+
+    /// `GET /profiles/{id}/favorites`.
+    public func favorites(profile: Int) async throws -> [Item] { try await get(Endpoint("profiles", String(profile), "favorites")) }
+
+    /// `GET /profiles/{id}/items/{item}/state`.
+    public func state(profile: Int, item: Int) async throws -> ItemState {
+        try await get(Endpoint("profiles", String(profile), "items", String(item), "state"))
+    }
+
+    /// `PUT /profiles/{id}/items/{item}/state`.
+    @discardableResult
+    public func updateState(profile: Int, item: Int, change: StateChange) async throws -> ItemState {
+        try await write(Endpoint("profiles", String(profile), "items", String(item), "state"), method: "PUT", body: change)
+    }
+}

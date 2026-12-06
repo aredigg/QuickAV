@@ -47,6 +47,8 @@ public final class AppModel {
     public private(set) var recent: [Item] = []
     /// Grows whenever the library changes; views reload with `.task(id: libraryVersion)`.
     public private(set) var libraryVersion = 0
+    /// A `quickav://` link (from the Top Shelf) waiting to be shown by the library.
+    public var pendingLink: DeepLink?
     /// Whether this client has unlocked PIN-protected media.
     public var isUnlocked: Bool { info?.pinRequired == false || unlocked }
 
@@ -193,6 +195,15 @@ public final class AppModel {
         recent = []
         phase = .choosingServer
         discovery.start()
+    }
+
+    /// Handles a `quickav://` link: keeps it in `pendingLink` unless it is malformed or
+    /// meant for another server. The library opens it once it is showing, so links that
+    /// launch the app wait for the connection.
+    public func open(_ url: URL) {
+        guard let link = DeepLink(url: url) else { return }
+        if let target = link.server, let current = server?.id ?? store.current?.id, target != current { return }
+        pendingLink = link
     }
 
     /// Chooses a profile and remembers it on this device.

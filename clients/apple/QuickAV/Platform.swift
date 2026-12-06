@@ -20,6 +20,17 @@ enum Platform {
         #endif
     }
 
+    /// Where servers and the chosen profile are remembered. On tvOS this is the App Group
+    /// shared with the Top Shelf extension; elsewhere the app's own defaults (no App Group
+    /// entitlement is needed there).
+    static var serverStore: ServerStore {
+        #if os(tvOS)
+        ServerStore(suite: ServerStore.appGroup)
+        #else
+        ServerStore()
+        #endif
+    }
+
     /// Whether the app runs on Apple TV (focus-driven, large-screen layout).
     static var isTV: Bool {
         #if os(tvOS)

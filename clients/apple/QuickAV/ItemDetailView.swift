@@ -10,6 +10,10 @@ struct ItemDetailView: View {
     @Environment(MusicPlayer.self) private var music
     /// The item from the list.
     let item: Item
+    /// Start playing (resuming) as soon as the details are loaded (Top Shelf play button).
+    var autoplay = false
+    /// Whether autoplay has happened, so returning from the player does not restart it.
+    @State private var autoplayed = false
     /// The full details.
     @State private var detail: ItemDetail?
     /// The video being played, when the player is open.
@@ -42,7 +46,13 @@ struct ItemDetailView: View {
         // The page shows the title itself; a large navigation title would repeat it.
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .task(id: model.libraryVersion) { detail = try? await model.client?.item(item.id, profile: model.profile?.id) }
+        .task(id: model.libraryVersion) {
+            detail = try? await model.client?.item(item.id, profile: model.profile?.id)
+            if autoplay, !autoplayed, let detail, detail.playability?.playable != false {
+                autoplayed = true
+                play(from: detail.item.state?.positionSeconds ?? 0)
+            }
+        }
         #if os(macOS)
         .sheet(item: $playing) { request in PlayerView(request: request).frame(minWidth: 960, minHeight: 540) }
         #else

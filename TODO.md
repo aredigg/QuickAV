@@ -215,8 +215,16 @@ dependencies admitted, and what is still open.
 - [x] Placeholder icons (`scripts/make-placeholder-icons.py` writes `Assets.xcassets`):
       iOS/iPadOS 1024 px, macOS rounded square in all sizes, tvOS layered icon (front/back
       for parallax), App Store icon and static Top Shelf images. Replace with real artwork.
-- [ ] macOS app not yet checked visually (no Screen Recording permission for screenshots);
-      tvOS Top Shelf extension (plan in `Implementation.md`, waiting for decisions).
+- [x] tvOS Top Shelf (Q-SHELF-1): `QuickAVTopShelf` extension (generic
+      `com.apple.product-type.app-extension`; the old `tv-app-extension` type links
+      `_TVExtensionMain`, which exits with status 3 on tvOS 27) on `TopShelfFeed` and
+      `DeepLink` in QuickAVKit (tested, incl. "locked media never shown while the app is
+      unlocked"); the app handles `quickav://` links (details, or play/resume) and refreshes
+      the shelf when its rows change. `just ui-test-tv` checks the shelf and opening an item
+      from it on the Apple TV simulator. Extension logs: category `TopShelf`.
+- [ ] Top Shelf on a real Apple TV: App Group signing with the team, local network access
+      from the extension, artwork loading over plain HTTP by the system.
+- [ ] macOS app not yet checked visually (no Screen Recording permission for screenshots).
 
 ## 2. Dependencies admitted
 

@@ -68,6 +68,10 @@ build-apple:
 ui-test-apple device="iPhone 18 Pro":
     scripts/ui-test.sh "{{device}}"
 
+# UI tests on the Apple TV simulator: Top Shelf content and opening an item from it.
+ui-test-tv device="Apple TV 4K (4th generation)":
+    scripts/ui-test.sh "{{device}}"
+
 # Build and print the daemon version, as a smoke test of the binary.
 version:
     cd server && cargo run -q -p quickavd -- --version

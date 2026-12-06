@@ -1,5 +1,18 @@
 import QuickAVKit
 import SwiftUI
+#if os(tvOS)
+import TVServices
+#endif
+
+/// An item opened from a `quickav://` link, shown over the library.
+struct OpenedItem: Identifiable {
+    /// The item.
+    let item: Item
+    /// Start playback right away.
+    let play: Bool
+    /// The item ID (`Identifiable`).
+    var id: Int { item.id }
+}
 
 /// The library: home and one tab per category, plus search and settings. Each tab has its
 /// own navigation stack with the shared routes.
@@ -10,6 +23,8 @@ struct LibraryView: View {
     @State private var music = MusicPlayer()
     /// The search text, kept here so it survives switching tabs.
     @State private var searchText = ""
+    /// The item opened from a link, if any.
+    @State private var opened: OpenedItem?
 
     /// The horizontal size class: compact on iPhone (and narrow iPad windows).
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -27,6 +42,41 @@ struct LibraryView: View {
         .safeAreaInset(edge: .bottom) {
             if music.current != nil { MiniPlayer().padding() }
         }
+        .task(id: model.pendingLink?.url) { await openPendingLink() }
+        #if os(tvOS)
+        .fullScreenCover(item: $opened) { linked($0) }
+        // The Top Shelf shows these rows; ask tvOS to reload it when they change.
+        .onChange(of: model.continueWatching) { TVTopShelfContentProvider.topShelfContentDidChange() }
+        .onChange(of: model.upNext) { TVTopShelfContentProvider.topShelfContentDidChange() }
+        #else
+        .sheet(item: $opened) { linked($0) }
+        #endif
+    }
+
+    /// Looks up the item of a pending link and shows it.
+    private func openPendingLink() async {
+        guard let link = model.pendingLink, let client = model.client else { return }
+        model.pendingLink = nil
+        guard let detail = try? await client.item(link.item, profile: model.profile?.id) else { return }
+        opened = OpenedItem(item: detail.item, play: link.play)
+    }
+
+    /// The details of a linked item in their own navigation stack (Menu/Done closes it).
+    private func linked(_ opened: OpenedItem) -> some View {
+        NavigationStack {
+            ItemDetailView(item: opened.item, autoplay: opened.play)
+                #if !os(tvOS)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { self.opened = nil } }
+                }
+                #endif
+        }
+        #if os(tvOS)
+        // tvOS full-screen covers are transparent; the library must not show through.
+        .background(Color.black.ignoresSafeArea())
+        #endif
+        .environment(model)
+        .environment(music)
     }
 
     /// iPhone: Home, Library (a category list), Search and Settings.

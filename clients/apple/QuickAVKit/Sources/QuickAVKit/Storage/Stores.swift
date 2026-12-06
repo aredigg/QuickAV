@@ -70,6 +70,8 @@ public struct ServerStore: Sendable {
     private static let serversKey = "quickav.servers"
     /// The key of the last used server.
     private static let currentKey = "quickav.currentServer"
+    /// The App Group suite shared by the tvOS app and its Top Shelf extension.
+    public static let appGroup = "group.com.jackalworks.quickav"
 
     /// Creates a store; tests pass their own suite name.
     public init(suite: String? = nil) {

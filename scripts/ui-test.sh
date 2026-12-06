@@ -3,12 +3,17 @@
 #
 # Usage: scripts/ui-test.sh ["Simulator device name"]
 #
+# Device names starting with "Apple TV" run the tvOS tests (Top Shelf), all others the
+# iOS/iPadOS tests.
+#
 # The simulator cannot start host processes, so this script starts the server and hands
 # its address to the tests (TEST_RUNNER_QUICKAV_TEST_SERVER). Screenshots of each screen
 # are kept in the result bundle (printed at the end).
 set -euo pipefail
 
 device="${1:-iPhone 18 Pro}"
+platform="iOS Simulator"
+[[ "$device" == "Apple TV"* ]] && platform="tvOS Simulator"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -28,5 +33,5 @@ sleep 1
 results="$root/clients/apple/build/UITests-$(date +%Y%m%d-%H%M%S).xcresult"
 cd "$root/clients/apple"
 TEST_RUNNER_QUICKAV_TEST_SERVER="127.0.0.1:$port" xcodebuild -project QuickAV.xcodeproj -scheme QuickAV \
-    -destination "platform=iOS Simulator,name=$device" -resultBundlePath "$results" -quiet test
+    -destination "platform=$platform,name=$device" -resultBundlePath "$results" -quiet test
 echo "results: $results"

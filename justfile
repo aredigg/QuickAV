@@ -58,6 +58,12 @@ lint-apple:
     cd clients/apple/QuickAVKit && xcodebuild -scheme QuickAVKit -destination generic/platform=iOS -quiet build
     cd clients/apple/QuickAVKit && xcodebuild -scheme QuickAVKit -destination generic/platform=tvOS -quiet build
 
+# Build the app for macOS, iOS and tvOS (unsigned).
+build-apple:
+    cd clients/apple && xcodebuild -project QuickAV.xcodeproj -scheme QuickAV -destination platform=macOS -quiet CODE_SIGNING_ALLOWED=NO build
+    cd clients/apple && xcodebuild -project QuickAV.xcodeproj -scheme QuickAV -destination generic/platform=iOS -quiet CODE_SIGNING_ALLOWED=NO build
+    cd clients/apple && xcodebuild -project QuickAV.xcodeproj -scheme QuickAV -destination generic/platform=tvOS -quiet CODE_SIGNING_ALLOWED=NO build
+
 # Build and print the daemon version, as a smoke test of the binary.
 version:
     cd server && cargo run -q -p quickavd -- --version

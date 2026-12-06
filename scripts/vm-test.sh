@@ -13,10 +13,12 @@ host="${1:?usage: $0 <ssh-host>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 # rsync does not create missing parent directories on the remote side.
-ssh "$host" 'mkdir -p quickshow/server'
+ssh "$host" 'mkdir -p quickshow/server quickshow/protocol'
 
 # Sync the sources; build output stays on the VM between runs so rebuilds are incremental.
 rsync -az --delete --exclude target/ "$root/server/" "$host:quickshow/server/"
+# The API tests compare against the golden files shared with the clients.
+rsync -az --delete "$root/protocol/" "$host:quickshow/protocol/"
 
 # Run the tests with the same flags as `just test`; the exit status is passed through.
 ssh "$host" 'cd quickshow/server && cargo test --workspace --all-targets'

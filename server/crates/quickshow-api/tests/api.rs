@@ -666,3 +666,139 @@ async fn pin_unlock_flow() {
     );
     fixture.server.stop().await;
 }
+
+/// Replaces volatile values (tokens, timestamps, server ID) with placeholders so golden
+/// files are stable.
+fn normalize(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                match key.as_str() {
+                    "addedAt" | "createdAt" | "updatedAt" if child.is_number() => {
+                        *child = json!(1_700_000_000);
+                    }
+                    "id" if child.is_string() => *child = json!("server-id"),
+                    "session" | "token" => *child = json!("token"),
+                    _ => normalize(child),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(normalize),
+        _ => {}
+    }
+}
+
+/// Compares a response with its golden file in `protocol/fixtures/` (or writes it when
+/// `QUICKSHOW_UPDATE_GOLDEN=1`).
+fn golden(name: &str, mut value: Value) {
+    normalize(&mut value);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../protocol/fixtures")
+        .join(format!("{name}.json"));
+    let text = format!("{}\n", serde_json::to_string_pretty(&value).unwrap());
+    if std::env::var_os("QUICKSHOW_UPDATE_GOLDEN").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "missing {}; run with QUICKSHOW_UPDATE_GOLDEN=1",
+            path.display()
+        )
+    });
+    assert_eq!(
+        text, expected,
+        "{name} differs from protocol/fixtures (QUICKSHOW_UPDATE_GOLDEN=1 updates it)"
+    );
+}
+
+/// Golden responses shared with the client tests (`protocol/fixtures/`).
+#[tokio::test]
+async fn golden_fixtures() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let token = register(addr).await;
+    let session = [("X-QuickShow-Session", token.as_str())];
+    golden("server", get(addr, "/api/v1/server", &[]).await.json());
+    golden("codecs", get(addr, "/api/v1/codecs", &[]).await.json());
+    golden(
+        "session",
+        request(
+            addr,
+            "POST",
+            "/api/v1/sessions",
+            &[],
+            Some(&hd_capabilities()),
+        )
+        .await
+        .json(),
+    );
+    golden(
+        "categories",
+        get(addr, "/api/v1/categories", &[]).await.json(),
+    );
+    golden(
+        "movies",
+        get(addr, "/api/v1/categories/movies/items", &session)
+            .await
+            .json(),
+    );
+    golden("albums", get(addr, "/api/v1/albums", &[]).await.json());
+    golden("artists", get(addr, "/api/v1/artists", &[]).await.json());
+    let movie = get(addr, "/api/v1/search?q=test%20movie", &[]).await.json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    golden(
+        "item-movie",
+        get(addr, &format!("/api/v1/items/{movie}"), &session)
+            .await
+            .json(),
+    );
+    let hdr = get(addr, "/api/v1/categories/standalone/items", &[])
+        .await
+        .json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    golden(
+        "item-unplayable",
+        get(addr, &format!("/api/v1/items/{hdr}"), &session)
+            .await
+            .json(),
+    );
+    let profile = request(
+        addr,
+        "POST",
+        "/api/v1/profiles",
+        &[],
+        Some(&json!({"name": "Are"})),
+    )
+    .await
+    .json();
+    golden("profile", profile.clone());
+    let profile = profile["id"].as_i64().unwrap();
+    let state_path = format!("/api/v1/profiles/{profile}/items/{movie}/state");
+    golden(
+        "state",
+        request(
+            addr,
+            "PUT",
+            &state_path,
+            &[],
+            Some(&json!({"positionSeconds": 1.5, "favorite": true})),
+        )
+        .await
+        .json(),
+    );
+    golden(
+        "continue",
+        get(addr, &format!("/api/v1/profiles/{profile}/continue"), &[])
+            .await
+            .json(),
+    );
+    golden(
+        "error-not-found",
+        get(addr, "/api/v1/items/999", &[]).await.json(),
+    );
+    fixture.server.stop().await;
+}

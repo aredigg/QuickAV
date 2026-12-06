@@ -1,0 +1,9 @@
+{
+  "apiVersion": 1,
+  "id": "server-id",
+  "name": "Test Server",
+  "pinRequired": false,
+  "unlocked": false,
+  "updateId": 3,
+  "version": "0.1.0"
+}

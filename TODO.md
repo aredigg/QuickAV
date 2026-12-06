@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓). 225 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0–2 done** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓, golden fixtures ✓). 226 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -170,6 +170,12 @@ dependencies admitted, and what is still open.
 - [ ] DLNA profile names (`DLNA.ORG_PN`) are not sent; a test with a real TV/VLC is still
       to do (devices to be chosen).
 
+### 1.13 Phase 2 — golden fixtures
+
+- [x] `protocol/fixtures/*.json`: 13 normalised real API responses, compared by the
+      `golden_fixtures` test on every run (regenerate with `QUICKSHOW_UPDATE_GOLDEN=1`);
+      the VM script now syncs `protocol/` too.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -236,6 +242,6 @@ Setup steps for a VM:
   in Phase 2.
 - **FreeBSD** watcher (kqueue / inotify on 15+) is untested until the FreeBSD VM exists.
 
-### 3.5 Next (Phase 2, remaining)
+### 3.5 Next
 
-- Golden JSON fixtures in `protocol/fixtures/` for the Swift client tests.
+Phase 3 — Apple clients (`QuickShowKit` + apps), starting with its Q&A step.

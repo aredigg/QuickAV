@@ -1,0 +1,70 @@
+{
+  "addedAt": 1700000000,
+  "artwork": [
+    {
+      "index": 0,
+      "mimeType": "image/png"
+    }
+  ],
+  "category": "movies",
+  "chapters": [
+    {
+      "startSeconds": 0.0,
+      "title": "Opening"
+    },
+    {
+      "startSeconds": 1.0,
+      "title": "Ending"
+    }
+  ],
+  "durationSeconds": 2.002,
+  "id": 2,
+  "metadata": {
+    "date": "2024-05-01",
+    "description": "A short test movie.",
+    "genre": "Drama",
+    "longDescription": "A short test movie used by the QuickShow probe tests."
+  },
+  "playability": {
+    "playable": true,
+    "tracks": [
+      {
+        "playable": true,
+        "trackId": 1
+      },
+      {
+        "playable": true,
+        "trackId": 2
+      }
+    ]
+  },
+  "playable": true,
+  "size": 61101,
+  "title": "Test Movie",
+  "tracks": [
+    {
+      "alternateGroup": 0,
+      "bitDepth": 8,
+      "bitrate": 137534,
+      "codec": "avc1.64000D",
+      "dynamicRange": "sdr",
+      "enabled": true,
+      "frameRate": 23.976023976023978,
+      "height": 180,
+      "id": 1,
+      "kind": "video",
+      "width": 320
+    },
+    {
+      "alternateGroup": 1,
+      "bitrate": 91373,
+      "channels": 2,
+      "codec": "mp4a.40.2",
+      "enabled": true,
+      "id": 2,
+      "kind": "audio",
+      "sampleRate": 48000
+    }
+  ],
+  "year": 2024
+}

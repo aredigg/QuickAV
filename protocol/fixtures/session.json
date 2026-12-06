@@ -1,0 +1,4 @@
+{
+  "idleExpirySeconds": 3600,
+  "session": "token"
+}

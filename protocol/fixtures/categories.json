@@ -1,0 +1,27 @@
+[
+  {
+    "count": 1,
+    "id": "server-id",
+    "title": "Movies"
+  },
+  {
+    "count": 0,
+    "id": "server-id",
+    "title": "Shows"
+  },
+  {
+    "count": 0,
+    "id": "server-id",
+    "title": "Channels"
+  },
+  {
+    "count": 1,
+    "id": "server-id",
+    "title": "Standalone"
+  },
+  {
+    "count": 1,
+    "id": "server-id",
+    "title": "Music"
+  }
+]

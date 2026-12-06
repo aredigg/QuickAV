@@ -1,0 +1,16 @@
+[
+  {
+    "addedAt": 1700000000,
+    "category": "movies",
+    "durationSeconds": 2.002,
+    "id": 2,
+    "state": {
+      "favorite": true,
+      "positionSeconds": 1.5,
+      "updatedAt": 1700000000,
+      "watched": false
+    },
+    "title": "Test Movie",
+    "year": 2024
+  }
+]

@@ -1,0 +1,68 @@
+{
+  "addedAt": 1700000000,
+  "artwork": [],
+  "category": "standalone",
+  "chapters": [],
+  "durationSeconds": 0.125,
+  "id": 1,
+  "metadata": {},
+  "playability": {
+    "playable": false,
+    "tracks": [
+      {
+        "playable": false,
+        "reasons": [
+          {
+            "codec": "hvc1.2.4.H180.B0",
+            "reason": "codec"
+          },
+          {
+            "height": 4320,
+            "reason": "resolution",
+            "width": 7680
+          }
+        ],
+        "trackId": 1
+      },
+      {
+        "playable": false,
+        "reasons": [
+          {
+            "codec": "ec-3",
+            "reason": "codec"
+          }
+        ],
+        "trackId": 2
+      }
+    ]
+  },
+  "playable": false,
+  "size": 18869,
+  "title": "hdr10_8k_hevc_eac3",
+  "tracks": [
+    {
+      "alternateGroup": 0,
+      "bitDepth": 10,
+      "bitrate": 721408,
+      "codec": "hvc1.2.4.H180.B0",
+      "dynamicRange": "hdr10",
+      "enabled": true,
+      "frameRate": 24.0,
+      "height": 4320,
+      "id": 1,
+      "kind": "video",
+      "width": 7680
+    },
+    {
+      "alternateGroup": 1,
+      "bitrate": 384000,
+      "channels": 6,
+      "codec": "ec-3",
+      "enabled": true,
+      "id": 2,
+      "kind": "audio",
+      "language": "eng",
+      "sampleRate": 48000
+    }
+  ]
+}

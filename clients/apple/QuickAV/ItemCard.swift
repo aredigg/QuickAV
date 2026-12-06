@@ -32,26 +32,47 @@ struct ItemCard: View {
     /// The card's artwork shape: 16:9 for video, square for music.
     var aspectRatio: CGFloat = 16 / 9
 
-    /// Artwork, progress bar, title and subtitle.
+    /// Artwork, progress bar, title and subtitle. On Apple TV only the artwork is the
+    /// focusable card (it lifts under focus) and the titles sit below it, as in the TV app.
     var body: some View {
+        #if os(tvOS)
+        VStack(alignment: .leading, spacing: 12) {
+            NavigationLink(value: item) { artwork }
+                .buttonStyle(.card)
+            titles
+        }
+        #else
         NavigationLink(value: item) {
             VStack(alignment: .leading, spacing: 6) {
-                ArtworkView(item: item.id, placeholder: item.category == "music" ? "music.note" : "film")
-                    .aspectRatio(aspectRatio, contentMode: .fit)
-                    .overlay(alignment: .bottom) { progress }
-                    .overlay(alignment: .topTrailing) { badge }
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .opacity(item.playable == false ? 0.5 : 1)
-                Text(item.title)
-                    .font(.headline)
-                    .lineLimit(2)
-                Text(subtitle(of: item))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                artwork
+                titles
             }
         }
-        .cardButtonStyle()
+        .buttonStyle(.plain)
+        #endif
+    }
+
+    /// The artwork with progress and badges.
+    private var artwork: some View {
+        ArtworkView(item: item.id, placeholder: item.category == "music" ? "music.note" : "film")
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .overlay(alignment: .bottom) { progress }
+            .overlay(alignment: .topTrailing) { badge }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .opacity(item.playable == false ? 0.5 : 1)
+    }
+
+    /// Title and subtitle.
+    private var titles: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.title)
+                .font(.headline)
+                .lineLimit(2)
+            Text(subtitle(of: item))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 
     /// The resume progress, when the item was started.
@@ -94,7 +115,8 @@ struct ItemRow: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: Platform.isTV ? 40 : 16) {
                         ForEach(items) { item in
-                            ItemCard(item: item, aspectRatio: item.category == "music" ? 1 : 16 / 9)
+                            // Rows keep one shape so cards line up; square covers are cropped.
+                            ItemCard(item: item)
                                 .frame(width: Platform.isTV ? 360 : 220)
                         }
                     }
@@ -113,7 +135,7 @@ struct ItemGrid: View {
 
     /// Adaptive columns of cards.
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: Platform.isTV ? 360 : 200), spacing: Platform.isTV ? 40 : 16)], spacing: Platform.isTV ? 48 : 20) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Platform.isTV ? 360 : 160), spacing: Platform.isTV ? 40 : 16)], spacing: Platform.isTV ? 48 : 20) {
             ForEach(items) { item in
                 ItemCard(item: item, aspectRatio: item.category == "music" ? 1 : 16 / 9)
                     .onAppear { if item.id == items.last?.id { onReachEnd() } }

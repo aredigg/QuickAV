@@ -205,8 +205,15 @@ dependencies admitted, and what is still open.
       display-criteria matching), resume, progress saved every 10 s, watched at end.
 - [x] Music: queue, shuffle, repeat, background audio, Now Playing + remote commands, mini
       player.
-- [ ] Not yet verified visually (no screenshots without Screen Recording permission);
-      simulator runs and UI tests once the runtimes are installed; tvOS Top Shelf.
+- [x] Verified on iPhone, iPad and Apple TV simulators (screenshots); UI test target
+      (`QuickAVUITests`) drives home → movies → detail → player and search, run by
+      `just ui-test-apple` against a temporary server; launch arguments `-QuickAVServer`,
+      `-QuickAVProfile` for automation.
+- [x] iPhone uses four tabs (Home, Library list, Search, Settings); iPad/Mac/TV keep the
+      sidebar with one tab per category (SwiftUI mis-selects a search tab in the iPhone
+      "More" overflow).
+- [ ] macOS app not yet checked visually (no Screen Recording permission for screenshots);
+      tvOS Top Shelf extension.
 
 ## 2. Dependencies admitted
 

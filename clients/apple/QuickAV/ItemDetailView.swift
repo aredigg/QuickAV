@@ -38,6 +38,10 @@ struct ItemDetailView: View {
             .padding()
         }
         .navigationTitle(item.title)
+        #if os(iOS)
+        // The page shows the title itself; a large navigation title would repeat it.
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task(id: model.libraryVersion) { detail = try? await model.client?.item(item.id, profile: model.profile?.id) }
         #if os(macOS)
         .sheet(item: $playing) { request in PlayerView(request: request).frame(minWidth: 960, minHeight: 540) }

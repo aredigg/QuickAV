@@ -64,6 +64,10 @@ build-apple:
     cd clients/apple && xcodebuild -project QuickAV.xcodeproj -scheme QuickAV -destination generic/platform=iOS -quiet CODE_SIGNING_ALLOWED=NO build
     cd clients/apple && xcodebuild -project QuickAV.xcodeproj -scheme QuickAV -destination generic/platform=tvOS -quiet CODE_SIGNING_ALLOWED=NO build
 
+# UI tests on the iPhone simulator against a temporary server with the media fixtures.
+ui-test-apple device="iPhone 18 Pro":
+    scripts/ui-test.sh "{{device}}"
+
 # Build and print the daemon version, as a smoke test of the binary.
 version:
     cd server && cargo run -q -p quickavd -- --version

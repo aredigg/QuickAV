@@ -82,6 +82,57 @@ enum Route: Hashable {
     case album(QuickAVKit.Album)
     /// An artist's albums and videos.
     case artist(String)
+    /// A whole category (the iPhone's Library list).
+    case category(QuickAVKit.Category)
+}
+
+/// The root view of a category, shared by the sidebar tabs and the iPhone's Library list.
+struct CategoryRootView: View {
+    /// The category.
+    let category: QuickAVKit.Category
+
+    /// The category's browse view.
+    var body: some View {
+        switch category {
+        case .movies, .standalone: CategoryGridView(category: category)
+        case .shows: ShowsView()
+        case .channels: ChannelsView()
+        case .music: MusicView()
+        }
+    }
+}
+
+/// The iPhone's Library tab: the categories with their counts.
+struct LibraryIndexView: View {
+    /// The shared app state.
+    @Environment(AppModel.self) private var model
+
+    /// One row per category.
+    var body: some View {
+        List(model.categories) { entry in
+            if let category = entry.category {
+                NavigationLink(value: Route.category(category)) {
+                    LabeledContent {
+                        Text("\(entry.count)")
+                    } label: {
+                        Label(entry.title, systemImage: symbol(category))
+                    }
+                }
+            }
+        }
+        .navigationTitle("Library")
+    }
+
+    /// The symbol of a category.
+    private func symbol(_ category: QuickAVKit.Category) -> String {
+        switch category {
+        case .movies: "film"
+        case .shows: "tv"
+        case .channels: "play.rectangle.on.rectangle"
+        case .standalone: "video"
+        case .music: "music.note"
+        }
+    }
 }
 
 /// The Shows tab: show → seasons → episodes.

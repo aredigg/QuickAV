@@ -1,0 +1,21 @@
+[package]
+name = "quickav-admin"
+description = "Administration tool for a QuickAV library: status, rescans, duplicates, PIN and locks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+quickav-core = { workspace = true }
+quickav-library = { workspace = true }
+quickav-server = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -23,7 +23,7 @@
     "date": "2024-05-01",
     "description": "A short test movie.",
     "genre": "Drama",
-    "longDescription": "A short test movie used by the QuickShow probe tests."
+    "longDescription": "A short test movie used by the QuickAV probe tests."
   },
   "playability": {
     "playable": true,
@@ -39,7 +39,7 @@
     ]
   },
   "playable": true,
-  "size": 61101,
+  "size": 61099,
   "title": "Test Movie",
   "tracks": [
     {

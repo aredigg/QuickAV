@@ -1,0 +1,28 @@
+[package]
+name = "quickav-server"
+description = "Composition and lifecycle of the QuickAV media server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+quickav-core = { workspace = true }
+quickav-library = { workspace = true }
+quickav-http = { workspace = true }
+quickav-api = { workspace = true }
+quickav-mdns = { workspace = true }
+quickav-dlna = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

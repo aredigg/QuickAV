@@ -1,0 +1,804 @@
+//! End-to-end tests of the native API over real sockets, with the media fixtures.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a panic is the test failure"
+)]
+
+use std::fmt::Write as _;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use quickav_api::{Api, ApiConfig, Event, EventHub, HostPolicy};
+use quickav_http::{Request, RunningServer, ServerConfig, start};
+use quickav_library::{Library, LibraryOptions, OsFileSystem, SystemClock};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+/// A running API over a temporary library.
+struct Fixture {
+    /// The HTTP server.
+    server: RunningServer,
+    /// The library (to trigger scans).
+    library: Arc<Library>,
+    /// The event hub (to publish scan results like the server does).
+    events: Arc<EventHub>,
+    /// The media folder.
+    media: PathBuf,
+    /// Keeps the temporary directory alive.
+    _dir: tempfile::TempDir,
+}
+
+/// Copies a media fixture into the test library.
+fn copy_fixture(media: &Path, name: &str) {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../quickav-media/tests/fixtures")
+        .join(name);
+    std::fs::copy(source, media.join(name)).unwrap();
+}
+
+impl Fixture {
+    /// Starts the API with the movie, the 8K HDR file and the music fixture.
+    fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let media = std::fs::canonicalize(dir.path()).unwrap().join("media");
+        std::fs::create_dir(&media).unwrap();
+        for name in [
+            "movie_h264_aac.mp4",
+            "hdr10_8k_hevc_eac3.mp4",
+            "music_alac.m4a",
+        ] {
+            copy_fixture(&media, name);
+        }
+        let library = Arc::new(
+            Library::open(
+                &dir.path().join("library.db"),
+                vec![media.clone()],
+                Arc::new(OsFileSystem),
+                Arc::new(SystemClock),
+                LibraryOptions::default(),
+            )
+            .unwrap(),
+        );
+        library.scan_all().unwrap();
+        let events = Arc::new(EventHub::default());
+        let config = ApiConfig {
+            name: "Test Server".into(),
+            server_id: "test-id".into(),
+            hosts: HostPolicy::new(["media.home.arpa".to_owned()]),
+            session_expiry: Duration::from_secs(3600),
+        };
+        let api = Arc::new(Api::new(Arc::clone(&library), Arc::clone(&events), config));
+        let handler = Arc::new(move |request: Request| {
+            let api = Arc::clone(&api);
+            async move { api.handle(request).await }
+        });
+        let server = start(
+            ServerConfig::default(),
+            &["127.0.0.1:0".parse().unwrap()],
+            &handler,
+        )
+        .unwrap();
+        Self {
+            server,
+            library,
+            events,
+            media,
+            _dir: dir,
+        }
+    }
+
+    /// The server address.
+    fn addr(&self) -> SocketAddr {
+        self.server.local_addrs()[0]
+    }
+}
+
+/// A response as seen by the test client.
+struct Reply {
+    /// Status code.
+    status: u16,
+    /// Header section text.
+    head: String,
+    /// Body bytes.
+    body: Vec<u8>,
+}
+
+impl Reply {
+    /// Parses the body as JSON.
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body)
+            .unwrap_or_else(|_| panic!("not JSON: {}", String::from_utf8_lossy(&self.body)))
+    }
+
+    /// Returns a header value.
+    fn header(&self, name: &str) -> Option<String> {
+        self.head.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_owned())
+        })
+    }
+}
+
+/// Sends one request (closing the connection) and reads the whole response.
+async fn request(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&Value>,
+) -> Reply {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let body = body
+        .map(|value| serde_json::to_vec(value).unwrap())
+        .unwrap_or_default();
+    let mut raw = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
+    if !body.is_empty() {
+        let _ = write!(
+            raw,
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        );
+    }
+    for (name, value) in headers {
+        let _ = write!(raw, "{name}: {value}\r\n");
+    }
+    raw.push_str("\r\n");
+    stream.write_all(raw.as_bytes()).await.unwrap();
+    stream.write_all(&body).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    let split = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let head = String::from_utf8(response[..split].to_vec()).unwrap();
+    let status = head[9..12].parse().unwrap();
+    Reply {
+        status,
+        head,
+        body: response[split..].to_vec(),
+    }
+}
+
+/// Shorthand for a GET.
+async fn get(addr: SocketAddr, path: &str, headers: &[(&str, &str)]) -> Reply {
+    request(addr, "GET", path, headers, None).await
+}
+
+/// Capabilities of a 1080p client with H.264 and AAC only.
+fn hd_capabilities() -> Value {
+    json!({
+        "client": {"name": "Test TV", "platform": "test", "appVersion": "1"},
+        "capabilities": {
+            "codecs": ["avc1.64000D", "mp4a.40.2", "alac", "tx3g"],
+            "videoLimits": {"maxWidth": 1920, "maxHeight": 1080, "maxFrameRate": 60.0}
+        }
+    })
+}
+
+/// Registers the HD client and returns its session token.
+async fn register(addr: SocketAddr) -> String {
+    let reply = request(
+        addr,
+        "POST",
+        "/api/v1/sessions",
+        &[],
+        Some(&hd_capabilities()),
+    )
+    .await;
+    assert_eq!(reply.status, 201);
+    reply.json()["session"].as_str().unwrap().to_owned()
+}
+
+/// Server info and the codec list.
+#[tokio::test]
+async fn server_info_and_codecs() {
+    let fixture = Fixture::start();
+    let info = get(fixture.addr(), "/api/v1/server", &[]).await.json();
+    assert_eq!(info["name"], "Test Server");
+    assert_eq!(info["apiVersion"], 1);
+    assert_eq!(info["updateId"], 3);
+    let codecs = get(fixture.addr(), "/api/v1/codecs", &[]).await.json();
+    let codecs: Vec<&str> = codecs["codecs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        codecs,
+        [
+            "alac",
+            "avc1.64000D",
+            "ec-3",
+            "hvc1.2.4.H180.B0",
+            "mp4a.40.2"
+        ]
+    );
+    fixture.server.stop().await;
+}
+
+/// The Host and JSON guards, unknown endpoints and wrong methods.
+#[tokio::test]
+async fn guards_and_errors() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(
+            b"GET /api/v1/server HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    assert!(
+        raw.starts_with("HTTP/1.1 403") && raw.contains("host_not_allowed"),
+        "{raw}"
+    );
+
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(b"POST /api/v1/profiles HTTP/1.1\r\nHost: media.home.arpa\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        .await
+        .unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    assert!(raw.starts_with("HTTP/1.1 415"), "{raw}");
+
+    assert_eq!(
+        get(addr, "/api/v1/nothing", &[]).await.json()["error"],
+        "not_found"
+    );
+    assert_eq!(
+        request(addr, "DELETE", "/api/v1/server", &[], None)
+            .await
+            .status,
+        405
+    );
+    assert_eq!(get(addr, "/api/v1/items/abc", &[]).await.status, 404);
+    fixture.server.stop().await;
+}
+
+/// Sessions add playability; `playable=only` filters; unknown sessions get 404.
+#[tokio::test]
+async fn sessions_and_playability() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let token = register(addr).await;
+    let session = [("X-QuickAV-Session", token.as_str())];
+
+    let movies = get(addr, "/api/v1/categories/movies/items", &session)
+        .await
+        .json();
+    assert_eq!(movies[0]["title"], "Test Movie");
+    assert_eq!(movies[0]["playable"], true);
+    let standalone = get(addr, "/api/v1/categories/standalone/items", &session)
+        .await
+        .json();
+    assert_eq!(standalone[0]["playable"], false);
+    let filtered = get(
+        addr,
+        "/api/v1/categories/standalone/items?playable=only",
+        &session,
+    )
+    .await
+    .json();
+    assert_eq!(filtered, json!([]));
+    let without = get(addr, "/api/v1/categories/standalone/items", &[])
+        .await
+        .json();
+    assert!(without[0].get("playable").is_none());
+
+    let unknown = get(
+        addr,
+        "/api/v1/categories/movies/items",
+        &[("X-QuickAV-Session", "deadbeef")],
+    )
+    .await;
+    assert_eq!(
+        (unknown.status, unknown.json()["error"].as_str()),
+        (404, Some("unknown_session"))
+    );
+    assert_eq!(
+        request(
+            addr,
+            "DELETE",
+            &format!("/api/v1/sessions/{token}"),
+            &[],
+            None
+        )
+        .await
+        .status,
+        204
+    );
+    fixture.server.stop().await;
+}
+
+/// Item details: tracks, chapters, artwork and per-track reasons.
+#[tokio::test]
+async fn item_details() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let token = register(addr).await;
+    let session = [("X-QuickAV-Session", token.as_str())];
+    let hdr = get(addr, "/api/v1/categories/standalone/items", &[])
+        .await
+        .json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    let detail = get(addr, &format!("/api/v1/items/{hdr}"), &session)
+        .await
+        .json();
+    assert_eq!(detail["tracks"][0]["width"], 7680);
+    assert_eq!(detail["tracks"][0]["dynamicRange"], "hdr10");
+    assert_eq!(detail["tracks"][1]["language"], "eng");
+    let reasons = &detail["playability"]["tracks"][0]["reasons"];
+    assert_eq!(
+        reasons[0],
+        json!({"reason": "codec", "codec": "hvc1.2.4.H180.B0"})
+    );
+    assert_eq!(
+        reasons[1],
+        json!({"reason": "resolution", "width": 7680, "height": 4320})
+    );
+
+    let movie = get(addr, "/api/v1/search?q=test%20movie", &[]).await.json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    let detail = get(addr, &format!("/api/v1/items/{movie}"), &[])
+        .await
+        .json();
+    assert_eq!(detail["chapters"][1]["title"], "Ending");
+    assert_eq!(detail["artwork"][0]["mimeType"], "image/png");
+    assert_eq!(detail["metadata"]["genre"], "Drama");
+    fixture.server.stop().await;
+}
+
+/// Streaming the original bytes, with ranges, and serving artwork.
+#[tokio::test]
+async fn streams_and_artwork() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let movie = get(addr, "/api/v1/search?q=test%20movie", &[]).await.json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    let original = std::fs::read(fixture.media.join("movie_h264_aac.mp4")).unwrap();
+
+    let full = get(addr, &format!("/api/v1/items/{movie}/stream"), &[]).await;
+    assert_eq!(full.status, 200);
+    assert_eq!(full.header("content-type").as_deref(), Some("video/mp4"));
+    assert_eq!(full.header("accept-ranges").as_deref(), Some("bytes"));
+    assert_eq!(full.body, original);
+
+    let part = get(
+        addr,
+        &format!("/api/v1/items/{movie}/stream"),
+        &[("Range", "bytes=100-199")],
+    )
+    .await;
+    assert_eq!(part.status, 206);
+    assert_eq!(part.body, original[100..200]);
+
+    let music = get(addr, "/api/v1/categories/music/items", &[])
+        .await
+        .json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    let audio = request(
+        addr,
+        "HEAD",
+        &format!("/api/v1/items/{music}/stream"),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(audio.header("content-type").as_deref(), Some("audio/mp4"));
+
+    let art = get(addr, &format!("/api/v1/items/{movie}/artwork"), &[]).await;
+    assert_eq!(art.header("content-type").as_deref(), Some("image/png"));
+    assert!(art.body.starts_with(b"\x89PNG"));
+    assert_eq!(
+        get(addr, &format!("/api/v1/items/{movie}/artwork?index=5"), &[])
+            .await
+            .status,
+        404
+    );
+    fixture.server.stop().await;
+}
+
+/// Profiles, state and the continue-watching list.
+#[tokio::test]
+async fn profiles_and_state() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let created = request(
+        addr,
+        "POST",
+        "/api/v1/profiles",
+        &[],
+        Some(&json!({"name": "Are"})),
+    )
+    .await;
+    assert_eq!(created.status, 201);
+    let profile = created.json()["id"].as_i64().unwrap();
+    let conflict = request(
+        addr,
+        "POST",
+        "/api/v1/profiles",
+        &[],
+        Some(&json!({"name": "are"})),
+    )
+    .await;
+    assert_eq!(
+        (conflict.status, conflict.json()["error"].as_str()),
+        (409, Some("profile_exists"))
+    );
+
+    let movie = get(addr, "/api/v1/search?q=test%20movie", &[]).await.json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    let state_path = format!("/api/v1/profiles/{profile}/items/{movie}/state");
+    let state = request(
+        addr,
+        "PUT",
+        &state_path,
+        &[],
+        Some(&json!({"positionSeconds": 1.0, "favorite": true})),
+    )
+    .await;
+    assert_eq!(state.json()["positionSeconds"], 1.0);
+    let listed = get(addr, &format!("/api/v1/profiles/{profile}/continue"), &[])
+        .await
+        .json();
+    assert_eq!(listed[0]["id"], movie);
+    assert_eq!(listed[0]["state"]["favorite"], true);
+    let with_state = get(
+        addr,
+        &format!("/api/v1/categories/movies/items?profile={profile}"),
+        &[],
+    )
+    .await
+    .json();
+    assert_eq!(with_state[0]["state"]["positionSeconds"], 1.0);
+
+    let bad = request(
+        addr,
+        "PUT",
+        &state_path,
+        &[],
+        Some(&json!({"positionSeconds": -1})),
+    )
+    .await;
+    assert_eq!(bad.status, 400);
+    assert_eq!(
+        request(
+            addr,
+            "DELETE",
+            &format!("/api/v1/profiles/{profile}"),
+            &[],
+            None
+        )
+        .await
+        .status,
+        204
+    );
+    assert_eq!(get(addr, &state_path, &[]).await.status, 404);
+    fixture.server.stop().await;
+}
+
+/// Reads from an event stream until `needle` has arrived.
+async fn read_until(stream: &mut TcpStream, received: &mut String, needle: &str) {
+    let mut chunk = [0_u8; 4096];
+    while !received.contains(needle) {
+        let read = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut chunk))
+            .await
+            .expect("event in time")
+            .unwrap();
+        assert!(read > 0, "stream closed; got: {received}");
+        received.push_str(&String::from_utf8_lossy(&chunk[..read]));
+    }
+}
+
+/// The event stream: hello, live library and state events, and replay with
+/// `Last-Event-ID`.
+#[tokio::test]
+async fn event_stream() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(b"GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .await
+        .unwrap();
+    let mut received = String::new();
+    read_until(&mut stream, &mut received, "updateId\":3").await;
+    assert!(received.contains("text/event-stream"));
+
+    // A new file is scanned and published, as the server's watcher loop does.
+    copy_fixture(&fixture.media, "show_episode_hevc.mp4");
+    fixture.library.scan_all().unwrap();
+    fixture
+        .events
+        .publish(Event::Library(fixture.library.update_id().unwrap()));
+    read_until(&mut stream, &mut received, "\"kind\":\"added\"").await;
+    assert!(received.contains("id: 4\nevent: item\n"), "{received}");
+
+    let profile = request(
+        addr,
+        "POST",
+        "/api/v1/profiles",
+        &[],
+        Some(&json!({"name": "P"})),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .unwrap();
+    read_until(&mut stream, &mut received, "event: profiles").await;
+    request(
+        addr,
+        "PUT",
+        &format!("/api/v1/profiles/{profile}/items/1/state"),
+        &[],
+        Some(&json!({"watched": true})),
+    )
+    .await;
+    read_until(&mut stream, &mut received, "event: state").await;
+
+    // Reconnecting after event 2 replays 3 and 4.
+    let mut replay = TcpStream::connect(addr).await.unwrap();
+    replay
+        .write_all(b"GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\nLast-Event-ID: 2\r\n\r\n")
+        .await
+        .unwrap();
+    let mut replayed = String::new();
+    read_until(&mut replay, &mut replayed, "id: 4\n").await;
+    assert!(replayed.contains("id: 3\n"));
+    assert!(!replayed.contains("id: 2\n"));
+    fixture.server.stop().await;
+}
+
+/// PIN locks: hidden until unlocked; wrong PINs are refused and then throttled.
+#[tokio::test]
+async fn pin_unlock_flow() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let private = fixture.media.join("private");
+    std::fs::create_dir(&private).unwrap();
+    std::fs::rename(
+        fixture.media.join("movie_h264_aac.mp4"),
+        private.join("movie_h264_aac.mp4"),
+    )
+    .unwrap();
+    fixture.library.scan_all().unwrap();
+    fixture.library.set_pin(Some("2468")).unwrap();
+    fixture.library.add_lock(&private).unwrap();
+
+    let info = get(addr, "/api/v1/server", &[]).await.json();
+    assert_eq!(
+        (info["pinRequired"].as_bool(), info["unlocked"].as_bool()),
+        (Some(true), Some(false))
+    );
+    assert_eq!(
+        get(addr, "/api/v1/categories/movies/items", &[])
+            .await
+            .json(),
+        json!([])
+    );
+    let movie = fixture
+        .library
+        .search("test movie", 1, quickav_library::Access::Full)
+        .unwrap()[0]
+        .id
+        .0;
+    assert_eq!(
+        get(addr, &format!("/api/v1/items/{movie}/stream"), &[])
+            .await
+            .status,
+        404
+    );
+
+    let wrong = request(
+        addr,
+        "POST",
+        "/api/v1/unlock",
+        &[],
+        Some(&json!({"pin": "0000"})),
+    )
+    .await;
+    assert_eq!(
+        (wrong.status, wrong.json()["error"].as_str()),
+        (403, Some("wrong_pin"))
+    );
+    let right = request(
+        addr,
+        "POST",
+        "/api/v1/unlock",
+        &[],
+        Some(&json!({"pin": "2468"})),
+    )
+    .await;
+    assert_eq!(right.status, 200);
+    let token = right.json()["token"].as_str().unwrap().to_owned();
+    let unlocked = [("X-QuickAV-Unlock", token.as_str())];
+    assert_eq!(
+        get(addr, "/api/v1/categories/movies/items", &unlocked)
+            .await
+            .json()[0]["title"],
+        "Test Movie"
+    );
+    assert_eq!(
+        get(addr, "/api/v1/server", &unlocked).await.json()["unlocked"],
+        true
+    );
+    assert_eq!(
+        get(addr, &format!("/api/v1/items/{movie}/stream"), &unlocked)
+            .await
+            .status,
+        200
+    );
+
+    for _ in 0..5 {
+        request(
+            addr,
+            "POST",
+            "/api/v1/unlock",
+            &[],
+            Some(&json!({"pin": "1111"})),
+        )
+        .await;
+    }
+    let throttled = request(
+        addr,
+        "POST",
+        "/api/v1/unlock",
+        &[],
+        Some(&json!({"pin": "2468"})),
+    )
+    .await;
+    assert_eq!(
+        (throttled.status, throttled.json()["error"].as_str()),
+        (429, Some("too_many_attempts"))
+    );
+    fixture.server.stop().await;
+}
+
+/// Replaces volatile values (tokens, timestamps, server ID) with placeholders so golden
+/// files are stable.
+fn normalize(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                match key.as_str() {
+                    "addedAt" | "createdAt" | "updatedAt" if child.is_number() => {
+                        *child = json!(1_700_000_000);
+                    }
+                    "id" if child.is_string() => *child = json!("server-id"),
+                    "session" | "token" => *child = json!("token"),
+                    _ => normalize(child),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(normalize),
+        _ => {}
+    }
+}
+
+/// Compares a response with its golden file in `protocol/fixtures/` (or writes it when
+/// `QUICKAV_UPDATE_GOLDEN=1`).
+fn golden(name: &str, mut value: Value) {
+    normalize(&mut value);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../protocol/fixtures")
+        .join(format!("{name}.json"));
+    let text = format!("{}\n", serde_json::to_string_pretty(&value).unwrap());
+    if std::env::var_os("QUICKAV_UPDATE_GOLDEN").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "missing {}; run with QUICKAV_UPDATE_GOLDEN=1",
+            path.display()
+        )
+    });
+    assert_eq!(
+        text, expected,
+        "{name} differs from protocol/fixtures (QUICKAV_UPDATE_GOLDEN=1 updates it)"
+    );
+}
+
+/// Golden responses shared with the client tests (`protocol/fixtures/`).
+#[tokio::test]
+async fn golden_fixtures() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let token = register(addr).await;
+    let session = [("X-QuickAV-Session", token.as_str())];
+    golden("server", get(addr, "/api/v1/server", &[]).await.json());
+    golden("codecs", get(addr, "/api/v1/codecs", &[]).await.json());
+    golden(
+        "session",
+        request(
+            addr,
+            "POST",
+            "/api/v1/sessions",
+            &[],
+            Some(&hd_capabilities()),
+        )
+        .await
+        .json(),
+    );
+    golden(
+        "categories",
+        get(addr, "/api/v1/categories", &[]).await.json(),
+    );
+    golden(
+        "movies",
+        get(addr, "/api/v1/categories/movies/items", &session)
+            .await
+            .json(),
+    );
+    golden("albums", get(addr, "/api/v1/albums", &[]).await.json());
+    golden("artists", get(addr, "/api/v1/artists", &[]).await.json());
+    let movie = get(addr, "/api/v1/search?q=test%20movie", &[]).await.json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    golden(
+        "item-movie",
+        get(addr, &format!("/api/v1/items/{movie}"), &session)
+            .await
+            .json(),
+    );
+    let hdr = get(addr, "/api/v1/categories/standalone/items", &[])
+        .await
+        .json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    golden(
+        "item-unplayable",
+        get(addr, &format!("/api/v1/items/{hdr}"), &session)
+            .await
+            .json(),
+    );
+    let profile = request(
+        addr,
+        "POST",
+        "/api/v1/profiles",
+        &[],
+        Some(&json!({"name": "Are"})),
+    )
+    .await
+    .json();
+    golden("profile", profile.clone());
+    let profile = profile["id"].as_i64().unwrap();
+    let state_path = format!("/api/v1/profiles/{profile}/items/{movie}/state");
+    golden(
+        "state",
+        request(
+            addr,
+            "PUT",
+            &state_path,
+            &[],
+            Some(&json!({"positionSeconds": 1.5, "favorite": true})),
+        )
+        .await
+        .json(),
+    );
+    golden(
+        "continue",
+        get(addr, &format!("/api/v1/profiles/{profile}/continue"), &[])
+            .await
+            .json(),
+    );
+    golden(
+        "error-not-found",
+        get(addr, "/api/v1/items/999", &[]).await.json(),
+    );
+    fixture.server.stop().await;
+}

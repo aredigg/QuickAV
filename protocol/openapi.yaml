@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: QuickShow API
+  title: QuickAV API
   version: "1"
   description: |
-    The native API of `quickshowd`. JSON over HTTP on the server's single port (default
+    The native API of `quickavd`. JSON over HTTP on the server's single port (default
     9393). No authentication and no TLS: the server is meant for a protected home network.
 
     **Guards.** Requests whose `Host` is not an IP address, a `*.local` name, the server's
@@ -12,14 +12,14 @@ info:
 
     **Sessions.** On every start a client fetches `/codecs`, asks its platform which of
     those codec strings it can decode, and registers them with `POST /sessions`. Sending
-    the returned token as `X-QuickShow-Session` adds `playable` flags to lists and a
+    the returned token as `X-QuickAV-Session` adds `playable` flags to lists and a
     `playability` section to item details. A 404 with `unknown_session` (after a server
     restart or long idle time) means: register again.
 
     **PIN.** The server admin may put folders (and optionally everything tagged explicit)
     behind one server PIN. Until a client unlocks with `POST /unlock`, locked media does
     not exist for it: it is not listed, counted, searchable or streamable. The unlock
-    token lasts 24 hours and is sent as `X-QuickShow-Unlock`; keep it across app restarts.
+    token lasts 24 hours and is sent as `X-QuickAV-Unlock`; keep it across app restarts.
     `GET /server` tells whether a PIN is set (`pinRequired`) and whether the request was
     unlocked.
 
@@ -31,12 +31,12 @@ servers:
   - url: http://{host}:9393/api/v1
     variables:
       host:
-        default: quickshow.local
+        default: quickav.local
 
 components:
   parameters:
     Session:
-      name: X-QuickShow-Session
+      name: X-QuickAV-Session
       in: header
       required: false
       description: Session token from `POST /sessions`; enables playability information.
@@ -314,7 +314,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  token: {type: string, description: Send as X-QuickShow-Unlock.}
+                  token: {type: string, description: Send as X-QuickAV-Unlock.}
                   expiresInSeconds: {type: integer}
         "403": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}

@@ -1,22 +1,22 @@
-# QuickShow server workspace.
+# QuickAV server workspace.
 #
 # Every crate inherits version, edition and lints from here, so the version has a single source
-# (read at compile time by `quickshow-core::build_info`) and the documentation and safety rules
+# (read at compile time by `quickav-core::build_info`) and the documentation and safety rules
 # apply uniformly.
 
 [workspace]
 resolver = "3"
 members = [
-    "crates/quickshow-core",
-    "crates/quickshow-media",
-    "crates/quickshow-library",
-    "crates/quickshow-http",
-    "crates/quickshow-api",
-    "crates/quickshow-dlna",
-    "crates/quickshow-mdns",
-    "crates/quickshow-server",
-    "crates/quickshowd",
-    "crates/quickshow-admin",
+    "crates/quickav-core",
+    "crates/quickav-media",
+    "crates/quickav-library",
+    "crates/quickav-http",
+    "crates/quickav-api",
+    "crates/quickav-dlna",
+    "crates/quickav-mdns",
+    "crates/quickav-server",
+    "crates/quickavd",
+    "crates/quickav-admin",
 ]
 
 [workspace.package]
@@ -26,19 +26,19 @@ edition = "2024"
 rust-version = "1.88"
 license = "LicenseRef-Proprietary"
 authors = ["Are Digranes"]
-repository = "https://github.com/aredigg/QuickShow"
+repository = "https://github.com/aredigg/QuickAV"
 publish = false
 
 [workspace.dependencies]
 # Internal crates are listed here as soon as another crate depends on them.
-quickshow-core = { path = "crates/quickshow-core" }
-quickshow-media = { path = "crates/quickshow-media" }
-quickshow-library = { path = "crates/quickshow-library" }
-quickshow-http = { path = "crates/quickshow-http" }
-quickshow-api = { path = "crates/quickshow-api" }
-quickshow-mdns = { path = "crates/quickshow-mdns" }
-quickshow-dlna = { path = "crates/quickshow-dlna" }
-quickshow-server = { path = "crates/quickshow-server" }
+quickav-core = { path = "crates/quickav-core" }
+quickav-media = { path = "crates/quickav-media" }
+quickav-library = { path = "crates/quickav-library" }
+quickav-http = { path = "crates/quickav-http" }
+quickav-api = { path = "crates/quickav-api" }
+quickav-mdns = { path = "crates/quickav-mdns" }
+quickav-dlna = { path = "crates/quickav-dlna" }
+quickav-server = { path = "crates/quickav-server" }
 
 # External crates — strictly well-known only; each is justified in TODO.md §2.
 thiserror = "2.0"

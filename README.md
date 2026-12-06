@@ -1,13 +1,13 @@
-# QuickShow
+# QuickAV
 
 ©️ 2026 Are Digranes
 
 A quick and easy media server for MPEG-4 video and music, with native clients.
 
-- **`quickshowd`** — the server, written in Rust. Runs on Alpine Linux, FreeBSD and macOS.
+- **`quickavd`** — the server, written in Rust. Runs on Alpine Linux, FreeBSD and macOS.
   It serves the original files without transcoding; clients announce which codecs they can
   play, and the server marks the rest as not playable. DLNA is supported on a best-effort basis.
-- **QuickShow for Apple platforms** — tvOS, macOS, iOS and iPadOS app in Swift *(planned)*.
+- **QuickAV for Apple platforms** — tvOS, macOS, iOS and iPadOS app in Swift *(planned)*.
 - **Client framework** for Windows, Android and Linux *(planned, later)*.
 
 The plan and all design decisions are in [`Implementation.md`](Implementation.md); progress is

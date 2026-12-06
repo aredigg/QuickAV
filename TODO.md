@@ -1,4 +1,4 @@
-# QuickShow — Work Log & Remaining Work
+# QuickAV — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
 Status: **Phases 0–2 done** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓, golden fixtures ✓). 226 tests green on macOS and Alpine. The plan and every decision are in
@@ -13,21 +13,21 @@ dependencies admitted, and what is still open.
 
 - [x] `server/` Cargo workspace: edition 2024, resolver 3, `rust-version = 1.88`, one version
       for every crate (`[workspace.package]`).
-- [x] Eight crates from the plan, each with module documentation: `quickshow-core`, `-media`,
-      `-library`, `-http`, `-api`, `-dlna`, `-server`, and the `quickshowd` binary.
+- [x] Eight crates from the plan, each with module documentation: `quickav-core`, `-media`,
+      `-library`, `-http`, `-api`, `-dlna`, `-server`, and the `quickavd` binary.
 - [x] Lints enforced for the whole workspace: `missing_docs` + clippy
       `missing_docs_in_private_items` (every item documented, tests included), `unsafe_code`
       forbidden, no printing from libraries (`print_stdout`/`print_stderr`/`dbg_macro`), no
       `unwrap`/`expect` outside tests, clippy pedantic.
-- [x] `quickshow-core::build_info`: single source of name and version (from `Cargo.toml`).
-- [x] `quickshowd --version`; command decoding unit-tested.
+- [x] `quickav-core::build_info`: single source of name and version (from `Cargo.toml`).
+- [x] `quickavd --version`; command decoding unit-tested.
 - [x] Every crate has a test checking its version equals the workspace version.
 - [x] `justfile`: `test`, `lint`, `doc`, `deny`, `fmt`, `check`, `test-alpine`, `test-freebsd`,
       `test-all`, `version`.
 - [x] `scripts/vm-test.sh`: rsync the workspace to a VM over SSH and run the tests there.
 - [x] `deny.toml`: licenses, advisories, crates.io only.
 
-### 1.2 Phase 1 — domain model (`quickshow-core`)
+### 1.2 Phase 1 — domain model (`quickav-core`)
 
 - [x] Tracks with exact RFC 6381 codec strings: AVC, HEVC (ISO/IEC 14496-15 Annex E), AV1
       (short form), Dolby Vision (incl. base-entry mapping `dvh1`→`hvc1`), AAC/MP3/AC-3/
@@ -36,7 +36,7 @@ dependencies admitted, and what is still open.
 - [x] ViDL tag vocabulary (`Metadata`, `stik`/`hdvd`/`rtng`, freeform tags, artwork refs).
 - [x] Category rules (Music, Channels, Shows, Movies, Standalone), table-tested.
 
-### 1.3 Phase 1 — MP4 parser (`quickshow-media`)
+### 1.3 Phase 1 — MP4 parser (`quickav-media`)
 
 - [x] Own zero-copy ISO-BMFF parser; reads box headers, `ftyp` and `moov` only.
 - [x] Codec configs: `avcC`, `hvcC`, `av1C`, `dvcC`/`dvvC`/`dvwC`, `colr`, `mdcv`, `clli`,
@@ -52,7 +52,7 @@ dependencies admitted, and what is still open.
 - [x] Fixtures: `scripts/fixtures/make.sh` (ffmpeg + `tag.py` for ViDL tags), 11 files,
       436 KB, committed; expectations cross-checked with `ffprobe`.
 
-### 1.4 Phase 1 — library (`quickshow-library`)
+### 1.4 Phase 1 — library (`quickav-library`)
 
 - [x] `FileSystem` trait (real `OsFileSystem`, in-memory `MemoryFileSystem` with symlinks
       and mtimes) and an injectable `Clock`.
@@ -73,7 +73,7 @@ dependencies admitted, and what is still open.
       `notify`), debounced batches, rescan on lost events, periodic fallback, daily safety
       net; real-filesystem test passes on macOS and Alpine.
 
-### 1.5 Phase 2 — HTTP server (`quickshow-http`)
+### 1.5 Phase 2 — HTTP server (`quickav-http`)
 
 - [x] Own HTTP/1.1 server on tokio: incremental parser (64 KiB header cap, lenient line
       endings, UPnP methods, no obsolete folding), case- and order-preserving headers,
@@ -95,7 +95,7 @@ dependencies admitted, and what is still open.
       case-insensitive unique names), per-profile resume/watched/favourite with the 95 %
       watched rule, continue watching, up next, favourites, the library codec set.
 
-### 1.7 Phase 2 — native API (`quickshow-api`)
+### 1.7 Phase 2 — native API (`quickav-api`)
 
 - [x] All v1 endpoints (see `protocol/openapi.yaml`): server info, codecs, sessions,
       categories, shows/seasons/episodes, channels/groupings/episodes, albums/tracks,
@@ -108,7 +108,7 @@ dependencies admitted, and what is still open.
 - [x] Guards: DNS-rebinding `Host` policy (R1), JSON-only writes (R2), in-memory sessions
       with idle expiry and a cap (R6); SQLite work on the blocking pool.
 
-### 1.8 Phase 2 — server and daemon (`quickshow-server`, `quickshowd`)
+### 1.8 Phase 2 — server and daemon (`quickav-server`, `quickavd`)
 
 - [x] JSON configuration with platform defaults, unknown options rejected
       (`docs/configuration.md`).
@@ -116,8 +116,8 @@ dependencies admitted, and what is still open.
       (`server.id`), initial scan, IPv4 + IPv6 listeners (IPv4-only fallback), private-
       address peer filter incl. CGNAT/ULA (R7), watcher thread → scans → `item`/`codecs`
       events, clean stop.
-- [x] `quickshowd`: `--config`, `--version`, `--help`; single ready line
-      (`QuickShow <version> ready — serving <ip>:<port>`); opt-in logging to stderr via an
+- [x] `quickavd`: `--config`, `--version`, `--help`; single ready line
+      (`QuickAV <version> ready — serving <ip>:<port>`); opt-in logging to stderr via an
       injected logger (libraries never print); SIGINT/SIGTERM shutdown. Verified live on
       macOS.
 
@@ -131,16 +131,16 @@ dependencies admitted, and what is still open.
       `locked = 0` to each visibility condition, so counts, paging, search, details,
       streams and artwork never reveal locked media.
 - [x] API: `POST /unlock` (24 h in-memory tokens, 5 wrong PINs per address per minute →
-      429), `X-QuickShow-Unlock`, `pinRequired`/`unlocked` in `/server`; the server
+      429), `X-QuickAV-Unlock`, `pinRequired`/`unlocked` in `/server`; the server
       publishes update-ID changes made by other processes (the admin tool).
 
-### 1.10 Phase 2 — `quickshow-admin`
+### 1.10 Phase 2 — `quickav-admin`
 
 - [x] Separate tool (Q-ADMIN-1) on the same configuration and database: `status`, `scan`,
       `duplicates list|hide|unhide|remove --yes`, `pin set|remove` (PIN from stdin),
       `lock list|add|remove|explicit on|off`; documented in `docs/admin.md`.
 
-### 1.11 Phase 2 — Bonjour (`quickshow-mdns`)
+### 1.11 Phase 2 — Bonjour (`quickav-mdns`)
 
 - [x] Own mDNS/DNS-SD responder: DNS message parsing with compression (loop-safe),
       PTR/SRV/TXT/A records, browse/resolve/address/enumeration answers, multicast and
@@ -150,7 +150,7 @@ dependencies admitted, and what is still open.
 - [ ] IPv6 (`ff02::fb`) announcements; probing/conflict renaming of the instance name
       (two servers with the same name would show twice).
 
-### 1.12 Phase 2 — DLNA (`quickshow-dlna`, best effort)
+### 1.12 Phase 2 — DLNA (`quickav-dlna`, best effort)
 
 - [x] SSDP: five targets, alive burst at start and every 15 min, `M-SEARCH` answers with
       MX jitter, byebye on stop, private peers only, 10 answers/s per peer (R4).
@@ -173,7 +173,7 @@ dependencies admitted, and what is still open.
 ### 1.13 Phase 2 — golden fixtures
 
 - [x] `protocol/fixtures/*.json`: 13 normalised real API responses, compared by the
-      `golden_fixtures` test on every run (regenerate with `QUICKSHOW_UPDATE_GOLDEN=1`);
+      `golden_fixtures` test on every run (regenerate with `QUICKAV_UPDATE_GOLDEN=1`);
       the VM script now syncs `protocol/` too.
 
 ## 2. Dependencies admitted
@@ -182,15 +182,15 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
 
 | Crate | Used by | Why |
 |---|---|---|
-| `thiserror` 2 | `quickshow-media` | Derives `std::error::Error`/`Display` for error enums; de-facto standard, no runtime cost. |
-| `proptest` 1 (dev) | `quickshow-media` | Property tests: the parser must never panic on hostile bytes. Default features off. |
-| `sha2` 0.11 | `quickshow-media` | SHA-256 content fingerprints (RustCrypto). |
-| `serde` 1 + `serde_json` 1 | `quickshow-core`, `quickshow-library` | Stores probe results in the index; will also serve the JSON API. |
-| `rusqlite` 0.43 | `quickshow-library` | SQLite access, linked to the system `libsqlite3` (decision Q-LIB-11). |
-| `notify` 9 | `quickshow-library` | OS file notifications (FSEvents, inotify, kqueue). License CC0-1.0; pulls `xxhash-rust` (BSL-1.0) — both added to the `deny.toml` allow list. |
-| `tempfile` 3 (dev) | `quickshow-library`, `quickshow-http` | Temporary directories for real-filesystem tests. |
-| `tokio` 1 | `quickshow-http` (and later the server) | Async runtime (decision Q-RUST-1): sockets, files, timers, channels. |
-| `socket2` 0.6 | `quickshow-http` | Socket options std/tokio do not expose: `IPV6_V6ONLY` and address reuse before `bind`. |
+| `thiserror` 2 | `quickav-media` | Derives `std::error::Error`/`Display` for error enums; de-facto standard, no runtime cost. |
+| `proptest` 1 (dev) | `quickav-media` | Property tests: the parser must never panic on hostile bytes. Default features off. |
+| `sha2` 0.11 | `quickav-media` | SHA-256 content fingerprints (RustCrypto). |
+| `serde` 1 + `serde_json` 1 | `quickav-core`, `quickav-library` | Stores probe results in the index; will also serve the JSON API. |
+| `rusqlite` 0.43 | `quickav-library` | SQLite access, linked to the system `libsqlite3` (decision Q-LIB-11). |
+| `notify` 9 | `quickav-library` | OS file notifications (FSEvents, inotify, kqueue). License CC0-1.0; pulls `xxhash-rust` (BSL-1.0) — both added to the `deny.toml` allow list. |
+| `tempfile` 3 (dev) | `quickav-library`, `quickav-http` | Temporary directories for real-filesystem tests. |
+| `tokio` 1 | `quickav-http` (and later the server) | Async runtime (decision Q-RUST-1): sockets, files, timers, channels. |
+| `socket2` 0.6 | `quickav-http` | Socket options std/tokio do not expose: `IPV6_V6ONLY` and address reuse before `bind`. |
 
 ## 3. Open / next
 
@@ -208,7 +208,7 @@ Setup steps for a VM:
 2. In each: create a user, enable `sshd`, install `rust` + `cargo` (Alpine: `apk add rust cargo
    rsync`; FreeBSD: `pkg install rust rsync`, or rustup for the latest stable), and check that
    `rustc --version` is ≥ 1.88.
-3. Add `Host quickshow-alpine` / `Host quickshow-freebsd` entries to `~/.ssh/config` (or set
+3. Add `Host quickav-alpine` / `Host quickav-freebsd` entries to `~/.ssh/config` (or set
    `QS_ALPINE_VM` / `QS_FREEBSD_VM`).
 4. `just test-all` must pass on all three systems.
 
@@ -235,7 +235,7 @@ Setup steps for a VM:
 
 ### 3.4 Known gaps (library)
 
-- **Duplicate removal** goes into the separate `quickshow-admin` tool (decision Q-ADMIN-1);
+- **Duplicate removal** goes into the separate `quickav-admin` tool (decision Q-ADMIN-1);
   the library already lists and hides duplicates.
 - **Search** uses substring matching; FTS5 can replace it if libraries get very large.
 - **Profile state** (resume, watched, favourites per profile, Q-STATE-1) comes with the API
@@ -244,4 +244,4 @@ Setup steps for a VM:
 
 ### 3.5 Next
 
-Phase 3 — Apple clients (`QuickShowKit` + apps), starting with its Q&A step.
+Phase 3 — Apple clients (`QuickAVKit` + apps), starting with its Q&A step.

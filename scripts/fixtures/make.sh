@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generates the MP4 test fixtures used by quickshow-media's integration tests.
+# Generates the MP4 test fixtures used by quickav-media's integration tests.
 #
 # Usage: scripts/fixtures/make.sh
 #
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-out="$here/../../server/crates/quickshow-media/tests/fixtures"
+out="$here/../../server/crates/quickav-media/tests/fixtures"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
@@ -50,7 +50,7 @@ ff -f lavfi -i "$(video 320x180 24000/1001)" -f lavfi -i "$(tone)" -i "$work/cha
 tag "$out/movie_h264_aac.mp4" <<JSON
 [["©nam", "text", "Test Movie"], ["stik", "int", 9, 1], ["©day", "text", "2024-05-01"],
  ["©gen", "text", "Drama"], ["desc", "text", "A short test movie."],
- ["ldes", "text", "A short test movie used by the QuickShow probe tests."],
+ ["ldes", "text", "A short test movie used by the QuickAV probe tests."],
  ["hdvd", "int", 0, 1], ["covr", "png", "$work/cover.png"]]
 JSON
 

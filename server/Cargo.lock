@@ -369,22 +369,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "quickshow-admin"
+name = "quickav-admin"
 version = "0.1.0"
 dependencies = [
- "quickshow-core",
- "quickshow-library",
- "quickshow-server",
+ "quickav-core",
+ "quickav-library",
+ "quickav-server",
  "tempfile",
 ]
 
 [[package]]
-name = "quickshow-api"
+name = "quickav-api"
 version = "0.1.0"
 dependencies = [
- "quickshow-core",
- "quickshow-http",
- "quickshow-library",
+ "quickav-core",
+ "quickav-http",
+ "quickav-library",
  "serde",
  "serde_json",
  "tempfile",
@@ -392,7 +392,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "quickshow-core"
+name = "quickav-core"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -400,19 +400,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "quickshow-dlna"
+name = "quickav-dlna"
 version = "0.1.0"
 dependencies = [
- "quickshow-core",
- "quickshow-http",
- "quickshow-library",
+ "quickav-core",
+ "quickav-http",
+ "quickav-library",
  "socket2",
  "tempfile",
  "tokio",
 ]
 
 [[package]]
-name = "quickshow-http"
+name = "quickav-http"
 version = "0.1.0"
 dependencies = [
  "socket2",
@@ -422,12 +422,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "quickshow-library"
+name = "quickav-library"
 version = "0.1.0"
 dependencies = [
  "notify",
- "quickshow-core",
- "quickshow-media",
+ "quickav-core",
+ "quickav-media",
  "rusqlite",
  "serde_json",
  "sha2",
@@ -436,35 +436,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "quickshow-mdns"
+name = "quickav-mdns"
 version = "0.1.0"
 dependencies = [
- "quickshow-core",
+ "quickav-core",
  "socket2",
  "thiserror",
  "tokio",
 ]
 
 [[package]]
-name = "quickshow-media"
+name = "quickav-media"
 version = "0.1.0"
 dependencies = [
  "proptest",
- "quickshow-core",
+ "quickav-core",
  "sha2",
  "thiserror",
 ]
 
 [[package]]
-name = "quickshow-server"
+name = "quickav-server"
 version = "0.1.0"
 dependencies = [
- "quickshow-api",
- "quickshow-core",
- "quickshow-dlna",
- "quickshow-http",
- "quickshow-library",
- "quickshow-mdns",
+ "quickav-api",
+ "quickav-core",
+ "quickav-dlna",
+ "quickav-http",
+ "quickav-library",
+ "quickav-mdns",
  "serde",
  "serde_json",
  "tempfile",
@@ -473,11 +473,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "quickshowd"
+name = "quickavd"
 version = "0.1.0"
 dependencies = [
- "quickshow-core",
- "quickshow-server",
+ "quickav-core",
+ "quickav-server",
  "tokio",
 ]
 

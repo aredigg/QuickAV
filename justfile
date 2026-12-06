@@ -1,11 +1,11 @@
-# QuickShow task runner. `just` lists the recipes; every recipe is documented by the comment
+# QuickAV task runner. `just` lists the recipes; every recipe is documented by the comment
 # above it (shown in `just --list`).
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # SSH host aliases of the UTM test VMs (override in the environment or ~/.ssh/config).
 alpine_vm := env("QS_ALPINE_VM", "dev@192.168.64.5")
-freebsd_vm := env("QS_FREEBSD_VM", "quickshow-freebsd")
+freebsd_vm := env("QS_FREEBSD_VM", "quickav-freebsd")
 
 # List the available recipes.
 default:
@@ -49,4 +49,4 @@ test-all: test test-alpine test-freebsd
 
 # Build and print the daemon version, as a smoke test of the binary.
 version:
-    cd server && cargo run -q -p quickshowd -- --version
+    cd server && cargo run -q -p quickavd -- --version

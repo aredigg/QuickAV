@@ -1,0 +1,33 @@
+//! The QuickAV media library.
+//!
+//! [`Library`] scans the configured media roots ([`Scanner`]), keeps the persistent SQLite
+//! index with stable object IDs and per-file fingerprints, carries IDs across renames and
+//! moves, detects changes ([`Watch`]: OS notifications or periodic rescans) and serves the
+//! metadata-driven views of the five categories: Movies, Shows, Channels, Standalone and
+//! Music.
+//!
+//! The filesystem ([`FileSystem`]) and the clock ([`Clock`]) are injected, so every
+//! behaviour can be tested with [`MemoryFileSystem`] and a fixed clock.
+
+mod access;
+mod error;
+mod fs;
+mod index;
+mod library;
+mod model;
+mod pin;
+mod scan;
+mod state;
+mod watch;
+
+pub use access::Access;
+pub use error::{LibraryError, Result};
+pub use fs::{DirEntry, EntryKind, FileMeta, FileSystem, MemoryFileSystem, OsFileSystem};
+pub use library::{Clock, Library, LibraryOptions, SystemClock};
+pub use model::{
+    Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, LibraryStats, Page,
+    ScanReport,
+};
+pub use scan::{MEDIA_EXTENSIONS, ScanResult, ScannedFile, Scanner};
+pub use state::{ItemState, Profile, ProfileId, StateUpdate};
+pub use watch::{ChangeBatch, Watch, WatchMode, WatchOptions, collect_batch};

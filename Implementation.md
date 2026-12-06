@@ -1,4 +1,4 @@
-# QuickShow — Implementation Plan
+# QuickAV — Implementation Plan
 
 ©️ 2026 Are Digranes
 
@@ -13,11 +13,11 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 |---|---|---|
 | 2026-12-05 | Q-MEDIA-1 | Own zero-copy ISO-BMFF/MP4 parser (exact RFC 6381 codec strings, fuzzed). |
 | 2026-12-05 | Q-API-1 | Native API is JSON over HTTP (REST), described with OpenAPI; shared golden fixtures. |
-| 2026-12-05 | Q-FW-1 | Framework = Option A: Rust `quickshow-client` core exposed through UniFFI. |
+| 2026-12-05 | Q-FW-1 | Framework = Option A: Rust `quickav-client` core exposed through UniFFI. |
 | 2026-12-05 | Q-LIB-1 / Q-LIB-2 | Library index persisted in SQLite; object IDs stable across rescans and restarts. |
 | 2026-12-05 | Q-MEDIA-3 | Subtitles: embedded MP4 tracks only (`tx3g`/`wvtt`/`stpp`); no sidecar files. |
 | 2026-12-05 | Q-MEDIA-2 | Metadata: embedded MP4 tags only (`udta`/`meta`/`ilst`, incl. cover art); no sidecars, no online providers. |
-| 2026-12-05 | Q-API-4 | Native discovery: Bonjour/DNS-SD (`_quickshow._tcp`) + manual address entry; SSDP is for DLNA only. |
+| 2026-12-05 | Q-API-4 | Native discovery: Bonjour/DNS-SD (`_quickav._tcp`) + manual address entry; SSDP is for DLNA only. |
 | 2026-12-05 | Q-OPS-2 | Output: single ready line by default; opt-in structured logging (`tracing`) via flag/config. |
 | 2026-12-05 | Q-DLNA-1 | DLNA renderers: list everything with real `protocolInfo`, renderer decides. Our own clients deviate from DLNA wherever useful — they use only the native API (§4.2/§5), never DLNA browse. |
 | 2026-12-05 | Q-CAP-1 | Capabilities registered once per session → device/session ID; profile reusable for per-device state. |
@@ -44,7 +44,7 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 | 2026-12-05 | Q-OPS-6 | Port **9393/tcp** for everything. |
 | 2026-12-05 | Q-SEC-2 | All §8.1 mitigations, as long as none hurts usability (usability-tuned defaults noted in §8.1). |
 | 2026-12-05 | Q-API-5 | Push via Server-Sent Events (`GET /api/v1/events`, `Last-Event-ID` resume). |
-| 2026-12-05 | Q-LIB-9 | Duplicates: `quickshowd duplicates --list / --remove` admin command (run with write access) + "hide duplicate" in the API/apps. Daemon stays read-only on media. |
+| 2026-12-05 | Q-LIB-9 | Duplicates: `quickavd duplicates --list / --remove` admin command (run with write access) + "hide duplicate" in the API/apps. Daemon stays read-only on media. |
 | 2026-12-05 | Q-SEC-3 | Symlinks followed only when the target is inside a configured media root; loop detection; others skipped. |
 | 2026-12-05 | Q-OPS-5 | Several media roots, merged into one library; categories come from metadata. |
 | 2026-12-05 | Q-LIB-6 | Daily safety-net rescan also when OS watching works. |
@@ -56,15 +56,17 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 | 2026-12-05 | Q-LIB-12 | Fingerprint = SHA-256 over sampled **media data** (three 1 MiB chunks of the `mdat` payload: start, middle, end) plus its total length. Retagging no longer changes it; files without media data fall back to `moov` + size. Supersedes the `moov`-based fingerprint of Q-LIB-5. |
 | 2026-12-05 | Q-STATE-1 | User state (resume, watched, favourites) belongs to **profiles without passwords**: named profiles on the server, each client picks one and remembers it. |
 | 2026-12-05 | Q-CAP-3 | Capability sessions are client-driven: a client registers its capabilities on every start (in-memory session on the server; an unknown session ID answers 404 → re-register). `GET /api/v1/server` returns server version, API version and library update ID; clients call it on start and when reconnecting, and may poll it as a lightweight heartbeat while the push channel is down. |
-| 2026-12-05 | Q-OPS-7 | Configuration is a JSON file at each platform's default location: Alpine/Linux `/etc/quickshow/quickshowd.json`, FreeBSD `/usr/local/etc/quickshow/quickshowd.json`, macOS `~/Library/Application Support/QuickShow/quickshowd.json`; `--config` overrides. Database defaults: `/var/lib/quickshow/`, `/var/db/quickshow/`, `~/Library/Application Support/QuickShow/`. |
-| 2026-12-05 | Q-ADMIN-1 | Admin tasks (duplicates list/remove, rescan, stats) live in a **separate tool**, `quickshow-admin`, working locally on the database and files — each binary keeps to its task, and the unauthenticated network API gets no admin endpoints. Refines Q-LIB-9. |
+| 2026-12-05 | Q-OPS-7 | Configuration is a JSON file at each platform's default location: Alpine/Linux `/etc/quickav/quickavd.json`, FreeBSD `/usr/local/etc/quickav/quickavd.json`, macOS `~/Library/Application Support/QuickAV/quickavd.json`; `--config` overrides. Database defaults: `/var/lib/quickav/`, `/var/db/quickav/`, `~/Library/Application Support/QuickAV/`. |
+| 2026-12-05 | Q-ADMIN-1 | Admin tasks (duplicates list/remove, rescan, stats) live in a **separate tool**, `quickav-admin`, working locally on the database and files — each binary keeps to its task, and the unauthenticated network API gets no admin endpoints. Refines Q-LIB-9. |
 | 2026-12-05 | Q-STATE-2 | Any client may create, rename and delete profiles (no passwords). |
-| 2026-12-05 | Q-PIN-1 | The server admin (via `quickshow-admin`) can put certain media behind a **PIN**; a client must enter it at least once a day (unlock valid 24 h). Until unlocked, locked media is **hidden** everywhere (lists, search, artwork, streams). DLNA renderers cannot enter a PIN, so locked media is always hidden from DLNA. Scope: see Q-PIN-2. |
-| 2026-12-05 | Q-API-6 | Bonjour: `quickshowd` has its own small mDNS responder (shares UDP 5353 with any system daemon); no extra packages. |
+| 2026-12-05 | Q-PIN-1 | The server admin (via `quickav-admin`) can put certain media behind a **PIN**; a client must enter it at least once a day (unlock valid 24 h). Until unlocked, locked media is **hidden** everywhere (lists, search, artwork, streams). DLNA renderers cannot enter a PIN, so locked media is always hidden from DLNA. Scope: see Q-PIN-2. |
+| 2026-12-05 | Q-API-6 | Bonjour: `quickavd` has its own small mDNS responder (shares UDP 5353 with any system daemon); no extra packages. |
 | 2026-12-05 | Q-OPS-8 | Config JSON has no comments; options are few and explained in [`docs/configuration.md`](docs/configuration.md). |
 | 2026-12-05 | Q-CAP-4 | Capability check is two-step and exact: the server lists the distinct codec strings in the library (`GET /api/v1/codecs`, incl. Dolby Vision strings); the client asks its platform about each one and registers the decodable set plus display limits. A file is playable when one video and one audio track are; Dolby Vision falls back to a compatible base layer; HDR does not decide playability (Apple platforms tone-map). |
-| 2026-12-05 | Q-PIN-2 | PIN locks apply to **folders** (everything below, incl. future files), plus an optional switch that locks every item tagged **explicit** (`rtng`). **One server PIN** (4–8 digits, salted SHA-256). Locks are active only while a PIN is set. `POST /api/v1/unlock` returns a 24 h unlock token (`X-QuickShow-Unlock`), kept by the client across restarts; wrong PINs are rate-limited. DLNA always sees the restricted view. |
-| 2026-12-05 | Q-API-7 | Bonjour TXT record: `api=1`, `id=<server id>`, `version=<x.y.z>`; host announced as `quickshow-<8 hex of id>.local` (never the machine's own name). Discovery is a convenience: if the responder cannot start, the server logs it and keeps serving (apps can connect by address). |
+| 2026-12-05 | Q-PIN-2 | PIN locks apply to **folders** (everything below, incl. future files), plus an optional switch that locks every item tagged **explicit** (`rtng`). **One server PIN** (4–8 digits, salted SHA-256). Locks are active only while a PIN is set. `POST /api/v1/unlock` returns a 24 h unlock token (`X-QuickAV-Unlock`), kept by the client across restarts; wrong PINs are rate-limited. DLNA always sees the restricted view. |
+| 2026-12-05 | Q-API-7 | Bonjour TXT record: `api=1`, `id=<server id>`, `version=<x.y.z>`; host announced as `quickav-<8 hex of id>.local` (never the machine's own name). Discovery is a convenience: if the responder cannot start, the server logs it and keeps serving (apps can connect by address). |
+| 2026-12-06 | Q-NAME-1 | The project is renamed **QuickAV** (the old name is used by other software): crates `quickav-*`, binaries `quickavd` / `quickav-admin`, headers `X-QuickAV-*`, Bonjour `_quickav._tcp`, paths `/etc/quickav`, `/var/lib/quickav`, …. |
+| 2026-12-06 | Q-APPLE-5 | Apple bundle identifier prefix `com.jackalworks.quickav`; a SwiftPM package `QuickAVKit` plus one multiplatform Xcode app project; UI starts from the Apple TV app's style with system controls. |
 
 ---
 
@@ -72,10 +74,10 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 
 ### Goals
 
-1. **`quickshowd`** — a media server written in Rust, serving MPEG-4 (`.mp4` / `.m4v` / `.m4a`)
-   media over HTTP with byte-range support, plus a native QuickShow API and best-effort
+1. **`quickavd`** — a media server written in Rust, serving MPEG-4 (`.mp4` / `.m4v` / `.m4a`)
+   media over HTTP with byte-range support, plus a native QuickAV API and best-effort
    UPnP/DLNA MediaServer support.
-2. **QuickShow for Apple platforms** — one SwiftUI app targeting tvOS, macOS, iOS and iPadOS,
+2. **QuickAV for Apple platforms** — one SwiftUI app targeting tvOS, macOS, iOS and iPadOS,
    written in Swift, that discovers the server, browses the library, and plays media.
 3. **A client framework for Windows, Android and Linux** — shared protocol definition and
    client-side building blocks so native apps on those platforms can be built later.
@@ -111,19 +113,19 @@ open (marked ❓ throughout, collected in §10, ✅ = answered). Each phase star
 
 ApusDLNA (`aredigg/ApusDLNA`) is the structural template. Mapping:
 
-| ApusDLNA (Swift) | QuickShow server (Rust) | Notes |
+| ApusDLNA (Swift) | QuickAV server (Rust) | Notes |
 |---|---|---|
-| `ApusSrv` library + `ApusDLNA` executable | `quickshow-*` library crates + `quickshowd` binary | Library is reusable and fully tested; binary is a thin composition root. |
-| `MediaServer` actor (lifecycle: start → scan → bind → announce → ready) | `quickshow-server::MediaServer` | Same lifecycle and same *fail-hard on startup* policy (no interface / port in use / multicast join fails → error, not silent degradation). |
-| `HTTP/` (`Server`, `Request`, `Response`, `Interface`) | `quickshow-http` (own HTTP/1.1 on tokio) | Keep-alive, `HEAD`, ranges, `Connection: close` honored, header cap. |
+| `ApusSrv` library + `ApusDLNA` executable | `quickav-*` library crates + `quickavd` binary | Library is reusable and fully tested; binary is a thin composition root. |
+| `MediaServer` actor (lifecycle: start → scan → bind → announce → ready) | `quickav-server::MediaServer` | Same lifecycle and same *fail-hard on startup* policy (no interface / port in use / multicast join fails → error, not silent degradation). |
+| `HTTP/` (`Server`, `Request`, `Response`, `Interface`) | `quickav-http` (own HTTP/1.1 on tokio) | Keep-alive, `HEAD`, ranges, `Connection: close` honored, header cap. |
 | `Concurrency/DataChannel` (bounded, backpressured pipe) | Bounded streaming bodies (tokio bounded channels feeding our own response writer) | Same invariant: a slow client throttles the file reader; nothing buffers without bound, nothing drops. Memory-bound test carried over. |
 | `Concurrency/AsyncSemaphore` | `tokio::sync::Semaphore` | Used for probe concurrency cap (Apus used 8). |
-| `Content/` (`ScanDirectory`, `MediaItem`, `VideoCodec`, `AudioCodec`) | `quickshow-media` (MP4 parsing) + `quickshow-library` (scan, index) | AVFoundation probing is replaced by a pure-Rust MP4 box parser (no AVFoundation on Linux/FreeBSD). |
+| `Content/` (`ScanDirectory`, `MediaItem`, `VideoCodec`, `AudioCodec`) | `quickav-media` (MP4 parsing) + `quickav-library` (scan, index) | AVFoundation probing is replaced by a pure-Rust MP4 box parser (no AVFoundation on Linux/FreeBSD). |
 | `Content/Transcoder` | **dropped** | Replaced by capability negotiation (§5). |
-| `Discovery/` (SSDP) | `quickshow-dlna::ssdp` | Same alive/byebye table, 15-min re-announce, best-effort UDP. |
-| `DLNA/` (ContentDirectory, ConnectionManager, GENA subscriptions, device description) | `quickshow-dlna` | Same SOAP/GENA behavior incl. TIMEOUT clamping (60–86400 s), 412 on unknown SID, concurrent NOTIFY with per-subscriber timeout. |
-| `XML.swift` | `quickshow-dlna::xml` (on `quick-xml`) | Unified escaping; typed builders. |
-| `ApusInfo` (single version source) | `quickshow-core::build_info` | Version from `Cargo.toml` via `env!`, single place. |
+| `Discovery/` (SSDP) | `quickav-dlna::ssdp` | Same alive/byebye table, 15-min re-announce, best-effort UDP. |
+| `DLNA/` (ContentDirectory, ConnectionManager, GENA subscriptions, device description) | `quickav-dlna` | Same SOAP/GENA behavior incl. TIMEOUT clamping (60–86400 s), 412 on unknown SID, concurrent NOTIFY with per-subscriber timeout. |
+| `XML.swift` | `quickav-dlna::xml` (on `quick-xml`) | Unified escaping; typed builders. |
+| `ApusInfo` (single version source) | `quickav-core::build_info` | Version from `Cargo.toml` via `env!`, single place. |
 | Output discipline: exactly one ready line, no logging in the library | Same by default; opt-in `tracing` logs (decided Q-OPS-2). |
 | `TODO.md` work log with decisions table | `TODO.md` maintained the same way | Decisions recorded with dates. |
 | One test file per production area, swift-testing | One test module per area (`#[cfg(test)]`) + `tests/` integration suites | Same e2e lifecycle test shape (description → browse → byte-identical media → ranges → subscribe → stress). |
@@ -136,7 +138,7 @@ ApusDLNA (`aredigg/ApusDLNA`) is the structural template. Mapping:
 ### 2.1 Layout (decided)
 
 ```
-QuickShow/
+QuickAV/
 ├── Implementation.md
 ├── README.md
 ├── TODO.md                       # work log + decisions, ApusDLNA style
@@ -148,17 +150,17 @@ QuickShow/
 │   ├── Cargo.toml
 │   ├── rust-toolchain.toml
 │   ├── crates/
-│   │   ├── quickshow-core/       # domain types: MediaItem, Track, CodecString, Capability…
-│   │   ├── quickshow-media/      # MP4/ISO-BMFF box parser + probe → domain types
-│   │   ├── quickshow-library/    # directory scan, index/persistence, file watching
-│   │   ├── quickshow-http/       # HTTP serving: ranges, streaming bodies, keep-alive
-│   │   ├── quickshow-api/        # native QuickShow API (browse, item detail, playability)
-│   │   ├── quickshow-dlna/       # SSDP, device description, CDS, CMS, GENA, DIDL-Lite
-│   │   ├── quickshow-server/     # MediaServer: composition + lifecycle
-│   │   └── quickshowd/           # binary: config, signals, ready line
+│   │   ├── quickav-core/       # domain types: MediaItem, Track, CodecString, Capability…
+│   │   ├── quickav-media/      # MP4/ISO-BMFF box parser + probe → domain types
+│   │   ├── quickav-library/    # directory scan, index/persistence, file watching
+│   │   ├── quickav-http/       # HTTP serving: ranges, streaming bodies, keep-alive
+│   │   ├── quickav-api/        # native QuickAV API (browse, item detail, playability)
+│   │   ├── quickav-dlna/       # SSDP, device description, CDS, CMS, GENA, DIDL-Lite
+│   │   ├── quickav-server/     # MediaServer: composition + lifecycle
+│   │   └── quickavd/           # binary: config, signals, ready line
 │   └── fuzz/                     # cargo-fuzz targets (MP4 parser, HTTP, SOAP)
 ├── clients/
-│   ├── apple/                    # QuickShowKit (SwiftPM) + multiplatform app (Xcode)
+│   ├── apple/                    # QuickAVKit (SwiftPM) + multiplatform app (Xcode)
 │   └── framework/                # Windows / Android / Linux client framework (see §7)
 └── packaging/
     ├── alpine/                   # APKBUILD + OpenRC init script
@@ -220,7 +222,7 @@ undocumented_unsafe_blocks = "deny"
 
 TDD order: pure, deterministic code first; I/O last.
 
-### 3.1 `quickshow-core` — domain model
+### 3.1 `quickav-core` — domain model
 
 Types (all documented, all `Send + Sync`, mostly immutable values):
 
@@ -240,7 +242,7 @@ Types (all documented, all `Send + Sync`, mostly immutable values):
   TV Show 10, …) and `Category` (Movies / Shows / Standalone / Music).
 - `ClientCapabilities` and `Playability` (see §5).
 
-### 3.2 `quickshow-media` — ISO-BMFF / MP4 parser
+### 3.2 `quickav-media` — ISO-BMFF / MP4 parser
 
 Recommendation (the "hard route, with benefit"): **own zero-copy box parser** rather than a
 generic crate, because we need deep codec-configuration parsing (`avcC`, `hvcC`, `av1C`,
@@ -258,7 +260,7 @@ Design:
   script on the Mac and committed as tiny files — decided Q-TEST-2), your real test media for manual/release checks, property tests (`proptest`) for
   round-tripping, and **`cargo-fuzz`** targets — the parser handles untrusted bytes.
 
-### 3.3 `quickshow-library` — scanning and index
+### 3.3 `quickav-library` — scanning and index
 
 - `Library` object with injected `FileSystem` trait (real + in-memory fake for tests).
 - Recursive scan, dot-file/non-MP4 skip (carried from Apus), concurrency-capped probing.
@@ -271,7 +273,7 @@ Design:
   server keeps serving both, logs a warning (when logging is on), and reports them through the
   API (`GET /api/v1/duplicates`) so clients can show them. Removal (decided Q-LIB-9): the daemon has
   read-only media access (R12), so removal is a separate admin command
-  (`quickshow-admin duplicates --list | --remove <id>`, run by a user with write access) plus a
+  (`quickav-admin duplicates --list | --remove <id>`, run by a user with write access) plus a
   "hide duplicate" flag in the API that needs no write access. The fingerprint samples the
   media data (Q-LIB-12), so ViDL retags do not change it.
 - Live updates (decided): a `ChangeSource` trait with two implementations —
@@ -288,7 +290,7 @@ Design:
 
 ### 3.4 Metadata vocabulary and views (from ViDL)
 
-ViDL writes iTunes-style MP4 tags; QuickShow reads the same vocabulary:
+ViDL writes iTunes-style MP4 tags; QuickAV reads the same vocabulary:
 
 | Tag | Meaning | Used for |
 |---|---|---|
@@ -327,7 +329,7 @@ Each category also gets "Recently added" and "Continue watching" rows (per devic
 
 ## 4. Server — HTTP, native API, DLNA (Phase 2)
 
-### 4.1 `quickshow-http`
+### 4.1 `quickav-http`
 
 - **Decided (Q-HTTP-1): our own HTTP/1.1 server on tokio**, structured like ApusDLNA's
   `Server`/`Request`/`Response`. Incremental request parser (pure, table- and fuzz-tested,
@@ -340,7 +342,7 @@ Each category also gets "Recently added" and "Continue watching" rows (per devic
 - Zero-copy file serving (`sendfile`) is a possible optimization for 8K bitrates (~100+ Mbit/s) —
   measure first.
 
-### 4.2 `quickshow-api` — native QuickShow API
+### 4.2 `quickav-api` — native QuickAV API
 
 - JSON over HTTP (REST), described with OpenAPI (decided Q-API-1).
 - Endpoints (sketch): server info, register/announce capabilities, browse container (paged,
@@ -356,7 +358,7 @@ Each category also gets "Recently added" and "Continue watching" rows (per devic
   two sides cannot drift.
 - API versioning from v1.
 
-### 4.3 `quickshow-dlna` — best effort
+### 4.3 `quickav-dlna` — best effort
 
 Port of Apus behavior (SSDP, device description with `X_DLNADOC DMS-1.50`, ContentDirectory
 Browse/sort/paging, ConnectionManager, GENA), **minus** the `/mt/` transcode resource. DIDL-Lite
@@ -384,7 +386,7 @@ Client                                   Server
 - **Capability vocabulary** (in `protocol/capabilities.md`): RFC 6381 codec strings + profile/
   level ceilings, max resolution and frame rate per codec, bit depth, HDR formats, audio codecs
   and channel counts, subtitle formats.
-- **Matching** lives in the server (`quickshow-core::Playability`) as a pure function —
+- **Matching** lives in the server (`quickav-core::Playability`) as a pure function —
   exhaustively table-tested. Granularity: an item is playable if at least one video track and one
   audio track are; per-track flags let the client pick (e.g. play video, but the TrueHD-like audio
   track is unavailable — n/a in MP4, but E-AC-3/AC-4 vs device matters).
@@ -400,7 +402,7 @@ Client                                   Server
 
 Pure Swift (decided). Swift 6.4 strict concurrency, macOS / iOS / iPadOS / tvOS 27.
 
-- **`QuickShowKit`** (SwiftPM): `ServerDiscovery` (Bonjour `NWBrowser` + manual address),
+- **`QuickAVKit`** (SwiftPM): `ServerDiscovery` (Bonjour `NWBrowser` + manual address),
   `APIClient` (async/await, `Codable` models tested against `protocol/fixtures`),
   `EventStream` (SSE), `CapabilityProbe`, `PlaybackController` (AVPlayer/AVKit),
   `MusicPlayer` (queue), `Library` model (observable).
@@ -423,7 +425,7 @@ Pure Swift (decided). Swift 6.4 strict concurrency, macOS / iOS / iPadOS / tvOS 
   10. tvOS Top Shelf extension (continue watching).
   11. Live updates from the server push channel (new items show up without refresh).
 - Tests: swift-testing, structure mirroring ApusDLNA (one file per area), `URLProtocol` stubs,
-  shared golden fixtures, a local-server e2e suite against `quickshowd` running on the Mac.
+  shared golden fixtures, a local-server e2e suite against `quickavd` running on the Mac.
 
 ---
 
@@ -431,7 +433,7 @@ Pure Swift (decided). Swift 6.4 strict concurrency, macOS / iOS / iPadOS / tvOS 
 
 **Postponed** (decided): the Windows/Android/Linux clients come later, and their remaining
 decisions (depth per platform, Windows binding route) wait until then. Direction already
-chosen: Option A — a Rust `quickshow-client` crate (discovery, API client, models, SSE,
+chosen: Option A — a Rust `quickav-client` crate (discovery, API client, models, SSE,
 playability helpers) with UniFFI bindings. One third-party tool/crate is acceptable after a
 documented quality review (e.g. `uniffi-bindgen-cs` for C#).
 
@@ -444,7 +446,7 @@ Foundation, Linux GStreamer/VA-API).
 
 ## 8. Operations and packaging (Phase 5)
 
-- Config: TOML file (`/etc/quickshow/quickshow.toml`) + CLI overrides: several media roots (decided Q-OPS-5), port, friendly name, interface, DLNA on/off, logging, database path.
+- Config: TOML file (`/etc/quickav/quickav.toml`) + CLI overrides: several media roots (decided Q-OPS-5), port, friendly name, interface, DLNA on/off, logging, database path.
 - **One TCP port for everything** (API, media, artwork, events, DLNA description/SOAP/GENA).
   UDP 1900 (SSDP) and 5353 (mDNS, via the OS responder) are protocol-fixed. Binding failure
   fails startup hard (as Apus).
@@ -490,9 +492,9 @@ the mitigations (decided Q-SEC-2: all, provided none hurts usability):
 |---|---|---|
 | 0 | Q&A, repo skeleton, lints, toolchains, cross-OS test runners | Empty documented workspace green on macOS, Alpine, FreeBSD |
 | 1 | `core`, `media` (MP4 parser), `library` | Probes real 8K HEVC/AV1/DV fixtures correctly; fuzzers run clean; scan of a large test tree bounded in memory |
-| 2 | `http`, `api`, capability matching, `server`, `quickshowd`; protocol spec + fixtures | e2e: start → browse → byte-identical streaming with ranges → playability flags; slow-client memory bound; one ready line |
+| 2 | `http`, `api`, capability matching, `server`, `quickavd`; protocol spec + fixtures | e2e: start → browse → byte-identical streaming with ranges → playability flags; slow-client memory bound; one ready line |
 | 2b | `dlna` (best effort) | Apus-equivalent e2e suite passes; manual check with a real renderer (VLC / TV; devices chosen at Phase 2b) |
-| 3 | Apple: `QuickShowKit` + apps | Plays from `quickshowd` on all four platforms; unplayable items shown as such; subtitles + audio track switching |
+| 3 | Apple: `QuickAVKit` + apps | Plays from `quickavd` on all four platforms; unplayable items shown as such; subtitles + audio track switching |
 | 4 | Client framework — **postponed** | Decided when those clients start |
 | 5 | Packaging, docs, README accepted-risks, release checklist (hour-scale soak) | Installable on Alpine + FreeBSD |
 

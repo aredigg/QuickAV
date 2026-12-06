@@ -63,7 +63,7 @@ struct GroupGrid<Destination: Hashable>: View {
                         Text("\(group.count) item\(group.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .buttonStyle(.borderless)
+                .cardButtonStyle()
             }
         }
         .padding()

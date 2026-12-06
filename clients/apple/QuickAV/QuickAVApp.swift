@@ -12,7 +12,14 @@ struct QuickAVApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .task { await model.start() }
+                .task {
+                    // `-QuickAVServer <address> [-QuickAVProfile <name>]` (UI tests, screenshots).
+                    if let address = UserDefaults.standard.string(forKey: "QuickAVServer") {
+                        await model.startAutomatically(address: address, profileName: UserDefaults.standard.string(forKey: "QuickAVProfile"))
+                    } else {
+                        await model.start()
+                    }
+                }
         }
     }
 }

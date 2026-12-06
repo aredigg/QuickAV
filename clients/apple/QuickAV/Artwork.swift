@@ -55,17 +55,20 @@ struct ArtworkView: View {
 
     /// The image or the placeholder.
     var body: some View {
-        ZStack {
-            Rectangle().fill(.quaternary)
-            if let image {
-                image.resizable().scaledToFill()
-            } else {
-                Image(systemName: placeholder)
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
+        // The image sits in an overlay so its own size never changes the frame the caller
+        // gives this view (e.g. a 16:9 card showing square cover art).
+        Rectangle()
+            .fill(.quaternary)
+            .overlay {
+                if let image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Image(systemName: placeholder)
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                }
             }
-        }
-        .clipped()
+            .clipped()
         .task(id: item) {
             guard let client = model.client else { return }
             let headers = await client.playbackHeaders()

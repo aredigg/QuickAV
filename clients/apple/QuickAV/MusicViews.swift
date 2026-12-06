@@ -36,7 +36,7 @@ struct MusicView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Platform.isTV ? 300 : 170), spacing: 16)], spacing: 20) {
                     ForEach(albums) { album in
                         NavigationLink(value: Route.album(album)) { AlbumCard(album: album) }
-                            .buttonStyle(.borderless)
+                            .cardButtonStyle()
                     }
                 }
                 .padding()
@@ -134,7 +134,7 @@ struct ArtistView: View {
             VStack(alignment: .leading, spacing: 24) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Platform.isTV ? 300 : 170), spacing: 16)], spacing: 20) {
                     ForEach(albums) { album in
-                        NavigationLink(value: Route.album(album)) { AlbumCard(album: album) }.buttonStyle(.borderless)
+                        NavigationLink(value: Route.album(album)) { AlbumCard(album: album) }.cardButtonStyle()
                     }
                 }
                 ItemRow(title: "Music Videos", items: videos)

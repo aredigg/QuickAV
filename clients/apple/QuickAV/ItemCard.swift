@@ -51,7 +51,7 @@ struct ItemCard: View {
                     .lineLimit(1)
             }
         }
-        .buttonStyle(.borderless)
+        .cardButtonStyle()
     }
 
     /// The resume progress, when the item was started.

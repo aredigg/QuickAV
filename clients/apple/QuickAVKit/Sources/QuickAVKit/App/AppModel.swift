@@ -102,6 +102,20 @@ public final class AppModel {
         }
     }
 
+    /// Connects straight to `address` and uses (or creates) the profile `profileName`.
+    ///
+    /// For UI tests and screenshots, driven by the `-QuickAVServer` and `-QuickAVProfile`
+    /// launch arguments.
+    public func startAutomatically(address: String, profileName: String?) async {
+        await connect(address: address)
+        guard phase == .choosingProfile, let profileName else { return }
+        if let existing = profiles.first(where: { $0.name.caseInsensitiveCompare(profileName) == .orderedSame }) {
+            await choose(existing)
+        } else {
+            try? await createProfile(named: profileName)
+        }
+    }
+
     /// Connects to a discovered server.
     public func connect(to discovered: DiscoveredServer) async {
         phase = .connecting

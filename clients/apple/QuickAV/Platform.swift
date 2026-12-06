@@ -43,3 +43,15 @@ extension View {
         #endif
     }
 }
+
+extension View {
+    /// The button style of library cards: plain (no tint) on iOS and macOS, the focus-lifting
+    /// card style on Apple TV.
+    func cardButtonStyle() -> some View {
+        #if os(tvOS)
+        buttonStyle(.card)
+        #else
+        buttonStyle(.plain)
+        #endif
+    }
+}

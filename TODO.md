@@ -212,8 +212,11 @@ dependencies admitted, and what is still open.
 - [x] iPhone uses four tabs (Home, Library list, Search, Settings); iPad/Mac/TV keep the
       sidebar with one tab per category (SwiftUI mis-selects a search tab in the iPhone
       "More" overflow).
+- [x] Placeholder icons (`scripts/make-placeholder-icons.py` writes `Assets.xcassets`):
+      iOS/iPadOS 1024 px, macOS rounded square in all sizes, tvOS layered icon (front/back
+      for parallax), App Store icon and static Top Shelf images. Replace with real artwork.
 - [ ] macOS app not yet checked visually (no Screen Recording permission for screenshots);
-      tvOS Top Shelf extension.
+      tvOS Top Shelf extension (plan in `Implementation.md`, waiting for decisions).
 
 ## 2. Dependencies admitted
 
@@ -237,7 +240,12 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
 
 - [x] **Alpine 3.25 (aarch64)** at `dev@192.168.64.5` (UTM): `apk add rust cargo rust-clippy
       rustfmt gcc musl-dev sqlite-dev pkgconf rsync` — Rust 1.100.1, SQLite 3.54.1;
-      `just test-alpine` green.
+      `just test-alpine` green (226 tests). End-to-end on 2026-12-06: release `quickavd`
+      on the VM (`~/quickav/run/config.json`, port 9393, fixtures in `~/quickav/media`)
+      is found by Bonjour (`dns-sd -B _quickav._tcp`) and SSDP from the Mac, and the iOS
+      UI tests pass against it (`TEST_RUNNER_QUICKAV_TEST_SERVER=192.168.64.5:9393`).
+      Note: an SSDP search from the Mac must go out of the VM bridge (192.168.64.1), not
+      the default interface.
 - [ ] **FreeBSD (latest, aarch64)** — not set up yet.
 
 Setup steps for a VM:

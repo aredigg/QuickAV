@@ -1,7 +1,7 @@
 # QuickAV — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0–2 done; Phase 3 in progress** (QuickAVKit ✓) (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓, golden fixtures ✓). 226 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0–2 done; Phase 3 in progress** (QuickAVKit ✓, app UI first pass ✓) (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓, golden fixtures ✓). 226 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -190,6 +190,23 @@ dependencies admitted, and what is still open.
 - [x] 16 swift-testing tests incl. an end-to-end suite against the real `quickavd`.
 - [x] `scripts/check-swift-docs.py`: every Swift declaration documented (members, not
       locals); `just test-apple`, `just lint-apple` (also builds for iOS and tvOS).
+
+### 1.15 Phase 3 — the app (first pass)
+
+- [x] Multiplatform SwiftUI target (macOS, iOS, iPadOS, tvOS) builds warning-free on all
+      platforms: server picker (Bonjour + address), profile picker, sidebar/tab library
+      (Home, Movies, Shows, Channels, Standalone, Music, Settings, Search).
+- [x] Home rows (continue watching, up next, recently added), category grids with paging,
+      Show → Season → Episode, Channel with grouping filter, Albums/Artists, search,
+      settings (server, profile, PIN unlock, hide-unplayable, duplicates).
+- [x] Item detail: artwork, description, technical details, "can't play" reasons, play /
+      resume / start over / watched / favourite, chapters.
+- [x] Video: system player (audio/subtitle selection, chapters, PiP, AirPlay; tvOS
+      display-criteria matching), resume, progress saved every 10 s, watched at end.
+- [x] Music: queue, shuffle, repeat, background audio, Now Playing + remote commands, mini
+      player.
+- [ ] Not yet verified visually (no screenshots without Screen Recording permission);
+      simulator runs and UI tests once the runtimes are installed; tvOS Top Shelf.
 
 ## 2. Dependencies admitted
 

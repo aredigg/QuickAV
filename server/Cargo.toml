@@ -37,6 +37,7 @@ quickshow-library = { path = "crates/quickshow-library" }
 quickshow-http = { path = "crates/quickshow-http" }
 quickshow-api = { path = "crates/quickshow-api" }
 quickshow-mdns = { path = "crates/quickshow-mdns" }
+quickshow-dlna = { path = "crates/quickshow-dlna" }
 quickshow-server = { path = "crates/quickshow-server" }
 
 # External crates — strictly well-known only; each is justified in TODO.md §2.

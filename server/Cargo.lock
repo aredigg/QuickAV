@@ -404,6 +404,11 @@ name = "quickshow-dlna"
 version = "0.1.0"
 dependencies = [
  "quickshow-core",
+ "quickshow-http",
+ "quickshow-library",
+ "socket2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -456,6 +461,7 @@ version = "0.1.0"
 dependencies = [
  "quickshow-api",
  "quickshow-core",
+ "quickshow-dlna",
  "quickshow-http",
  "quickshow-library",
  "quickshow-mdns",

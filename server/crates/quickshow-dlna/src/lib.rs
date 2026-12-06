@@ -1,18 +1,19 @@
-//! Best-effort UPnP/DLNA MediaServer support.
+//! Best-effort UPnP/DLNA MediaServer support (decision: DLNA is not a primary goal).
 //!
-//! SSDP discovery, the device description, the ContentDirectory and ConnectionManager SOAP
-//! services, GENA eventing and DIDL-Lite. A port of ApusDLNA's behavior without transcoding.
+//! A port of ApusDLNA's behaviour without transcoding: SSDP discovery ([`Ssdp`]), the
+//! device and service descriptions, ContentDirectory browsing over the same five
+//! categories as the apps ([`cds`]), ConnectionManager, GENA eventing with callbacks
+//! restricted to the subscriber's own address (threat R3), and DLNA streaming headers.
+//! Everything uses the restricted access level: DLNA renderers cannot enter a PIN.
 
-/// Unit tests for the crate skeleton.
-#[cfg(test)]
-mod tests {
-    /// The crate is versioned by the workspace, so its version must equal the single version
-    /// reported by `quickshow_core::build_info`.
-    #[test]
-    fn crate_version_matches_workspace_version() {
-        assert_eq!(
-            env!("CARGO_PKG_VERSION"),
-            quickshow_core::build_info::VERSION
-        );
-    }
-}
+pub mod cds;
+pub mod description;
+pub mod didl;
+pub mod gena;
+mod handler;
+pub mod ids;
+pub mod ssdp;
+pub mod xml;
+
+pub use handler::{Dlna, DlnaConfig, uuid_from_hex};
+pub use ssdp::{Ssdp, SsdpConfig};

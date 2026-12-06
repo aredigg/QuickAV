@@ -1,7 +1,7 @@
 # QuickShow — Work Log & Remaining Work
 
 Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓). 204 tests green on macOS and Alpine. The plan and every decision are in
+Status: **Phases 0 and 1 done; Phase 2 in progress** (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓). 225 tests green on macOS and Alpine. The plan and every decision are in
 [`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
 dependencies admitted, and what is still open.
 
@@ -150,6 +150,26 @@ dependencies admitted, and what is still open.
 - [ ] IPv6 (`ff02::fb`) announcements; probing/conflict renaming of the instance name
       (two servers with the same name would show twice).
 
+### 1.12 Phase 2 — DLNA (`quickshow-dlna`, best effort)
+
+- [x] SSDP: five targets, alive burst at start and every 15 min, `M-SEARCH` answers with
+      MX jitter, byebye on stop, private peers only, 10 answers/s per peer (R4).
+- [x] Device description (`DMS-1.50`) and SCPDs; SOAP parsing (prefixes, entities, CDATA)
+      and fault envelopes.
+- [x] ContentDirectory Browse (metadata and children, paging) over the five categories:
+      shows → seasons → episodes, channels, music → albums/artists, movies, standalone;
+      object IDs with percent-encoded names; DIDL-Lite with classes, `protocolInfo`
+      (`OP=01;CI=0`, no transcoding), size, `H:MM:SS` duration, resolution, artwork.
+      Always restricted access (locked media never visible). Sort/search capabilities,
+      `GetSystemUpdateID`; ConnectionManager actions.
+- [x] GENA: subscribe/renew/unsubscribe, TIMEOUT clamped 60–86400, 412 for unknown SIDs,
+      callbacks only to the subscriber's own IP (R3), initial and change events with
+      sequence numbers, concurrent delivery with 10 s timeouts.
+- [x] `/dlna/media/{id}` with `transferMode.dlna.org` / `contentFeatures.dlna.org`.
+- [x] Verified live on macOS: multicast `M-SEARCH`, description, Browse.
+- [ ] DLNA profile names (`DLNA.ORG_PN`) are not sent; a test with a real TV/VLC is still
+      to do (devices to be chosen).
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -218,5 +238,4 @@ Setup steps for a VM:
 
 ### 3.5 Next (Phase 2, remaining)
 
-- DLNA (best effort): SSDP, device description, ContentDirectory, ConnectionManager, GENA.
 - Golden JSON fixtures in `protocol/fixtures/` for the Swift client tests.

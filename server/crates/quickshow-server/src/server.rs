@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use quickshow_api::{Api, ApiConfig, Event, EventHub, HostPolicy, session::random_token};
 use quickshow_core::build_info;
+use quickshow_dlna::{Dlna, DlnaConfig, Ssdp, SsdpConfig, uuid_from_hex};
 use quickshow_http::{Request, Response, RunningServer, ServerConfig, Status};
 use quickshow_library::{
     Access, Library, LibraryError, LibraryOptions, OsFileSystem, SystemClock, Watch, WatchMode,
@@ -53,15 +54,19 @@ pub enum StartError {
 struct Router {
     /// The native API.
     api: Api,
+    /// DLNA, when enabled.
+    dlna: Option<Arc<Dlna>>,
 }
 
 impl Router {
     /// Handles one request.
     async fn handle(&self, request: Request) -> Response {
         if Api::handles(&request.path) {
-            self.api.handle(request).await
-        } else {
-            Response::error(Status::NOT_FOUND)
+            return self.api.handle(request).await;
+        }
+        match &self.dlna {
+            Some(dlna) if Dlna::handles(&request.path) => dlna.handle(request).await,
+            _ => Response::error(Status::NOT_FOUND),
         }
     }
 }
@@ -92,6 +97,8 @@ pub struct MediaServer {
     watch_mode: WatchMode,
     /// The Bonjour responder, when announcing.
     bonjour: Option<Responder>,
+    /// SSDP discovery, when DLNA is enabled.
+    ssdp: Option<Ssdp>,
 }
 
 /// Reads the installation's stable ID from `server.id` next to the database, creating it
@@ -153,18 +160,31 @@ impl MediaServer {
                 session_expiry: Duration::from_secs(24 * 3600),
             },
         );
-        let router = Arc::new(Router { api });
+        let dlna = settings.dlna.then(|| {
+            let dlna = Arc::new(Dlna::new(
+                Arc::clone(&library),
+                DlnaConfig {
+                    name: settings.name.clone(),
+                    udn: uuid_from_hex(&id),
+                    version: build_info::VERSION.to_owned(),
+                },
+            ));
+            Self::forward_to_dlna(&events, Arc::clone(&dlna));
+            dlna
+        });
+        let router = Arc::new(Router { api, dlna });
         let handler = Arc::new(move |request: Request| {
             let router = Arc::clone(&router);
             async move { router.handle(request).await }
         });
+        let server_name = format!(
+            "{} UPnP/1.0 {}/{}",
+            std::env::consts::OS,
+            build_info::NAME,
+            build_info::VERSION
+        );
         let config = ServerConfig {
-            server_name: format!(
-                "{} UPnP/1.0 {}/{}",
-                std::env::consts::OS,
-                build_info::NAME,
-                build_info::VERSION
-            ),
+            server_name: server_name.clone(),
             accept_peer: Arc::new(is_private_peer),
             ..ServerConfig::default()
         };
@@ -185,6 +205,11 @@ impl MediaServer {
         let port = http.local_addrs()[0].port();
         let announce = SocketAddr::from((primary_ipv4().unwrap_or(Ipv4Addr::LOCALHOST), port));
 
+        let ssdp = if settings.announce && settings.dlna {
+            Self::start_ssdp(&id, announce, server_name, logger.as_ref())
+        } else {
+            None
+        };
         let bonjour = if settings.announce {
             Self::announce(&settings, &id, announce, logger.as_ref())
         } else {
@@ -200,6 +225,7 @@ impl MediaServer {
             announce,
             watch_mode,
             bonjour,
+            ssdp,
         })
     }
 
@@ -252,6 +278,55 @@ impl MediaServer {
         }
 
         Ok((library, id))
+    }
+
+    /// Forwards library changes to DLNA eventing subscribers.
+    fn forward_to_dlna(events: &EventHub, dlna: Arc<Dlna>) {
+        let mut subscription = events.subscribe();
+        tokio::spawn(async move {
+            loop {
+                match subscription.recv().await {
+                    Ok(Event::Library(update_id)) => dlna.library_changed(update_id),
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    /// Starts SSDP discovery for DLNA renderers. Like Bonjour, a failure is logged and the
+    /// server keeps running (the apps do not need DLNA).
+    fn start_ssdp(
+        id: &str,
+        address: SocketAddr,
+        server: String,
+        logger: &dyn Logger,
+    ) -> Option<Ssdp> {
+        let std::net::IpAddr::V4(ipv4) = address.ip() else {
+            return None;
+        };
+        if ipv4.is_loopback() {
+            return None;
+        }
+        let config = SsdpConfig {
+            uuid: uuid_from_hex(id),
+            location: format!("http://{address}/dlna/description.xml"),
+            server,
+            interface: ipv4,
+            port: quickshow_dlna::ssdp::SSDP_PORT,
+            multicast: true,
+            accept: Arc::new(is_private_peer),
+        };
+        match Ssdp::start(config) {
+            Ok(ssdp) => Some(ssdp),
+            Err(error) => {
+                logger.log(
+                    LogLevel::Info,
+                    &format!("DLNA discovery unavailable: {error}"),
+                );
+                None
+            }
+        }
     }
 
     /// Starts the Bonjour responder for `_quickshow._tcp`. Discovery is a convenience (apps
@@ -377,6 +452,9 @@ impl MediaServer {
     pub async fn stop(self) {
         if let Some(bonjour) = self.bonjour {
             bonjour.stop().await;
+        }
+        if let Some(ssdp) = self.ssdp {
+            ssdp.stop().await;
         }
         self.http.stop().await;
         self.watcher.stop.store(true, Ordering::Relaxed);

@@ -157,6 +157,29 @@ impl Library {
         &self.roots
     }
 
+    /// Returns the import folder: `Import` in the first media root (decision Q-IMP-2), or
+    /// `None` when no root exists.
+    #[must_use]
+    pub fn import_folder(&self) -> Option<PathBuf> {
+        let scanner = Scanner::new(self.fs.as_ref(), &self.roots);
+        scanner
+            .roots()
+            .first()
+            .map(|root| root.join(crate::scan::IMPORT_FOLDER))
+    }
+
+    /// Returns whether a present item has this fingerprint (the same media data is
+    /// already in the library). Missing items do not count: a file that comes back is
+    /// restored, not refused.
+    ///
+    /// # Errors
+    ///
+    /// Fails on database errors.
+    pub fn has_present_fingerprint(&self, fingerprint: &Fingerprint) -> Result<bool> {
+        let conn = self.conn()?;
+        index::present_with_fingerprint(&conn, fingerprint)
+    }
+
     /// Scans all media roots.
     ///
     /// # Errors
@@ -181,7 +204,9 @@ impl Library {
             .iter()
             .filter_map(|path| self.normalize(path))
             .filter(|path| {
-                scanner.is_inside_roots(path) && !is_hidden_below_root(path, scanner.roots())
+                scanner.is_inside_roots(path)
+                    && !scanner.is_in_import_folder(path)
+                    && !is_hidden_below_root(path, scanner.roots())
             })
             .collect();
         scopes.sort();

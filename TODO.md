@@ -13,11 +13,11 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 2 | HTTP, API, capabilities, server, `quickavd`, PIN, admin, Bonjour, fixtures | **Done** |
 | 2b | DLNA (best effort) | **Done** — checked by the user with an LG TV (2026-12-07) |
 | 3 | Apple: `QuickAVKit` + apps | **Nearly done** — macOS app and iPhone checked by the user; open: Apple TV device incl. Top Shelf (§1.15) |
-| 3b | Import folder for new media (requested 2026-12-07) | Questions asked |
+| 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | Not started |
 
-Tests: 233 server tests green on macOS (arm64), Alpine (aarch64, musl; VM now at
+Tests: 252 server tests green on macOS (arm64), Alpine (aarch64, musl; VM at
 192.168.64.6) and FreeBSD 15.1 (amd64); 27 QuickAVKit tests; UI tests on iPhone (5) and
 Apple TV (4) simulators.
 
@@ -271,6 +271,29 @@ of the current plan are finished.
       servers (2026-12-07).
 - [ ] Apple TV device check by the user, including the Top Shelf.
 
+### 1.16 Import folder (Q-IMP-1…5) and version 0.5.0
+
+- [x] Version 0.5.0 (server and apps).
+- [x] `Probe::verify` (quickav-media): strict integrity check — boxes past the end,
+      missing/unreadable codec configuration (avcC, hvcC, av1C, esds, ALAC), samples past the
+      end or not all located, NAL (AVC/HEVC) and OBU (AV1) framing per video sample. Tests
+      make damaged copies of the fixtures for AVC, HEVC, AV1, AAC and ALAC (truncated,
+      missing configuration, broken framing); a check with the framing disabled fails them.
+- [x] New fixture `av1_aac.mp4` (SVT-AV1 on the Alpine VM, Q-TEST-3).
+- [x] `Importer` (quickav-library): `Import` in the first media folder, left out of the
+      library; waits 10 s after the last write; not MP4 → deleted silently; damaged →
+      deleted with a log warning after 10 min untouched (until then it may be a copy still
+      arriving); same fingerprint as a present item → deleted silently; otherwise moved to
+      `Movies/…`, `Shows/…`, `Channels/…`, `Music/…`, `Standalone/…` by tags, wrong
+      extensions fixed; name clashes renumber all files ` (1)`, ` (2)`, … by metadata date,
+      then file date, then clock (library keeps the item IDs through the renames); moves
+      across filesystems copy → sync → verify → rename → delete; dotfiles untouched,
+      emptied subfolders removed. Tests: `tests/import.rs` (8) and a server test.
+- [x] Server: import thread woken by the watcher (idle otherwise; every minute without OS
+      notifications); moved files are scanned at once. Checked on `blackduck` with the
+      ZFS media folder (imported, duplicate and non-MP4 deleted).
+- [x] Docs: README (non-MP4 files are deleted without warning), configuration guide.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -367,7 +390,6 @@ Setup steps for a new test machine:
 ### 3.5 Next
 
 1. Phase 3: Apple TV device check (user), macOS UI tests when convenient.
-2. Import folder (3b): answers to the questions, then implementation.
-3. Phase 5: answers to the questions, then `configure`/`make`/`make install`, services as
+2. Phase 5: the macOS server question (Q-PKG-12), then `configure`/`make`/`make install`, services as
    user `quickav`, local port/APKBUILD frameworks, macOS server app.
-4. After all phases: UI/UX rework of the apps.
+3. After all phases: UI/UX rework of the apps.

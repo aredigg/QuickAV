@@ -6,6 +6,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -14,12 +15,13 @@ use quickav_core::build_info;
 use quickav_dlna::{Dlna, DlnaConfig, Ssdp, SsdpConfig, uuid_from_hex};
 use quickav_http::{Request, Response, RunningServer, ServerConfig, Status};
 use quickav_library::{
-    Access, Library, LibraryError, LibraryOptions, OsFileSystem, SystemClock, Watch, WatchMode,
-    WatchOptions,
+    Access, ChangeBatch, ImportOptions, Importer, Library, LibraryError, LibraryOptions,
+    OsFileSystem, SystemClock, Watch, WatchMode, WatchOptions,
 };
 use quickav_mdns::{Responder, ResponderOptions, ServiceInfo};
 
 use crate::config::{LogLevel, Settings};
+use crate::import::{ImportThread, ImportWaker};
 use crate::log::Logger;
 use crate::network::{is_private_peer, primary_ipv4};
 
@@ -132,6 +134,8 @@ pub struct MediaServer {
     bonjour: Option<Responder>,
     /// SSDP discovery, when DLNA is enabled.
     ssdp: Option<Ssdp>,
+    /// The import thread, when the import folder could be prepared.
+    import: Option<ImportThread>,
 }
 
 /// Reads the installation's stable ID from `server.id` next to the database, creating it
@@ -252,10 +256,8 @@ impl MediaServer {
         } else {
             None
         };
-        let watch = Watch::start(&roots, WatchOptions::default());
-        let watch_mode = watch.mode();
-        logger.log(LogLevel::Info, &format!("change detection: {watch_mode:?}"));
-        let watcher = Self::spawn_watcher(watch, library, events, logger);
+        let (watcher, watch_mode, import) =
+            Self::start_change_detection(&roots, library, events, logger);
         Ok(Self {
             http,
             watcher,
@@ -263,7 +265,31 @@ impl MediaServer {
             watch_mode,
             bonjour,
             ssdp,
+            import,
         })
+    }
+
+    /// Starts change detection (OS notifications or periodic rescans) and the import
+    /// thread, which the watcher thread wakes and whose moves it scans.
+    fn start_change_detection(
+        roots: &[PathBuf],
+        library: Arc<Library>,
+        events: Arc<EventHub>,
+        logger: Arc<dyn Logger>,
+    ) -> (Watcher, WatchMode, Option<ImportThread>) {
+        let watch = Watch::start(roots, WatchOptions::default());
+        let watch_mode = watch.mode();
+        logger.log(LogLevel::Info, &format!("change detection: {watch_mode:?}"));
+        let (scan_requests, scan_receiver) = channel();
+        let import = Self::start_import(
+            &library,
+            scan_requests,
+            &logger,
+            watch_mode == WatchMode::Periodic,
+        );
+        let waker = import.as_ref().map(ImportThread::waker);
+        let watcher = Self::spawn_watcher(watch, library, events, logger, scan_receiver, waker);
+        (watcher, watch_mode, import)
     }
 
     /// Prepares the database folder and identity, opens the library and runs the initial
@@ -404,12 +430,46 @@ impl MediaServer {
         }
     }
 
-    /// Starts the thread that turns change batches into scans and events.
+    /// Prepares the import folder (`Import` in the first media folder) and starts the
+    /// import thread. Without a writable folder the server runs without importing.
+    fn start_import(
+        library: &Arc<Library>,
+        scan_requests: std::sync::mpsc::Sender<Vec<PathBuf>>,
+        logger: &Arc<dyn Logger>,
+        periodic: bool,
+    ) -> Option<ImportThread> {
+        let folder = library.import_folder()?;
+        let target = folder.parent()?.to_path_buf();
+        let importer = Importer::new(folder.clone(), target, ImportOptions::default());
+        if let Err(error) = importer.ensure_folder() {
+            logger.log(
+                LogLevel::Info,
+                &format!("import folder {} unavailable: {error}", folder.display()),
+            );
+            return None;
+        }
+        logger.log(
+            LogLevel::Info,
+            &format!("import folder: {}", folder.display()),
+        );
+        Some(ImportThread::spawn(
+            importer,
+            Arc::clone(library),
+            scan_requests,
+            Arc::clone(logger),
+            periodic,
+        ))
+    }
+
+    /// Starts the thread that turns change batches into scans and events, wakes the
+    /// import thread for changes in the import folder, and scans files it moved.
     fn spawn_watcher(
         mut watch: Watch,
         library: Arc<Library>,
         events: Arc<EventHub>,
         logger: Arc<dyn Logger>,
+        scan_requests: Receiver<Vec<PathBuf>>,
+        import: Option<ImportWaker>,
     ) -> Watcher {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
@@ -417,7 +477,20 @@ impl MediaServer {
             let mut codecs = library.codecs(Access::Full).unwrap_or_default();
             let mut published = library.update_id().unwrap_or(0);
             while !stopping.load(Ordering::Relaxed) {
-                let Some(batch) = watch.next_batch(Duration::from_millis(500)) else {
+                let mut batch = watch.next_batch(Duration::from_millis(500));
+                // Files the importer moved are scanned right away (also without OS
+                // notifications).
+                let requested: Vec<PathBuf> = scan_requests.try_iter().flatten().collect();
+                if !requested.is_empty() {
+                    batch
+                        .get_or_insert_with(ChangeBatch::default)
+                        .paths
+                        .extend(requested);
+                }
+                if let (Some(import), Some(batch)) = (&import, &batch) {
+                    import.changed(&batch.paths, batch.rescan_all);
+                }
+                let Some(batch) = batch else {
                     // Changes made by another process (quickav-admin: locks, PIN, hiding)
                     // show up as a newer update ID; tell the clients.
                     if let Ok(update_id) = library.update_id()
@@ -494,6 +567,9 @@ impl MediaServer {
             ssdp.stop().await;
         }
         self.http.stop().await;
+        if let Some(import) = self.import {
+            let _ = tokio::task::spawn_blocking(move || import.stop()).await;
+        }
         self.watcher.stop.store(true, Ordering::Relaxed);
         let thread = self.watcher.thread;
         let _ = tokio::task::spawn_blocking(move || thread.join()).await;

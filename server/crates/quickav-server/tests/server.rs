@@ -171,3 +171,44 @@ async fn logs_requests_at_debug() {
     );
     server.stop().await;
 }
+
+/// A movie copied into the import folder is moved to its place and appears in the API.
+#[tokio::test]
+async fn imports_files_from_the_import_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = std::fs::canonicalize(dir.path()).unwrap().join("media");
+    std::fs::create_dir(&media).unwrap();
+    let server = MediaServer::start(
+        settings(dir.path(), vec![media.clone()]),
+        Arc::new(NoLogger),
+    )
+    .await
+    .unwrap();
+    let port = server.address().port();
+    let import = media.join("Import");
+    assert!(import.is_dir(), "the import folder is created at start");
+
+    let dropped = import.join("download.mp4");
+    copy_fixture(&import, "movie_h264_aac.mp4");
+    std::fs::rename(import.join("movie_h264_aac.mp4"), &dropped).unwrap();
+    // Pretend the copy finished a while ago, so it is imported without waiting.
+    std::fs::File::options()
+        .write(true)
+        .open(&dropped)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
+
+    let placed = media.join("Movies/Test Movie (2024).mp4");
+    let mut listed = String::new();
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        listed = get(port, "/api/v1/categories/movies/items").await;
+        if placed.exists() && listed.contains("Test Movie") {
+            break;
+        }
+    }
+    assert!(placed.exists() && !dropped.exists());
+    assert!(listed.contains("\"title\":\"Test Movie\""), "{listed}");
+    server.stop().await;
+}

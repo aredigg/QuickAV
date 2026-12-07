@@ -8,6 +8,10 @@ use crate::fs::{EntryKind, FileSystem};
 /// File extensions (lower case) of the MPEG-4 files QuickAV serves.
 pub const MEDIA_EXTENSIONS: [&str; 3] = ["mp4", "m4v", "m4a"];
 
+/// Name of the import folder inside the first media root (decision Q-IMP-2). Files there
+/// are not part of the library until the importer has moved them into place.
+pub const IMPORT_FOLDER: &str = "Import";
+
 /// A media file found by a scan.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ScannedFile {
@@ -44,6 +48,8 @@ pub struct Scanner<'a> {
     fs: &'a dyn FileSystem,
     /// The media roots, canonicalized.
     roots: Vec<PathBuf>,
+    /// The import folder of the first root, left out of the library.
+    import: Option<PathBuf>,
 }
 
 impl<'a> Scanner<'a> {
@@ -53,8 +59,18 @@ impl<'a> Scanner<'a> {
         let roots = roots
             .iter()
             .filter_map(|root| fs.canonicalize(root).ok())
-            .collect();
-        Self { fs, roots }
+            .collect::<Vec<_>>();
+        let import = roots.first().map(|root| root.join(IMPORT_FOLDER));
+        Self { fs, roots, import }
+    }
+
+    /// Returns whether a canonical path lies in the import folder (and so is not part of
+    /// the library).
+    #[must_use]
+    pub fn is_in_import_folder(&self, canonical: &Path) -> bool {
+        self.import
+            .as_ref()
+            .is_some_and(|import| canonical.starts_with(import))
     }
 
     /// Returns the canonical roots that exist.
@@ -115,7 +131,9 @@ impl<'a> Scanner<'a> {
             };
             let canonical = self.fs.canonicalize(&path).ok();
             let accepted = canonical.filter(|canonical| {
-                self.is_inside_roots(canonical) && !visited.contains(canonical)
+                self.is_inside_roots(canonical)
+                    && !self.is_in_import_folder(canonical)
+                    && !visited.contains(canonical)
             });
             let Some(canonical) = accepted else {
                 if via_link {
@@ -201,6 +219,20 @@ mod tests {
                 "/media/c.m4a",
                 "/media/sub/g.mp4"
             ]
+        );
+    }
+
+    /// The import folder of the first root is not part of the library; a folder of the same
+    /// name elsewhere is.
+    #[test]
+    fn skips_the_import_folder() {
+        let fs = MemoryFileSystem::new();
+        fs.add_file("/disk1/Import/new.mp4", vec![0], 1);
+        fs.add_file("/disk1/Movies/a.mp4", vec![0], 1);
+        fs.add_file("/disk2/Import/b.mp4", vec![0], 1);
+        assert_eq!(
+            found(&fs, &["/disk1", "/disk2"]),
+            ["/disk1/Movies/a.mp4", "/disk2/Import/b.mp4"]
         );
     }
 

@@ -12,6 +12,7 @@
 mod access;
 mod error;
 mod fs;
+mod import;
 mod index;
 mod library;
 mod model;
@@ -23,11 +24,12 @@ mod watch;
 pub use access::Access;
 pub use error::{LibraryError, Result};
 pub use fs::{DirEntry, EntryKind, FileMeta, FileSystem, MemoryFileSystem, OsFileSystem};
+pub use import::{ImportOptions, ImportOutcome, Importer};
 pub use library::{Clock, Library, LibraryOptions, SystemClock};
 pub use model::{
     Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, LibraryStats, Page,
     ScanReport,
 };
-pub use scan::{MEDIA_EXTENSIONS, ScanResult, ScannedFile, Scanner};
+pub use scan::{IMPORT_FOLDER, MEDIA_EXTENSIONS, ScanResult, ScannedFile, Scanner};
 pub use state::{ItemState, Profile, ProfileId, StateUpdate};
 pub use watch::{ChangeBatch, Watch, WatchMode, WatchOptions, collect_batch};

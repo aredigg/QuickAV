@@ -575,6 +575,25 @@ pub(crate) fn mark_missing(conn: &Connection, id: ItemId, now: i64) -> Result<()
     Ok(())
 }
 
+/// Returns whether a present item has the given fingerprint.
+///
+/// # Errors
+///
+/// Fails on database errors.
+pub(crate) fn present_with_fingerprint(
+    conn: &Connection,
+    fingerprint: &Fingerprint,
+) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM items WHERE path IS NOT NULL AND fingerprint = ?1 LIMIT 1",
+            params![fingerprint.bytes().as_slice()],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// Finds the most recently missing item with the given fingerprint.
 ///
 /// # Errors

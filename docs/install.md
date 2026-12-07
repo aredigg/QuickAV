@@ -45,6 +45,25 @@ users' Movies, Documents and Desktop folders and most external drives unless
 `/usr/local/sbin/quickavd` is given Full Disk Access; folders like `/Users/Shared` work as
 they are.
 
+## macOS: service or app
+
+There are two ways to run the server on a Mac; choose one (both use port 9393):
+
+- **As a system service** — `make install` as above. It starts at boot, without anyone
+  logged in, as the hidden user `_quickav`. Best for a Mac that serves all the time; keep the
+  media in `/Users/Shared` or on an internal data volume (see the note on privacy above).
+- **As an app** — `make app` builds *QuickAV Server.app* in `build/`; `make install-app`
+  copies it to `/Applications`. It sits in the menu bar while you are logged in and runs the
+  server as you, so it can use your own folders: macOS asks for access the first time. Its
+  only setting is the list of media folders (asked for on first start); the menu shows the
+  address, opens the log and turns *Start at Login* on or off. Settings:
+  `~/Library/Application Support/QuickAV/quickavd.json`, log:
+  `~/Library/Logs/QuickAV/quickavd.log`.
+
+The app is signed with a Developer ID when one is in the keychain (and notarized when a
+`notarytool` keychain profile named `quickav` exists); otherwise with an Apple Development
+certificate, which is enough on Macs of the same developer team.
+
 ## Upgrading
 
 Run `./configure`, `make` and `make install` again in the new source. The configuration is

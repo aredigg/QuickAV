@@ -15,7 +15,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3 | Apple: `QuickAVKit` + apps | **Nearly done** — macOS app and iPhone checked by the user; open: Apple TV device incl. Top Shelf (§1.15) |
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
-| 5 | Packaging (rc.d, OpenRC), docs, soak | Not started |
+| 5 | Packaging (rc.d, OpenRC), docs, soak | **In progress** — install, packages, macOS app done; soak test running; macOS service and app to be tried by the user (§1.17) |
 
 Tests: 252 server tests green on macOS (arm64), Alpine (aarch64, musl; VM at
 192.168.64.6) and FreeBSD 15.1 (amd64); 27 QuickAVKit tests; UI tests on iPhone (5) and
@@ -294,6 +294,26 @@ of the current plan are finished.
       ZFS media folder (imported, duplicate and non-MP4 deleted).
 - [x] Docs: README (non-MP4 files are deleted without warning), configuration guide.
 
+### 1.17 Phase 5 — packaging
+
+- [x] `./configure` (no questions; detects FreeBSD/Alpine/macOS; checks Rust ≥ 1.88, make,
+      pkgconf, SQLite, cc; prints the install command for anything missing; `--prefix`,
+      `--sysconfdir`, `--localstatedir`) and a Makefile for BSD and GNU make (`all`, `check`,
+      `install`, `uninstall` with `KEEP_DATA=1`, `app`, `install-app`, `clean`; `DESTDIR`).
+- [x] `scripts/install.sh`: programs, docs, service, log rotation, default config only if
+      none, service user (removed on uninstall only if install created it), folders,
+      enable + (re)start; uninstall never deletes media. Services: FreeBSD rc.d with
+      daemon(8) + newsyslog, Alpine OpenRC supervise-daemon + logrotate, macOS LaunchDaemon.
+      Tested on blackduck (install, upgrade) and the Alpine VM (full cycle); macOS staged.
+- [x] FreeBSD port and Alpine APKBUILD for local packages (built and installed/removed on
+      both machines).
+- [x] QuickAV Server.app (`make app`): menu-bar app bundling quickavd, media folders,
+      log, Start at Login; signed with the best available identity.
+- [ ] Soak test (`scripts/soak.py`, 75 min on blackduck with a 6.8 GB and a 12-hour file).
+- [ ] User checks: the macOS system service (`sudo make install` on a Mac) and the app.
+- [ ] Log rotation on macOS (newsyslog cannot truncate a file the server keeps open).
+- [ ] README: accepted risks; release checklist.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -390,6 +410,6 @@ Setup steps for a new test machine:
 ### 3.5 Next
 
 1. Phase 3: Apple TV device check (user), macOS UI tests when convenient.
-2. Phase 5: the macOS server question (Q-PKG-12), then `configure`/`make`/`make install`, services as
-   user `quickav`, local port/APKBUILD frameworks, macOS server app.
+2. Phase 5: soak test result; macOS system service and QuickAV Server.app tried by the
+   user (installing a system service on the dev Mac needs root); README accepted risks.
 3. After all phases: UI/UX rework of the apps.

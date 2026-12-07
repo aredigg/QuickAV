@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import QuickAVKit
 #if canImport(UIKit)
@@ -108,3 +109,21 @@ private final class BackgroundTime {
     }
 }
 #endif
+
+/// What is about to play, for the audio session's mode.
+enum PlaybackKind {
+    /// A video.
+    case movie
+    /// Music.
+    case music
+}
+
+/// Sets up the audio session for playback and activates it without blocking the main
+/// thread (iOS, tvOS; macOS has no audio session).
+func activatePlaybackAudio(for kind: PlaybackKind) async {
+    #if os(iOS) || os(tvOS)
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: kind == .movie ? .moviePlayback : .default)
+    _ = try? await session.activate(options: [])
+    #endif
+}

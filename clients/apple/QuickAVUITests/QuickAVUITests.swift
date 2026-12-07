@@ -170,6 +170,23 @@ final class QuickAVUITests: XCTestCase {
         snapshot("after background", app)
     }
 
+    /// Playing a music track (ALAC) shows the mini player with the track and controls.
+    @MainActor
+    func testPlayMusic() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        let item = try await itemID("Track Three")
+        app.open(URL(string: "quickav://item/\(item)?play=1")!)
+        let toggle = app.buttons["miniPlayer.playPause"].firstMatch  // Library and linked screen each have one.
+        try check(toggle.waitForExistence(timeout: 15), "mini player")
+        XCTAssertTrue(app.staticTexts["Test Artist"].exists)
+        snapshot("music playing", app)
+        // The track is half a second long: at the end of the queue the button offers Play.
+        let ended = expectation(for: NSPredicate(format: "label == %@", "Play"), evaluatedWith: toggle)
+        await fulfillment(of: [ended], timeout: 10)
+    }
+
     /// Presses the Home button (Siri Remote on Apple TV).
     @MainActor
     private func pressHome() {

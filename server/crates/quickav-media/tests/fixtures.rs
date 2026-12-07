@@ -219,6 +219,49 @@ fn music_alac() {
 }
 
 /// Untagged audio-only files are Music, with each codec identified exactly.
+/// Two audio languages and a subtitle track: what players need for audio and subtitle
+/// switching. Both audio tracks share an alternate group, so players offer them as
+/// alternatives; the English one is the default.
+#[test]
+fn movie_two_audio() {
+    let info = probe("movie_two_audio.mp4");
+    assert_eq!(info.metadata.title.as_deref(), Some("Two Languages"));
+    let audio: Vec<_> = info
+        .tracks
+        .iter()
+        .filter_map(|track| {
+            track.as_audio().map(|audio| {
+                (
+                    track.language.as_ref().map(|l| l.as_str().to_owned()),
+                    track.title.clone(),
+                    audio.codec,
+                    track.alternate_group,
+                )
+            })
+        })
+        .collect();
+    assert_eq!(audio.len(), 2);
+    assert_eq!(audio[0].0.as_deref(), Some("eng"));
+    assert_eq!(audio[0].1.as_deref(), Some("English"));
+    assert_eq!(audio[1].0.as_deref(), Some("nob"));
+    assert_eq!(audio[1].1.as_deref(), Some("Norsk"));
+    assert!(
+        audio
+            .iter()
+            .all(|a| a.2 == AudioCodec::Aac { object_type: 2 })
+    );
+    assert_ne!(audio[0].3, 0, "audio tracks are alternatives");
+    assert_eq!(audio[0].3, audio[1].3);
+
+    let subtitles: Vec<_> = info
+        .tracks
+        .iter()
+        .filter(|track| track.as_subtitle().is_some())
+        .map(|track| track.language.as_ref().map(|l| l.as_str().to_owned()))
+        .collect();
+    assert_eq!(subtitles, [Some("eng".to_owned())]);
+}
+
 #[test]
 fn audio_only_codecs() {
     let cases = [

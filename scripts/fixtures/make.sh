@@ -114,6 +114,17 @@ ff -f lavfi -i "$(video 320x180 30)" -f lavfi -i "$(tone)" -map 0 -map 1 \
    -c:v h264_videotoolbox -b:v 60k -c:a aac -b:a 64k \
    -movflags frag_keyframe+empty_moov+default_base_moof "$out/fragmented.mp4"
 
+# 9. Two audio languages (English, Norwegian) and English subtitles, for audio and
+#    subtitle switching in the players. Untagged except for the title.
+ff -f lavfi -i "$(video 320x180 24)" -f lavfi -i "$(tone)" -f lavfi -i "sine=f=660:r=48000:d=2" \
+   -i "$work/en.srt" -map 0 -map 1 -map 2 -map 3 \
+   -c:v h264_videotoolbox -b:v 60k -c:a aac -b:a 64k -ac 2 -c:s mov_text \
+   -metadata:s:a:0 language=eng -metadata:s:a:0 handler_name=English \
+   -metadata:s:a:1 language=nob -metadata:s:a:1 handler_name=Norsk \
+   -metadata:s:s:0 language=eng -metadata:s:s:0 handler_name=English \
+   -disposition:a:0 default -disposition:a:1 0 \
+   -metadata title="Two Languages" "$out/movie_two_audio.mp4"
+
 # 8. Not an MP4 at all.
 printf 'This is not an MP4 file.\n' > "$out/not_mp4.txt"
 

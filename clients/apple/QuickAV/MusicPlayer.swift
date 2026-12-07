@@ -22,7 +22,8 @@ final class MusicPlayer {
     private(set) var queue: [Item] = []
     /// The index of the current track.
     private(set) var index = 0
-    /// Whether audio is playing.
+    /// Whether audio is playing (or about to, while buffering), as the player reports it:
+    /// pauses by the system (calls, headphones removed, Siri) and stalls show up here too.
     private(set) var isPlaying = false
     /// The repeat mode.
     var repeatMode = RepeatMode.off
@@ -37,6 +38,23 @@ final class MusicPlayer {
     @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
     /// Whether the remote commands are registered.
     @ObservationIgnored private var commandsRegistered = false
+    /// Follows the player's play/pause state.
+    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+
+    /// Creates the player and starts following its state.
+    init() {
+        statusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let playing = player.timeControlStatus != .paused
+            Task { @MainActor in self?.playbackChanged(playing: playing) }
+        }
+    }
+
+    /// Takes over the player's state.
+    private func playbackChanged(playing: Bool) {
+        guard isPlaying != playing else { return }
+        isPlaying = playing
+        updateNowPlaying()
+    }
 
     /// Plays `tracks` starting at `start`.
     func play(_ tracks: [Item], from start: Int, model: AppModel) {
@@ -44,11 +62,10 @@ final class MusicPlayer {
         queue = tracks.filter { $0.playable != false }
         index = queue.firstIndex { $0.id == tracks[safe: start]?.id } ?? 0
         registerCommands()
-        #if os(iOS) || os(tvOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        #endif
-        load()
+        Task {
+            await activatePlaybackAudio(for: .music)
+            load()
+        }
     }
 
     /// Loads and plays the current track.
@@ -63,7 +80,6 @@ final class MusicPlayer {
             }
             player.replaceCurrentItem(with: item)
             player.play()
-            isPlaying = true
             updateNowPlaying()
         }
     }
@@ -73,15 +89,18 @@ final class MusicPlayer {
         switch repeatMode {
         case .one: load()
         case .all: index = (index + 1) % max(queue.count, 1); load()
-        case .off: if index + 1 < queue.count { index += 1; load() } else { isPlaying = false; updateNowPlaying() }
+        case .off: if index + 1 < queue.count { index += 1; load() }  // Otherwise the player stops by itself.
         }
     }
 
-    /// Pauses or resumes.
+    /// Pauses or resumes; after the end of the queue, plays the track again.
     func togglePlay() {
-        if isPlaying { player.pause() } else { player.play() }
-        isPlaying.toggle()
-        updateNowPlaying()
+        if isPlaying {
+            player.pause()
+        } else {
+            if let item = player.currentItem, item.currentTime() >= item.duration { player.seek(to: .zero) }
+            player.play()
+        }
     }
 
     /// Plays the next track.
@@ -177,6 +196,7 @@ struct MiniPlayer: View {
                 }
                 Spacer()
                 Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") { player.togglePlay() }
+                    .accessibilityIdentifier("miniPlayer.playPause")
                 Button("Next", systemImage: "forward.fill") { player.next() }
                 Button("Repeat", systemImage: player.repeatMode == .one ? "repeat.1" : "repeat") {
                     player.repeatMode = switch player.repeatMode { case .off: .all; case .all: .one; case .one: .off }

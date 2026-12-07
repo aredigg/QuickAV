@@ -38,10 +38,7 @@ struct LibraryView: View {
                 fullTabs
             }
         }
-        .environment(music)
-        .safeAreaInset(edge: .bottom) {
-            if music.current != nil { MiniPlayer().padding() }
-        }
+        .safeAreaInset(edge: .bottom) { miniPlayer }
         .task(id: model.pendingLink?.url) { await openPendingLink() }
         #if os(tvOS)
         .fullScreenCover(item: $opened) { linked($0) }
@@ -51,6 +48,13 @@ struct LibraryView: View {
         #else
         .sheet(item: $opened) { linked($0) }
         #endif
+        // Outermost, so the mini player (a safe-area inset) and presented screens see it.
+        .environment(music)
+    }
+
+    /// The mini player while music plays.
+    @ViewBuilder private var miniPlayer: some View {
+        if music.current != nil { MiniPlayer().padding() }
     }
 
     /// Looks up the item of a pending link and shows it.
@@ -69,6 +73,8 @@ struct LibraryView: View {
     private func linked(_ opened: OpenedItem) -> some View {
         NavigationStack {
             ItemDetailView(item: opened.item, autoplay: opened.play)
+                // This screen covers the library's mini player; music started here needs one.
+                .safeAreaInset(edge: .bottom) { miniPlayer }
                 #if !os(tvOS)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Done") { self.opened = nil } }

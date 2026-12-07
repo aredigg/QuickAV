@@ -1,9 +1,24 @@
 # QuickAV — Work Log & Remaining Work
 
-Date: 2026-12-05 · Branch: `production`
-Status: **Phases 0–2 done; Phase 3 in progress** (QuickAVKit ✓, app UI first pass ✓) (HTTP server ✓, capabilities ✓, profiles ✓, JSON API ✓, daemon ✓, PIN ✓, admin tool ✓, Bonjour ✓, DLNA ✓, golden fixtures ✓). 226 tests green on macOS and Alpine. The plan and every decision are in
-[`Implementation.md`](Implementation.md) (Decisions log); this file records the work done, the
-dependencies admitted, and what is still open.
+Updated: 2026-12-07 · Branch: `production`
+
+The plan and every decision are in [`Implementation.md`](Implementation.md) (Decisions log);
+this file records the work done, the dependencies admitted, and what is still open. The
+phase table is updated whenever a phase (or a part of one) is completed.
+
+| Phase | Content | Status |
+|---|---|---|
+| 0 | Repository, lints, toolchains, test runners | **Done** |
+| 1 | `core`, `media` (MP4 parser), `library` | **Done** (open: real AV1/DV/7.1 files, fuzzing — §3.3) |
+| 2 | HTTP, API, capabilities, server, `quickavd`, PIN, admin, Bonjour, fixtures | **Done** |
+| 2b | DLNA (best effort) | **Implemented**; real-renderer check open |
+| 3 | Apple: `QuickAVKit` + apps | **Nearly done** — open: macOS check and real devices (§1.15) |
+| 4 | Windows/Android/Linux client framework | Postponed (decided) |
+| 5 | Packaging (rc.d, OpenRC), docs, soak | Not started |
+
+Tests: 227 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 226 last run on
+Alpine (aarch64, musl; VM not reachable on 2026-12-07); 27 QuickAVKit tests; UI tests on
+iPhone (5) and Apple TV (4) simulators.
 
 ---
 
@@ -232,6 +247,18 @@ dependencies admitted, and what is still open.
       added meanwhile, unlock lost) and UI tests `testClosingSavesPosition`,
       `testReturningFromBackgroundCatchesUp` (iOS, tvOS); `ui-test.sh` generates a 60 s
       "Long Movie" and limits each test to 3 minutes.
+- [x] Music crash fixed: the mini player (a safe-area inset) did not see the
+      `MusicPlayer` environment and crashed as soon as music played; the environment is now
+      the outermost modifier, and screens opened from links have their own mini player.
+      The play/pause state follows the player (`timeControlStatus`), so system pauses
+      (calls, headphones, Siri) and stalls show correctly; audio sessions are activated
+      asynchronously. UI test `testPlayMusic` (iOS, tvOS) plays the ALAC fixture.
+- [x] Subtitle and audio track switching (Phase 3 exit criterion): new fixture
+      `movie_two_audio.mp4` (English + Norwegian AAC in one alternate group, English
+      `mov_text`), probed in `fixtures.rs`; `MediaSelectionTests` streams it from
+      `quickavd` through AVFoundation and checks the audio and subtitle options the system
+      player shows, and that selecting Norwegian works. On `blackduck` and in the UI test
+      server as "Two Languages" for checks on devices.
 - [ ] macOS UI tests (incl. `testQuittingSavesPosition`) not run yet: they take over the
       Mac's screen and need the Accessibility permission for the test runner.
 - [ ] Top Shelf on a real Apple TV: App Group signing with the team, local network access
@@ -314,10 +341,15 @@ Setup steps for a new test machine:
 - **Duplicate removal** goes into the separate `quickav-admin` tool (decision Q-ADMIN-1);
   the library already lists and hides duplicates.
 - **Search** uses substring matching; FTS5 can replace it if libraries get very large.
-- **Profile state** (resume, watched, favourites per profile, Q-STATE-1) comes with the API
-  in Phase 2.
-- **FreeBSD** watcher (kqueue / inotify on 15+) is untested until the FreeBSD VM exists.
+- Profile state (Q-STATE-1) was added with the API in Phase 2.
+- The FreeBSD watcher is verified: `watch_os` tests pass on FreeBSD 15.1, and the live
+  server on `blackduck` picks up files added to and removed from the ZFS media folder
+  within seconds.
 
 ### 3.5 Next
 
-Phase 3 — the multiplatform SwiftUI app (Xcode project) on top of `QuickAVKit`.
+1. Finish Phase 3: real devices against `blackduck` (or `just serve`), the macOS app
+   (visual check and UI tests), Top Shelf on a real Apple TV.
+2. Phase 2b: check DLNA with a real renderer (TV / VLC).
+3. Phase 5: services (FreeBSD rc.d, Alpine OpenRC) with a dedicated user, packaging,
+   README with accepted risks, release checklist with a soak test.

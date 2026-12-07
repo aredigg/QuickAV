@@ -24,7 +24,7 @@ trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 (cd "$root/server" && cargo build -q -p quickavd)
 mkdir -p "$work/media"
-for name in movie_h264_aac.mp4 vidl_episode.m4v show_episode_hevc.mp4 music_alac.m4a hdr10_8k_hevc_eac3.mp4; do
+for name in movie_h264_aac.mp4 vidl_episode.m4v show_episode_hevc.mp4 music_alac.m4a hdr10_8k_hevc_eac3.mp4 movie_two_audio.mp4; do
     cp "$root/server/crates/quickav-media/tests/fixtures/$name" "$work/media/"
 done
 # A 60-second movie for the closing and background tests (the fixtures are 2 s long).

@@ -60,13 +60,13 @@ final class PlaybackController {
         Self.current = self
     }
 
-    /// Starts playing.
+    /// Activates the audio session, then starts playing.
     func start() {
-        #if os(iOS) || os(tvOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        #endif
-        player.play()
+        let player = player
+        Task {
+            await activatePlaybackAudio(for: .movie)
+            player.play()
+        }
     }
 
     /// Saves the position (ignoring the first seconds, which are not worth resuming), with

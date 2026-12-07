@@ -15,7 +15,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3 | Apple: `QuickAVKit` + apps | **Nearly done** — macOS app and iPhone checked by the user; open: Apple TV device incl. Top Shelf (§1.15) |
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
-| 5 | Packaging (rc.d, OpenRC), docs, soak | **In progress** — install, packages, macOS app done; soak test running; macOS service and app to be tried by the user (§1.17) |
+| 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 
 Tests: 252 server tests green on macOS (arm64), Alpine (aarch64, musl; VM at
 192.168.64.6) and FreeBSD 15.1 (amd64); 27 QuickAVKit tests; UI tests on iPhone (5) and
@@ -309,10 +309,17 @@ of the current plan are finished.
       both machines).
 - [x] QuickAV Server.app (`make app`): menu-bar app bundling quickavd, media folders,
       log, Start at Login; signed with the best available identity.
-- [ ] Soak test (`scripts/soak.py`, 75 min on blackduck with a 6.8 GB and a 12-hour file).
+- [x] Soak test passed on blackduck (2026-12-07): 75 min, 220 GB in 77 598 requests
+      (full and range streams of a 6.8 GB file, slow readers, browsing, SSE churn, 24
+      imports), memory 38.8 → 45.2 MB after warm-up (+6.5 MB, budget 32), open files 48 →
+      30, no server errors. The 17 client errors (0.02 %) were connection resets/timeouts
+      from opening a new TCP connection per browse request (~250/s): the Mac's ports wrap
+      faster than the servers' 60 s TIME_WAIT. Kept-alive connections gave 0 errors in
+      1.07 M requests (Alpine VM) and 99 000 (blackduck); the soak now browses over kept-
+      alive connections like the apps, and reports error kinds.
 - [ ] User checks: the macOS system service (`sudo make install` on a Mac) and the app.
 - [ ] Log rotation on macOS (newsyslog cannot truncate a file the server keeps open).
-- [ ] README: accepted risks; release checklist.
+- [x] README security section (accepted risks) and `docs/release.md` (release checklist).
 
 ## 2. Dependencies admitted
 

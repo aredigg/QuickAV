@@ -100,11 +100,20 @@ class Load:
         self.until = until
         self.lock = threading.Lock()
         self.counts = {"streamed_bytes": 0, "requests": 0, "errors": 0, "imports": 0}
+        # Error kinds by worker, for the summary.
+        self.error_kinds = {}
 
     def count(self, key, amount=1):
         """Adds to a counter."""
         with self.lock:
             self.counts[key] += amount
+
+    def failed(self, worker, error):
+        """Counts an error and remembers its kind."""
+        key = f"{worker}: {type(error).__name__} {error}"[:120]
+        with self.lock:
+            self.counts["errors"] += 1
+            self.error_kinds[key] = self.error_kinds.get(key, 0) + 1
 
     def running(self):
         """Whether the run is still on."""
@@ -124,8 +133,8 @@ class Load:
                     self.count("streamed_bytes", len(chunk))
                 connection.close()
                 self.count("requests")
-            except Exception:  # noqa: BLE001 - every failure counts, the run goes on
-                self.count("errors")
+            except Exception as error:  # noqa: BLE001 - every failure counts, the run goes on
+                self.failed("stream_full", error)
                 time.sleep(1)
 
     def stream_ranges(self, size):
@@ -142,11 +151,11 @@ class Load:
                 data = response.read()
                 connection.close()
                 if response.status != 206:
-                    self.count("errors")
+                    self.failed("stream_ranges", RuntimeError(f"status {response.status}"))
                 self.count("streamed_bytes", len(data))
                 self.count("requests")
-            except Exception:  # noqa: BLE001
-                self.count("errors")
+            except Exception as error:  # noqa: BLE001 - every failure counts, the run goes on
+                self.failed("stream_ranges", error)
                 time.sleep(1)
 
     def stream_slowly(self):
@@ -165,15 +174,18 @@ class Load:
                     time.sleep(1)
                 connection.close()
                 self.count("requests")
-            except Exception:  # noqa: BLE001
-                self.count("errors")
+            except Exception as error:  # noqa: BLE001 - every failure counts, the run goes on
+                self.failed("stream_slowly", error)
                 time.sleep(1)
 
     def browse(self):
-        """Lists categories and items, opens details and searches, like an app."""
+        """Lists categories and items, opens details and searches, like an app: over one
+        kept-alive connection (opening hundreds of new connections per second exhausts the
+        client's ports against the server's TIME_WAIT, which is not a server fault)."""
         paths = ["/api/v1/server", "/api/v1/categories", "/api/v1/recent?limit=30"]
         for category in ["movies", "shows", "channels", "standalone", "music"]:
             paths.append(f"/api/v1/categories/{category}/items?limit=100")
+        connection = self.server.connection()
         while self.running():
             try:
                 path = random.choice(paths)
@@ -181,11 +193,19 @@ class Load:
                     path = f"/api/v1/items/{random.choice(self.items)}"
                 elif random.random() < 0.1:
                     path = "/api/v1/search?" + urllib.parse.urlencode({"q": random.choice(["test", "a", "movie"])})
-                self.server.get_json(path)
+                connection.request("GET", path)
+                response = connection.getresponse()
+                body = response.read()
+                if response.status != 200:
+                    raise RuntimeError(f"GET {path}: {response.status}")
+                json.loads(body)
                 self.count("requests")
-            except Exception:  # noqa: BLE001
-                self.count("errors")
+            except Exception as error:  # noqa: BLE001 - every failure counts, the run goes on
+                self.failed("browse", error)
+                connection.close()
+                connection = self.server.connection()
             time.sleep(0.2)
+        connection.close()
 
     def events(self):
         """Opens the event feed, reads it for a while, closes it, repeats."""
@@ -200,8 +220,8 @@ class Load:
                         break
                 connection.close()
                 self.count("requests")
-            except Exception:  # noqa: BLE001
-                self.count("errors")
+            except Exception as error:  # noqa: BLE001 - every failure counts, the run goes on
+                self.failed("events", error)
                 time.sleep(1)
 
     def imports(self):
@@ -286,6 +306,8 @@ def main():
     print(f"soak: open files after warm-up {start_files}, end {final[1]}")
     print(f"soak: streamed {load.counts['streamed_bytes'] / 1e9:.1f} GB in {load.counts['requests']} requests, "
           f"{load.counts['errors']} errors, {load.counts['imports']} imports")
+    for kind, count in sorted(load.error_kinds.items(), key=lambda entry: -entry[1]):
+        print(f"soak: error x{count}: {kind}")
     passed = growth < MEMORY_BUDGET and final[1] <= start_files
     print("soak: PASS" if passed else "soak: FAIL")
     sys.exit(0 if passed else 1)

@@ -40,7 +40,9 @@ sleep 1
 
 results="$root/clients/apple/build/UITests-$(date +%Y%m%d-%H%M%S).xcresult"
 cd "$root/clients/apple"
+status=0
 TEST_RUNNER_QUICKAV_TEST_SERVER="127.0.0.1:$port" xcodebuild -project QuickAV.xcodeproj -scheme QuickAV \
     -destination "platform=$platform,name=$device" -resultBundlePath "$results" -quiet \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 180 "$@" test
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 180 "$@" test || status=$?
 echo "results: $results"
+exit "$status"

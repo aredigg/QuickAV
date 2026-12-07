@@ -97,7 +97,13 @@ struct ItemDetailView: View {
             return
         }
         Task {
-            playing = PlaybackRequest(item: item, url: client.streamURL(item: item.id), headers: await client.playbackHeaders(), start: position)
+            playing = PlaybackRequest(
+                item: item,
+                url: client.streamURL(item: item.id),
+                headers: await client.playbackHeaders(),
+                start: position,
+                description: detail?.metadata.longDescription ?? detail?.metadata.description
+            )
         }
     }
 

@@ -84,3 +84,49 @@ struct AppModelTests {
         keychain.remove(third.info!.id)
     }
 }
+
+/// A saved server whose address changed (DHCP), or that is gone.
+@Suite(.enabled(if: FileManager.default.isExecutableFile(atPath: adminBinary.path)), .serialized)
+@MainActor
+struct MovedServerTests {
+    /// The saved address no longer answers: the same server (by ID) is found at its new
+    /// address, the address is remembered and the chosen profile kept.
+    @Test func findsTheServerAtItsNewAddress() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
+        let suite = "quickav.tests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let store = ServerStore(suite: suite)
+        let client = ClientInfo(name: "Test", platform: "iOS", appVersion: "test")
+        let first = AppModel(clientInfo: client, store: store, defaults: UserDefaults(suiteName: suite)!)
+        await first.connect(address: "127.0.0.1:\(server.url.port!)")
+        try await first.createProfile(named: "Mover")
+        var saved = try #require(store.current)
+        saved.url = URL(string: "http://127.0.0.1:1")!  // the old address: nothing answers
+        store.save(saved)
+
+        let serverID = saved.id
+        let relaunched = AppModel(clientInfo: client, store: store, defaults: UserDefaults(suiteName: suite)!,
+                                  locator: { id in id == serverID ? server.url : nil })
+        await relaunched.start()
+        #expect(relaunched.phase == .ready)
+        #expect(relaunched.profile?.name == "Mover")
+        #expect(store.current?.url == server.url)
+    }
+
+    /// A saved server that cannot be found anywhere: back to choosing a server, quickly.
+    @Test func goneServerLeadsToThePicker() async throws {
+        let suite = "quickav.tests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let store = ServerStore(suite: suite)
+        store.save(SavedServer(id: "gone", name: "Gone", url: URL(string: "http://127.0.0.1:1")!, profileID: 1))
+        let model = AppModel(clientInfo: ClientInfo(name: "Test", platform: "iOS", appVersion: "test"), store: store,
+                             defaults: UserDefaults(suiteName: suite)!, locator: { _ in nil })
+        let started = ContinuousClock.now
+        await model.start()
+        guard case .failed = model.phase else {
+            Issue.record("expected the failed phase, got \(model.phase)")
+            return
+        }
+        #expect(ContinuousClock.now - started < .seconds(10))
+    }
+}

@@ -14,6 +14,8 @@ struct PlaybackRequest: Identifiable {
     let headers: [String: String]
     /// Start position in seconds.
     let start: Double
+    /// The description, for the player's info panel.
+    var description: String?
 
     /// `Identifiable` conformance: the item ID.
     var id: Int { item.id }
@@ -47,7 +49,11 @@ final class PlaybackController {
     init(request: PlaybackRequest, model: AppModel) {
         self.item = request.item
         self.model = model
-        player = AVPlayer(playerItem: playerItem(url: request.url, headers: request.headers))
+        let item = playerItem(url: request.url, headers: request.headers)
+        #if os(iOS) || os(tvOS)
+        item.externalMetadata = Self.infoPanel(for: request)
+        #endif
+        player = AVPlayer(playerItem: item)
         if request.start > 0 {
             player.seek(to: CMTime(seconds: request.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .positiveInfinity)
         }
@@ -59,6 +65,23 @@ final class PlaybackController {
         }
         Self.current = self
     }
+
+    #if os(iOS) || os(tvOS)
+    /// Title, subtitle and description for the player's info panel (tvOS swipe-down, iOS).
+    private static func infoPanel(for request: PlaybackRequest) -> [AVMetadataItem] {
+        var entries: [(AVMetadataIdentifier, String)] = [(.commonIdentifierTitle, request.item.title)]
+        let line = subtitle(of: request.item)
+        if !line.isEmpty { entries.append((.iTunesMetadataTrackSubTitle, line)) }
+        if let text = request.description { entries.append((.commonIdentifierDescription, text)) }
+        return entries.map { identifier, value in
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = value as NSString
+            item.extendedLanguageTag = "und"
+            return item
+        }
+    }
+    #endif
 
     /// Activates the audio session, then starts playing.
     func start() {
@@ -78,9 +101,22 @@ final class PlaybackController {
         withBackgroundTime("Save playback position") { await model.savePosition(seconds, item: item) }
     }
 
-    /// Saves the current position now (the app is leaving the foreground).
-    func saveNow() {
+    /// Whether playback should continue when the app is back in the foreground.
+    @ObservationIgnored private var resumeOnReturn = false
+
+    /// The app is leaving the foreground: remembers whether the video was playing (the
+    /// system pauses it in the background) and saves the position.
+    func leavingForeground() {
+        resumeOnReturn = player.timeControlStatus != .paused
         save(player.currentTime().seconds)
+    }
+
+    /// The app is back: playback continues if it was playing when the app left.
+    func returnedToForeground() {
+        if resumeOnReturn {
+            player.play()
+        }
+        resumeOnReturn = false
     }
 
     /// Saves the current position and waits for it, at most two seconds (the app quits).
@@ -147,9 +183,11 @@ struct PlayerView: View {
         }
         .onDisappear { controller?.stop() }
         // Home, the app switcher, sleep or quitting may end the app without closing the
-        // player: save as soon as it leaves the foreground.
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { controller?.saveNow() }
+        // player: save as soon as it leaves the foreground, and continue playing when it
+        // comes back (the system pauses video in the background).
+        .onChange(of: scenePhase) { old, new in
+            if old == .active && new != .active { controller?.leavingForeground() }
+            if new == .active && old != .active { controller?.returnedToForeground() }
         }
     }
 }

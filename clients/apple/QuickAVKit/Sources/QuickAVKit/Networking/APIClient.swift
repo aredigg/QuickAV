@@ -24,6 +24,8 @@ public actor APIClient {
     private var sessionToken: String?
     /// The current unlock token.
     private var unlockToken: String?
+    /// How long a request may take (the URL session's default is 60 s).
+    private let timeout: TimeInterval
     /// JSON decoder.
     private let decoder = JSONDecoder()
     /// JSON encoder.
@@ -31,11 +33,18 @@ public actor APIClient {
 
     /// Creates a client. Without a `provider`, no session is registered and lists carry no
     /// playability.
-    public init(baseURL: URL, provider: (any SessionProvider)? = nil, unlockToken: String? = nil, urlSession: URLSession = .shared) {
+    public init(
+        baseURL: URL,
+        provider: (any SessionProvider)? = nil,
+        unlockToken: String? = nil,
+        urlSession: URLSession = .shared,
+        timeout: TimeInterval = 30
+    ) {
         self.baseURL = baseURL
         self.provider = provider
         self.unlockToken = unlockToken
         self.urlSession = urlSession
+        self.timeout = timeout
     }
 
     /// The unlock token currently in use (for storing across launches).
@@ -79,6 +88,7 @@ public actor APIClient {
     /// Performs one HTTP request and maps errors.
     private func perform(_ endpoint: Endpoint, method: String, body: Data?) async throws -> Data {
         var request = URLRequest(url: endpoint.url(base: baseURL))
+        request.timeoutInterval = timeout
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {

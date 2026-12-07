@@ -73,6 +73,8 @@ public final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     /// The task following the event feed.
     @ObservationIgnored private var eventTask: Task<Void, Never>?
+    /// Finds a server's current address by its ID (Bonjour by default; tests inject one).
+    @ObservationIgnored private let locator: (@MainActor (String) async -> URL?)?
     /// The last library update ID seen on the event feed, to resume from after `suspend()`.
     @ObservationIgnored private var eventCursor: Int?
     /// Whether the event feed has said `hello` since connecting (later ones are reconnects).
@@ -87,8 +89,10 @@ public final class AppModel {
         keychain: KeychainStore = KeychainStore(),
         provider: (any SessionProvider)? = nil,
         defaults: UserDefaults = .standard,
-        urlSession: URLSession = .shared
+        urlSession: URLSession = .shared,
+        locator: (@MainActor (String) async -> URL?)? = nil
     ) {
+        self.locator = locator
         self.clientInfo = clientInfo
         self.store = store
         self.keychain = keychain
@@ -99,9 +103,18 @@ public final class AppModel {
     }
 
     /// Reconnects to the last server, or starts discovery.
+    ///
+    /// When the saved address does not answer, the server may have a new address (DHCP):
+    /// the same server is looked for by its ID with Bonjour, and when found the app connects
+    /// there, keeping the chosen profile. Otherwise the server picker shows why.
     public func start() async {
         if let saved = store.current {
             await connect(to: saved.url, profileID: saved.profileID)
+            guard case .failed = phase else { return }
+            if let moved = await locate(serverID: saved.id), moved != saved.url {
+                await connect(to: moved, profileID: saved.profileID)
+            }
+            if case .failed = phase { discovery.start() }
         } else {
             phase = .choosingServer
             discovery.start()
@@ -142,6 +155,20 @@ public final class AppModel {
         await connect(to: url, profileID: nil)
     }
 
+    /// Looks for a server by ID on the local network for up to five seconds and returns its
+    /// current address.
+    private func locate(serverID: String) async -> URL? {
+        if let locator { return await locator(serverID) }
+        discovery.start()
+        for _ in 0..<20 {
+            if let found = discovery.servers.first(where: { $0.id == serverID }) {
+                return try? await ServerDiscovery.resolve(found)
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return nil
+    }
+
     /// Turns user input into a base URL, adding `http://` and the default port 9393.
     nonisolated public static func url(from address: String) -> URL? {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -160,7 +187,8 @@ public final class AppModel {
         eventCursor = nil
         greeted = false
         discovery.stop()
-        let probe = APIClient(baseURL: url, urlSession: urlSession)
+        // A short timeout for the first contact: a saved address may be gone.
+        let probe = APIClient(baseURL: url, urlSession: urlSession, timeout: 5)
         do {
             let info = try await probe.serverInfo()
             let token = keychain.value(for: info.id)

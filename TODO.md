@@ -18,8 +18,8 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 
 Tests: 252 server tests green on macOS (arm64), Alpine (aarch64, musl; VM at
-192.168.64.6) and FreeBSD 15.1 (amd64); 30 QuickAVKit tests; UI tests on iPhone (5) and
-Apple TV (4) simulators.
+192.168.64.6) and FreeBSD 15.1 (amd64); 32 QuickAVKit tests; UI tests on iPhone (6) and
+Apple TV (5) simulators.
 
 Later (agreed 2026-12-07): a major UI/UX and detail rework of the apps, after all phases
 of the current plan are finished.
@@ -263,6 +263,17 @@ of the current plan are finished.
       `quickavd` through AVFoundation and checks the audio and subtitle options the system
       player shows, and that selecting Norwegian works. On `blackduck` and in the UI test
       server as "Two Languages" for checks on devices.
+- [x] From the user's simulator logs (2026-12-07):
+      - Playback stayed paused after leaving and returning to the app (the system pauses
+        video in the background); the player now remembers whether it was playing when the
+        app left the foreground and continues on return. UI test
+        `testPlaybackContinuesAfterReturning` (iOS, tvOS) failed before the fix.
+      - A saved server at an old address (DHCP change, here the VM's move to .6) made the
+        app wait up to 60 s and fail: the first contact now times out after 5 s, and the
+        same server is then found by its ID with Bonjour, its new address saved and the
+        profile kept; otherwise the server picker shows. Tests `MovedServerTests`.
+      - The player's info panel (tvOS swipe-down, iOS) gets the title, subtitle and
+        description as external metadata.
 - [x] From the user's macOS log (2026-12-07): grids could show an item twice (SwiftUI
       "ID occurs multiple times"): overlapping page loads, or a page arriving after a reload,
       appended the same page again. Paging moved to `ItemPager` (QuickAVKit): one load at a

@@ -187,6 +187,31 @@ final class QuickAVUITests: XCTestCase {
         await fulfillment(of: [ended], timeout: 10)
     }
 
+    /// Playing, then Home, then back: playback continues where it was (the system pauses
+    /// video in the background). Positions saved on leaving the foreground show it.
+    @MainActor
+    func testPlaybackContinuesAfterReturning() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try await setPosition(0, of: "Long Movie")
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
+        let item = try await itemID("Long Movie")
+        app.open(URL(string: "quickav://item/\(item)?play=1")!)
+        _ = try await waitForPosition(of: "Long Movie", atLeast: 10, timeout: 40)
+
+        pressHome()
+        sleep(3)
+        let left = try await position(of: "Long Movie")
+        app.activate()
+        sleep(8)
+        pressHome()
+        sleep(3)
+        let again = try await position(of: "Long Movie")
+        XCTAssertGreaterThanOrEqual(again, left + 4, "playing again after returning")
+        app.activate()
+    }
+
     /// Presses the Home button (Siri Remote on Apple TV).
     @MainActor
     private func pressHome() {

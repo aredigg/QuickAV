@@ -62,6 +62,15 @@ the default media folder is removed only when it is empty.
 
 ## Packages
 
-For your own machines, `make install DESTDIR=/stage` copies the files into a staging folder
-without creating users or starting services; the FreeBSD port and Alpine APKBUILD in
-`packaging/` use this. QuickAV itself does not publish packages.
+For your own machines there is a FreeBSD port and an Alpine APKBUILD. Both build the local
+checkout with `./configure`, `make` and `make install DESTDIR=…`. QuickAV itself does not
+publish packages.
+
+- FreeBSD (needs the ports framework in `/usr/ports`):
+  `cd packaging/freebsd/port && make package`, then `pkg add work/pkg/quickav-0.5.0.pkg`,
+  `sysrc quickavd_enable=YES` and `service quickavd start`. The configuration is shipped as
+  `quickavd.json.sample`, so an existing configuration is kept.
+- Alpine (needs `alpine-sdk` and an abuild key): `cd packaging/alpine/apk && abuild -r`, then
+  `apk add` the packages from `~/.local/share/abuild/` (`quickav`, `quickav-openrc`,
+  `quickav-doc`), `rc-update add quickavd` and `rc-service quickavd start`. Alpine packages
+  may not ship files in `/srv`, so the post-install script creates `/srv/media`.

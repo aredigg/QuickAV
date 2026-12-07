@@ -1,0 +1,10 @@
+#!/bin/sh
+# Creates the default media folder (packages may not ship anything under /srv) and points
+# to the next steps.
+if [ ! -d /srv/media ]; then
+	mkdir -p /srv/media
+	chown quickav:quickav /srv/media
+fi
+echo "QuickAV: start it with  rc-update add quickavd && rc-service quickavd start"
+echo "QuickAV: configuration in /etc/quickav/quickavd.json (media folder /srv/media)"
+exit 0

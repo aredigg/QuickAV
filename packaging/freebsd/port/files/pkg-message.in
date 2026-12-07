@@ -1,0 +1,13 @@
+[
+{ type: install
+  message: <<EOM
+QuickAV is installed. Start it with:
+
+  sysrc quickavd_enable=YES
+  service quickavd start
+
+Configuration: %%PREFIX%%/etc/quickav/quickavd.json (media folders, see
+%%DOCSDIR%%/configuration.md). The default media folder is /var/db/quickav/media.
+EOM
+}
+]

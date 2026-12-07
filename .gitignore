@@ -4,3 +4,7 @@ DerivedData/
 xcuserdata/
 build/
 /build/
+/packaging/freebsd/port/work/
+/packaging/alpine/apk/src/
+/packaging/alpine/apk/pkg/
+/packaging/alpine/apk/tmp/

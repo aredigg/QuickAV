@@ -1,0 +1,13 @@
+@preexec /usr/sbin/pw groupshow quickav >/dev/null 2>&1 || /usr/sbin/pw groupadd -n quickav
+@preexec /usr/sbin/pw usershow quickav >/dev/null 2>&1 || /usr/sbin/pw useradd -n quickav -g quickav -d /var/db/quickav -s /usr/sbin/nologin -c "QuickAV media server"
+bin/quickav-admin
+sbin/quickavd
+etc/rc.d/quickavd
+etc/newsyslog.conf.d/quickav.conf
+@sample etc/quickav/quickavd.json.sample
+%%DOCSDIR%%/README.md
+%%DOCSDIR%%/admin.md
+%%DOCSDIR%%/configuration.md
+@dir(quickav,quickav,755) /var/db/quickav
+@dir(quickav,quickav,755) /var/db/quickav/media
+@dir(quickav,quickav,755) /var/log/quickav

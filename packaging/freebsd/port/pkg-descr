@@ -1,0 +1,3 @@
+QuickAV is a quick and easy media server for MPEG-4 video and music with native
+clients. It serves the original files without transcoding; clients announce which
+codecs they can play. It also announces itself to DLNA renderers.

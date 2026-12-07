@@ -1,0 +1,45 @@
+# Alpine APKBUILD of QuickAV for building packages on your own machines (decision Q-PKG-13).
+# It builds the local checkout (QUICKAV_SRC, default: this repository) with QuickAV's own
+# ./configure, make and `make install DESTDIR`. QuickAV does not publish this package.
+#
+#   cd packaging/alpine/apk && abuild -r
+pkgname=quickav
+pkgver=0.5.0
+pkgrel=0
+pkgdesc="Quick and easy media server for MPEG-4 video and music"
+url="https://github.com/aredigg/QuickAV"
+arch="all"
+license="custom"
+makedepends="cargo rust make pkgconf sqlite-dev"
+install="$pkgname.pre-install $pkgname.post-install"
+pkgusers="quickav"
+pkggroups="quickav"
+subpackages="$pkgname-doc $pkgname-openrc"
+source=""
+# cargo downloads the crates while building; the tests run with `make check` separately.
+options="net !check"
+builddir="$srcdir/$pkgname"
+
+prepare() {
+	default_prepare
+	src="${QUICKAV_SRC:-$startdir/../../..}"
+	mkdir -p "$builddir"
+	# The build folders of the packaging frameworks live inside the checkout; leave them out.
+	(cd "$src" && tar -cf - --exclude ./server/target --exclude ./.git \
+		--exclude ./clients --exclude ./build \
+		--exclude ./packaging/freebsd/port/work \
+		--exclude ./packaging/alpine/apk/src --exclude ./packaging/alpine/apk/pkg \
+		.) | tar -xf - -C "$builddir"
+}
+
+build() {
+	./configure --prefix=/usr
+	make
+}
+
+package() {
+	make install DESTDIR="$pkgdir"
+	install -d -o quickav -g quickav "$pkgdir"/var/lib/quickav "$pkgdir"/var/log/quickav
+	# The default media folder /srv/media is made by quickav.post-install: Alpine packages
+	# may not ship files under /srv.
+}

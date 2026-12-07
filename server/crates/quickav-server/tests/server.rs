@@ -121,3 +121,53 @@ async fn serves_and_follows_changes() {
             .is_err()
     );
 }
+
+/// Keeps every message, for checking what the server logs.
+#[derive(Default)]
+struct CapturingLogger {
+    /// The messages with their levels.
+    lines: std::sync::Mutex<Vec<(LogLevel, String)>>,
+}
+
+impl quickav_server::Logger for CapturingLogger {
+    /// Stores the message.
+    fn log(&self, level: LogLevel, message: &str) {
+        self.lines.lock().unwrap().push((level, message.to_owned()));
+    }
+}
+
+/// Requests are logged at debug level with method, path, status and client; headers (with
+/// the unlock token) are not.
+#[tokio::test]
+async fn logs_requests_at_debug() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = std::fs::canonicalize(dir.path()).unwrap().join("media");
+    std::fs::create_dir(&media).unwrap();
+    copy_fixture(&media, "movie_h264_aac.mp4");
+    let logger = Arc::new(CapturingLogger::default());
+    let server = MediaServer::start(settings(dir.path(), vec![media]), logger.clone())
+        .await
+        .unwrap();
+    let port = server.address().port();
+    let _ = get(port, "/api/v1/server").await;
+    let _ = get(port, "/api/v1/nope").await;
+    let lines = logger.lines.lock().unwrap().clone();
+    let requests: Vec<_> = lines
+        .iter()
+        .filter(|(level, line)| *level == LogLevel::Debug && line.starts_with("GET "))
+        .map(|(_, line)| line.clone())
+        .collect();
+    assert!(
+        requests
+            .iter()
+            .any(|line| line.starts_with("GET /api/v1/server → 200 from 127.0.0.1")),
+        "{requests:?}"
+    );
+    assert!(
+        requests
+            .iter()
+            .any(|line| line.starts_with("GET /api/v1/nope → 404")),
+        "{requests:?}"
+    );
+    server.stop().await;
+}

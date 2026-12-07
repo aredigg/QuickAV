@@ -37,7 +37,7 @@ typo is reported instead of silently ignored.
 | `database` | file path | see table above | Where the library index is kept. The folder must be writable by the server. |
 | `dlna` | `true` / `false` | `true` | Whether DLNA renderers (TVs, VLC) can find and use the server. The QuickAV apps do not need it. |
 | `hostnames` | list of names | `[]` | Extra names clients use to reach the server, such as `"media.home.arpa"`. Addresses, the computer's own name and `*.local` names always work; any other name must be listed here (this blocks a web-browser attack called DNS rebinding). |
-| `log` | `"off"`, `"info"`, `"debug"` | `"off"` | Logging to standard error. With `"off"` the server prints one line when it is ready and nothing else. |
+| `log` | `"off"`, `"info"`, `"debug"` | `"off"` | Logging to standard error. With `"off"` the server prints one line when it is ready and nothing else. `"info"`: startup, scans, server errors. `"debug"`: also every request (method, path, status, client, time) and every change check. Lines look like `2026-12-07T03:10:22Z info quickavd: …` (UTC). Headers and bodies are never logged, so PINs and unlock tokens stay out of the log. |
 
 ## Not configurable on purpose
 

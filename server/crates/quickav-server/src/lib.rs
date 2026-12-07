@@ -12,5 +12,5 @@ pub mod network;
 mod server;
 
 pub use config::{ConfigError, ConfigFile, Defaults, LogLevel, Settings};
-pub use log::{Logger, NoLogger};
+pub use log::{Logger, NoLogger, format_line};
 pub use server::{MediaServer, StartError, host_name};

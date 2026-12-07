@@ -160,10 +160,11 @@ impl Watch {
 
 /// Collects one batch from a stream of watcher events.
 ///
-/// Waits until `wait_until` for a first event; then keeps collecting until no event has
+/// Waits until `wait_until` for a first change; then keeps collecting until no change has
 /// arrived for `debounce`, or `max_delay` has passed since the first one. Returns `None`
-/// when nothing arrived in time. Paths are deduplicated and sorted; an event flagged as
-/// needing a rescan (or a watcher error) sets [`ChangeBatch::rescan_all`].
+/// when nothing changed in time. Reads (see [`is_change`]) are skipped and do not extend
+/// the waiting. Paths are deduplicated and sorted; an event flagged as needing a rescan (or
+/// a watcher error) sets [`ChangeBatch::rescan_all`].
 #[must_use]
 pub fn collect_batch(
     events: &Receiver<notify::Result<Event>>,
@@ -171,10 +172,7 @@ pub fn collect_batch(
     debounce: Duration,
     max_delay: Duration,
 ) -> Option<ChangeBatch> {
-    let first = match events.recv_timeout(wait_until.saturating_duration_since(Instant::now())) {
-        Ok(event) => event,
-        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return None,
-    };
+    let first = next_change(events, wait_until)?;
     let started = Instant::now();
     let mut paths = BTreeSet::new();
     let mut rescan_all = false;
@@ -187,19 +185,50 @@ pub fn collect_batch(
     };
     absorb(first);
     loop {
-        let remaining = max_delay.saturating_sub(started.elapsed());
-        if remaining.is_zero() {
-            break;
-        }
-        match events.recv_timeout(debounce.min(remaining)) {
-            Ok(event) => absorb(event),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
+        // Quiet for `debounce` after the last change, but never past `max_delay`.
+        let quiet_until = (Instant::now() + debounce).min(started + max_delay);
+        match next_change(events, quiet_until) {
+            Some(event) => absorb(event),
+            None => break,
         }
     }
     Some(ChangeBatch {
         paths: paths.into_iter().collect(),
         rescan_all,
     })
+}
+
+/// Waits until `until` for the next event that may be a change, skipping reads.
+fn next_change(
+    events: &Receiver<notify::Result<Event>>,
+    until: Instant,
+) -> Option<notify::Result<Event>> {
+    loop {
+        match events.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(Ok(event)) if !is_change(&event) => {}
+            Ok(event) => return Some(event),
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}
+
+/// Whether an event may mean that a file changed.
+///
+/// Reads cannot: opening, reading and closing without writing (inotify reports these, and
+/// so do FreeBSD's watchers) are skipped. Otherwise every client stream and every check by
+/// the server itself, which reads the file, would trigger another check. Closing a file
+/// after writing it counts (a copy has finished), as do events asking for a rescan.
+#[must_use]
+fn is_change(event: &Event) -> bool {
+    use notify::event::{AccessKind, AccessMode, EventKind};
+    if event.need_rescan() {
+        return true;
+    }
+    match event.kind {
+        EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
+        EventKind::Access(_) => false,
+        _ => true,
+    }
 }
 
 /// Unit tests for batching (the OS watcher itself is covered by an integration test).
@@ -306,6 +335,51 @@ mod tests {
         assert!(started.elapsed() < Duration::from_millis(200));
         drop(receiver);
         feeder.join().unwrap();
+    }
+
+    /// Reading a file (open, read, close without writing) is not a change: the server's
+    /// own reads would otherwise trigger endless rechecks.
+    #[test]
+    fn ignores_reads() {
+        use notify::event::{AccessKind, AccessMode};
+        let (sender, receiver) = channel();
+        for kind in [
+            AccessKind::Open(AccessMode::Any),
+            AccessKind::Read,
+            AccessKind::Close(AccessMode::Read),
+            AccessKind::Any,
+        ] {
+            let read = Event::new(EventKind::Access(kind)).add_path(PathBuf::from("/m/a.mp4"));
+            sender.send(Ok(read)).unwrap();
+        }
+        let deadline = Instant::now() + Duration::from_millis(50);
+        assert!(
+            collect_batch(
+                &receiver,
+                deadline,
+                Duration::from_millis(10),
+                Duration::from_secs(1)
+            )
+            .is_none()
+        );
+    }
+
+    /// Closing a file after writing it is a change (a copy has finished).
+    #[test]
+    fn close_after_write_is_a_change() {
+        use notify::event::{AccessKind, AccessMode};
+        let (sender, receiver) = channel();
+        let written = Event::new(EventKind::Access(AccessKind::Close(AccessMode::Write)))
+            .add_path(PathBuf::from("/m/a.mp4"));
+        sender.send(Ok(written)).unwrap();
+        let batch = collect_batch(
+            &receiver,
+            Instant::now() + Duration::from_millis(50),
+            Duration::from_millis(10),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert_eq!(batch.paths, [PathBuf::from("/m/a.mp4")]);
     }
 
     /// Periodic mode asks for a full rescan once the interval has passed.

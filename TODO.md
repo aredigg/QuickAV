@@ -11,14 +11,18 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 0 | Repository, lints, toolchains, test runners | **Done** |
 | 1 | `core`, `media` (MP4 parser), `library` | **Done** (open: real AV1/DV/7.1 files, fuzzing — §3.3) |
 | 2 | HTTP, API, capabilities, server, `quickavd`, PIN, admin, Bonjour, fixtures | **Done** |
-| 2b | DLNA (best effort) | **Implemented**; real-renderer check open |
-| 3 | Apple: `QuickAVKit` + apps | **Nearly done** — open: macOS check and real devices (§1.15) |
+| 2b | DLNA (best effort) | **Done** — checked by the user with an LG TV (2026-12-07) |
+| 3 | Apple: `QuickAVKit` + apps | **Nearly done** — macOS app and iPhone checked by the user; open: Apple TV device incl. Top Shelf (§1.15) |
+| 3b | Import folder for new media (requested 2026-12-07) | Questions asked |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | Not started |
 
-Tests: 227 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 226 last run on
-Alpine (aarch64, musl; VM not reachable on 2026-12-07); 27 QuickAVKit tests; UI tests on
-iPhone (5) and Apple TV (4) simulators.
+Tests: 233 server tests green on macOS (arm64), Alpine (aarch64, musl; VM now at
+192.168.64.6) and FreeBSD 15.1 (amd64); 27 QuickAVKit tests; UI tests on iPhone (5) and
+Apple TV (4) simulators.
+
+Later (agreed 2026-12-07): a major UI/UX and detail rework of the apps, after all phases
+of the current plan are finished.
 
 ---
 
@@ -261,9 +265,11 @@ iPhone (5) and Apple TV (4) simulators.
       server as "Two Languages" for checks on devices.
 - [ ] macOS UI tests (incl. `testQuittingSavesPosition`) not run yet: they take over the
       Mac's screen and need the Accessibility permission for the test runner.
-- [ ] Top Shelf on a real Apple TV: App Group signing with the team, local network access
-      from the extension, artwork loading over plain HTTP by the system.
-- [ ] macOS app not yet checked visually (no Screen Recording permission for screenshots).
+- [ ] Top Shelf on a real Apple TV (part of the device check): App Group signing with the
+      team, local network access from the extension, artwork loading over plain HTTP.
+- [x] macOS app and the iPhone app checked by the user on real hardware against the
+      servers (2026-12-07).
+- [ ] Apple TV device check by the user, including the Top Shelf.
 
 ## 2. Dependencies admitted
 
@@ -342,14 +348,25 @@ Setup steps for a new test machine:
   the library already lists and hides duplicates.
 - **Search** uses substring matching; FTS5 can replace it if libraries get very large.
 - Profile state (Q-STATE-1) was added with the API in Phase 2.
+- Fixed 2026-12-07 (found in the servers' debug logs): the watcher treated reads (open,
+  read, close without writing) as changes on Linux and FreeBSD, so every client read and
+  every check by the server itself (which reads the file) triggered another check — an
+  endless loop every 2 s on an idle server. Reads are now skipped and do not extend the
+  debounce; tests `ignores_reads`, `close_after_write_is_a_change` and the OS test
+  `reading_is_not_a_change` (fails on Linux without the fix).
+- Logging (2026-12-07): lines carry a UTC timestamp and level; `debug` logs every request
+  (method, target, status, client, time), server errors (5xx) are logged at `info`;
+  headers and bodies never.
+- `scripts/vm-test.sh` compares a digest of the synced tree with the checkout, because
+  macOS's rsync (openrsync) once finished with status 0 without updating changed files.
 - The FreeBSD watcher is verified: `watch_os` tests pass on FreeBSD 15.1, and the live
   server on `blackduck` picks up files added to and removed from the ZFS media folder
   within seconds.
 
 ### 3.5 Next
 
-1. Finish Phase 3: real devices against `blackduck` (or `just serve`), the macOS app
-   (visual check and UI tests), Top Shelf on a real Apple TV.
-2. Phase 2b: check DLNA with a real renderer (TV / VLC).
-3. Phase 5: services (FreeBSD rc.d, Alpine OpenRC) with a dedicated user, packaging,
-   README with accepted risks, release checklist with a soak test.
+1. Phase 3: Apple TV device check (user), macOS UI tests when convenient.
+2. Import folder (3b): answers to the questions, then implementation.
+3. Phase 5: answers to the questions, then `configure`/`make`/`make install`, services as
+   user `quickav`, local port/APKBUILD frameworks, macOS server app.
+4. After all phases: UI/UX rework of the apps.

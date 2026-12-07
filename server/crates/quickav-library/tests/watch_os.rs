@@ -53,3 +53,34 @@ fn notices_new_and_deleted_files() {
         .expect("a batch for the deletion");
     assert_eq!(library.scan_paths(&batch.paths).unwrap().removed, 1);
 }
+
+/// Reading files in a watched root (as clients streaming and the server's own checks do)
+/// produces no batch; otherwise every read would trigger a recheck, which reads again.
+#[test]
+fn reading_is_not_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let file = root.join("movie.mp4");
+    std::fs::write(&file, fixture("movie_h264_aac.mp4")).unwrap();
+    let options = WatchOptions {
+        debounce: Duration::from_millis(300),
+        ..WatchOptions::default()
+    };
+    let mut watch = Watch::notifications(std::slice::from_ref(&root), options).unwrap();
+    let library = Library::open_in_memory(
+        vec![root.clone()],
+        Arc::new(OsFileSystem),
+        Arc::new(SystemClock),
+        LibraryOptions::default(),
+    )
+    .unwrap();
+    library.scan_all().unwrap();
+    // Let the watcher arm and drain anything left from the setup.
+    std::thread::sleep(Duration::from_millis(500));
+    while watch.next_batch(Duration::from_millis(800)).is_some() {}
+
+    let _ = std::fs::read(&file).unwrap();
+    library.scan_paths(std::slice::from_ref(&file)).unwrap();
+    let batch = watch.next_batch(Duration::from_secs(3));
+    assert!(batch.is_none(), "reads reported as changes: {batch:?}");
+}

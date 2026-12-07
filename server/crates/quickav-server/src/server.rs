@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quickav_api::{Api, ApiConfig, Event, EventHub, HostPolicy, session::random_token};
 use quickav_core::build_info;
@@ -50,17 +50,50 @@ pub enum StartError {
     },
 }
 
-/// Routes requests to the API (and, when enabled, DLNA).
+/// Routes requests to the API (and, when enabled, DLNA), and logs them.
 struct Router {
     /// The native API.
     api: Api,
     /// DLNA, when enabled.
     dlna: Option<Arc<Dlna>>,
+    /// Receives the request log.
+    logger: Arc<dyn Logger>,
 }
 
 impl Router {
-    /// Handles one request.
+    /// Handles one request and logs it: every request at debug level, server errors (5xx)
+    /// at info level. The line has the method, the target as sent, the status, the client
+    /// and the time until the response started; headers (with the unlock token) and
+    /// bodies are never logged.
     async fn handle(&self, request: Request) -> Response {
+        let started = Instant::now();
+        let summary = (self.logger.enabled(LogLevel::Info)).then(|| {
+            (
+                format!("{} {}", request.method.as_str(), request.target),
+                request.peer.ip(),
+            )
+        });
+        let response = self.route(request).await;
+        if let Some((line, peer)) = summary {
+            let status = response.status.0;
+            let level = if status >= 500 {
+                LogLevel::Info
+            } else {
+                LogLevel::Debug
+            };
+            if self.logger.enabled(level) {
+                let millis = started.elapsed().as_millis();
+                self.logger.log(
+                    level,
+                    &format!("{line} → {status} from {peer} in {millis} ms"),
+                );
+            }
+        }
+        response
+    }
+
+    /// Sends a request to the API or DLNA.
+    async fn route(&self, request: Request) -> Response {
         if Api::handles(&request.path) {
             return self.api.handle(request).await;
         }
@@ -172,7 +205,11 @@ impl MediaServer {
             Self::forward_to_dlna(&events, Arc::clone(&dlna));
             dlna
         });
-        let router = Arc::new(Router { api, dlna });
+        let router = Arc::new(Router {
+            api,
+            dlna,
+            logger: Arc::clone(&logger),
+        });
         let handler = Arc::new(move |request: Request| {
             let router = Arc::clone(&router);
             async move { router.handle(request).await }

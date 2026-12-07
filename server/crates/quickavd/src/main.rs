@@ -8,9 +8,11 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use quickav_core::build_info;
-use quickav_server::{ConfigFile, Defaults, LogLevel, Logger, MediaServer, host_name};
+
+use quickav_server::{ConfigFile, Defaults, LogLevel, Logger, MediaServer, format_line, host_name};
 
 /// What the daemon was asked to do, decoded from the command-line arguments.
 #[derive(Debug, PartialEq, Eq)]
@@ -65,15 +67,24 @@ struct StderrLogger {
 }
 
 impl Logger for StderrLogger {
-    /// Writes `quickavd: <message>` for messages at or below the configured level.
+    /// Writes `<UTC time> <level> quickavd: <message>` for messages at or below the
+    /// configured level.
     #[expect(
         clippy::print_stderr,
         reason = "the daemon is the only place allowed to write to the terminal"
     )]
     fn log(&self, level: LogLevel, message: &str) {
-        if self.level != LogLevel::Off && level <= self.level {
-            eprintln!("{}: {message}", build_info::DAEMON_NAME);
+        if self.enabled(level) {
+            eprintln!(
+                "{}",
+                format_line(SystemTime::now(), level, build_info::DAEMON_NAME, message)
+            );
         }
+    }
+
+    /// Whether `level` is within the configured level.
+    fn enabled(&self, level: LogLevel) -> bool {
+        self.level != LogLevel::Off && level <= self.level
     }
 }
 

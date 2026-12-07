@@ -11,6 +11,8 @@ defaults below, which only works if the default media folder exists.
 | FreeBSD | `/usr/local/etc/quickav/quickavd.json` | `/var/db/quickav/library.db` |
 | macOS | `~/Library/Application Support/QuickAV/quickavd.json` | `~/Library/Application Support/QuickAV/library.db` |
 
+Installed with `make install`, the service uses the locations in [install.md](install.md) (on macOS `/Library/Application Support/QuickAV/`); the table above is where `quickavd` looks when started by hand without `--config`.
+
 Another file can be given with `quickavd --config /path/to/file.json`.
 
 ## Example

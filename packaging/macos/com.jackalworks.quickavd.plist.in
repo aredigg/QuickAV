@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- QuickAV media server as a system service (decision Q-PKG-12 a), installed by
+     `make install`: starts at boot, runs as @USER@, restarted if it stops. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.jackalworks.quickavd</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@SBINDIR@/quickavd</string>
+		<string>--config</string>
+		<string>@CONFDIR@/quickavd.json</string>
+	</array>
+	<key>UserName</key>
+	<string>@USER@</string>
+	<key>GroupName</key>
+	<string>@USER@</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>@LOGDIR@/quickavd.log</string>
+	<key>StandardErrorPath</key>
+	<string>@LOGDIR@/quickavd.log</string>
+</dict>
+</plist>

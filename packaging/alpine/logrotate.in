@@ -1,0 +1,10 @@
+# QuickAV server log: weekly, 8 compressed copies. The server keeps the file open, so it is
+# copied and truncated. Installed by `make install`; needs the logrotate package.
+@LOGDIR@/quickavd.log {
+    weekly
+    rotate 8
+    compress
+    missingok
+    notifempty
+    copytruncate
+}

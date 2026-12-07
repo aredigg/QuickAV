@@ -1,0 +1,4 @@
+# QuickAV server log: rotated at 10 MB, 8 compressed copies kept; daemon(8) reopens it on
+# SIGHUP. Installed by `make install`.
+# logfilename                 [owner:group]  mode count size when flags [pid_file]
+@LOGDIR@/quickavd.log  @USER@:@USER@  640  8  10240  *  J  /var/run/quickavd.pid

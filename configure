@@ -1,0 +1,188 @@
+#!/bin/sh
+# Prepares building and installing QuickAV (decisions Q-PKG-1, -6, -7).
+#
+# Usage: ./configure [--prefix=DIR] [--sysconfdir=DIR] [--localstatedir=DIR]
+#
+# Detects the system (FreeBSD, Alpine Linux or macOS), checks that everything needed to
+# build is there, and writes build/config.sh with the install locations for `make`,
+# `make install` and `make uninstall`. It never asks anything and never installs
+# packages: when something is missing it prints the command that installs it and exits
+# with status 1, so it can run unattended or from other install scripts.
+#
+# Locations are the usual ones for each system; the three options above change them.
+# Staging for packages (port, APKBUILD) uses DESTDIR at `make install` time.
+set -eu
+
+prefix=""
+sysconfdir=""
+localstatedir=""
+for argument in "$@"; do
+    case "$argument" in
+        --prefix=*) prefix="${argument#*=}" ;;
+        --sysconfdir=*) sysconfdir="${argument#*=}" ;;
+        --localstatedir=*) localstatedir="${argument#*=}" ;;
+        -h | --help)
+            sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "configure: unknown option: $argument (see ./configure --help)" >&2
+            exit 2
+            ;;
+    esac
+done
+
+# --- The system ------------------------------------------------------------------------
+
+case "$(uname -s)" in
+    FreeBSD) system=freebsd ;;
+    Darwin) system=macos ;;
+    Linux)
+        if [ -f /etc/alpine-release ]; then
+            system=alpine
+        else
+            echo "configure: this Linux is not supported; QuickAV supports Alpine Linux, FreeBSD and macOS" >&2
+            exit 1
+        fi
+        ;;
+    *)
+        echo "configure: $(uname -s) is not supported; QuickAV supports Alpine Linux, FreeBSD and macOS" >&2
+        exit 1
+        ;;
+esac
+
+# --- Locations (the usual ones per system) ---------------------------------------------
+
+case "$system" in
+    freebsd)
+        : "${prefix:=/usr/local}"
+        : "${sysconfdir:=$prefix/etc}"
+        : "${localstatedir:=/var}"
+        confdir="$sysconfdir/quickav"
+        dbdir="$localstatedir/db/quickav"
+        logdir="$localstatedir/log/quickav"
+        mediadir="$dbdir/media"
+        service_file="$sysconfdir/rc.d/quickavd"
+        rotate_file="$sysconfdir/newsyslog.conf.d/quickav.conf"
+        service_user=quickav
+        ;;
+    alpine)
+        : "${prefix:=/usr}"
+        : "${sysconfdir:=/etc}"
+        : "${localstatedir:=/var}"
+        confdir="$sysconfdir/quickav"
+        dbdir="$localstatedir/lib/quickav"
+        logdir="$localstatedir/log/quickav"
+        mediadir="/srv/media"
+        service_file="$sysconfdir/init.d/quickavd"
+        rotate_file="$sysconfdir/logrotate.d/quickav"
+        service_user=quickav
+        ;;
+    macos)
+        : "${prefix:=/usr/local}"
+        : "${sysconfdir:=/Library/Application Support}"
+        : "${localstatedir:=/Library/Application Support}"
+        confdir="$sysconfdir/QuickAV"
+        dbdir="$localstatedir/QuickAV"
+        logdir="/Library/Logs/QuickAV"
+        mediadir="/Users/Shared/QuickAV Media"
+        service_file="/Library/LaunchDaemons/com.jackalworks.quickavd.plist"
+        rotate_file=""  # macOS newsyslog cannot truncate a file the server keeps open
+        service_user=_quickav
+        ;;
+esac
+bindir="$prefix/bin"
+sbindir="$prefix/sbin"
+docdir="$prefix/share/doc/quickav"
+
+# --- What the build needs ---------------------------------------------------------------
+
+missing=""
+note() { missing="$missing $1"; }
+
+# Rust: cargo on the PATH or in ~/.cargo/bin (rustup), at least 1.88.
+cargo=""
+for candidate in "$(command -v cargo 2>/dev/null || true)" "$HOME/.cargo/bin/cargo"; do
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+        cargo="$candidate"
+        break
+    fi
+done
+if [ -z "$cargo" ]; then
+    note rust
+else
+    rustc="$(dirname "$cargo")/rustc"
+    [ -x "$rustc" ] || rustc="$(command -v rustc 2>/dev/null || true)"
+    version="$("$rustc" --version 2>/dev/null | awk '{print $2}')"
+    major="${version%%.*}"
+    rest="${version#*.}"
+    minor="${rest%%.*}"
+    if [ -z "$version" ] || [ "$major" -lt 1 ] || { [ "$major" -eq 1 ] && [ "$minor" -lt 88 ]; }; then
+        echo "configure: Rust ${version:-?} found, 1.88 or newer is needed" >&2
+        note rust
+    fi
+fi
+
+# make itself (Alpine does not have it by default).
+command -v make >/dev/null 2>&1 || note make
+
+# SQLite through pkg-config (macOS has SQLite built in), and a C toolchain for linking.
+if [ "$system" != macos ]; then
+    if ! command -v pkg-config >/dev/null 2>&1; then
+        note pkgconf
+    elif ! pkg-config --exists sqlite3; then
+        note sqlite
+    fi
+    command -v cc >/dev/null 2>&1 || note cc
+fi
+
+if [ -n "$missing" ]; then
+    packages=""
+    for item in $missing; do
+        case "$system:$item" in
+            alpine:rust) packages="$packages rust cargo" ;;
+            alpine:make) packages="$packages make" ;;
+            alpine:pkgconf) packages="$packages pkgconf" ;;
+            alpine:sqlite) packages="$packages sqlite-dev" ;;
+            alpine:cc) packages="$packages gcc musl-dev" ;;
+            freebsd:rust) packages="$packages rust" ;;
+            freebsd:make) packages="$packages bmake" ;;
+            freebsd:pkgconf) packages="$packages pkgconf" ;;
+            freebsd:sqlite) packages="$packages sqlite3" ;;
+            freebsd:cc) packages="$packages llvm" ;;
+        esac
+    done
+    echo "configure: missing:$missing" >&2
+    case "$system" in
+        alpine) echo "Install them with:  apk add$packages" >&2 ;;
+        freebsd) echo "Install them with:  pkg install -y$packages" >&2 ;;
+        macos) echo "Install Rust from https://rustup.rs and the command line tools with:  xcode-select --install" >&2 ;;
+    esac
+    exit 1
+fi
+
+# --- Write build/config.sh -------------------------------------------------------------
+
+# Quotes a value for the shell.
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+mkdir -p build
+{
+    echo "# Written by ./configure on $(date -u +%Y-%m-%dT%H:%M:%SZ); run ./configure again to change."
+    for name in system prefix bindir sbindir docdir confdir dbdir logdir mediadir \
+        service_file rotate_file service_user cargo; do
+        eval "value=\$$name"
+        echo "$name=$(quote "$value")"
+    done
+} > build/config.sh
+
+cat <<EOF
+QuickAV is configured for $system:
+  programs        $sbindir/quickavd, $bindir/quickav-admin
+  configuration   $confdir/quickavd.json
+  database        $dbdir
+  media (default) $mediadir
+  logs            $logdir
+  service         $service_file (user $service_user)
+Next: make, then make install (as root).
+EOF

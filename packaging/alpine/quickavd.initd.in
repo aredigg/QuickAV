@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# QuickAV media server, installed by `make install` (which also adds it to the default
+# runlevel). supervise-daemon runs it as @USER@ and restarts it if it stops.
+
+name="QuickAV"
+description="QuickAV media server"
+supervisor=supervise-daemon
+command="@SBINDIR@/quickavd"
+command_args="--config @CONFDIR@/quickavd.json"
+command_user="@USER@:@USER@"
+output_log="@LOGDIR@/quickavd.log"
+error_log="@LOGDIR@/quickavd.log"
+respawn_delay=5
+
+depend() {
+    need net
+    after firewall
+}

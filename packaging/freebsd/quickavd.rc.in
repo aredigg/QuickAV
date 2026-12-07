@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# PROVIDE: quickavd
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+#
+# QuickAV media server, installed by `make install` (which also sets quickavd_enable=YES).
+#
+# quickavd_enable (bool):   run the server (default NO)
+# quickavd_config (string): configuration file (default @CONFDIR@/quickavd.json)
+#
+# daemon(8) runs the server as @USER@, restarts it if it stops (-r), writes its output to
+# @LOGDIR@/quickavd.log and reopens that file on SIGHUP (-H) when newsyslog rotates it.
+
+. /etc/rc.subr
+
+name=quickavd
+rcvar=quickavd_enable
+load_rc_config $name
+
+: "${quickavd_enable:=NO}"
+: "${quickavd_config:=@CONFDIR@/quickavd.json}"
+
+pidfile="/var/run/${name}.pid"
+command="/usr/sbin/daemon"
+command_args="-r -H -P ${pidfile} -u @USER@ -o @LOGDIR@/quickavd.log @SBINDIR@/quickavd --config ${quickavd_config}"
+
+run_rc_command "$1"

@@ -13,6 +13,15 @@ A quick and easy media server for MPEG-4 video and music, with native clients.
 The plan and all design decisions are in [`Implementation.md`](Implementation.md); progress is
 logged in [`TODO.md`](TODO.md).
 
+## Installing the server
+
+```sh
+./configure && make && make install    # the last step as root
+```
+
+The server then runs as a service on port 9393. Details, locations and removal:
+[`docs/install.md`](docs/install.md).
+
 ## Adding media: the import folder
 
 Copy new files into the `Import` folder inside the first media folder. QuickAV checks each

@@ -20,9 +20,9 @@ rsync -az --delete --exclude target/ "$root/server/" "$host:quickav/server/"
 # The API tests compare against the golden files shared with the clients.
 rsync -az --delete "$root/protocol/" "$host:quickav/protocol/"
 
-# Make sure the copy is complete: macOS's rsync (openrsync) has been seen to finish with
-# status 0 without updating changed files. Compare a digest of every source file (path
-# order, content hashes only) on both sides and stop if they differ.
+# Make sure the tests run on exactly this checkout: compare a digest of every source file
+# (path order, content hashes only) on both sides and stop if they differ. (A mistyped
+# destination once sent a copy elsewhere while rsync reported success.)
 tree_digest='
     hash() { if command -v sha256sum >/dev/null; then sha256sum "$@"; elif command -v sha256 >/dev/null; then sha256 -r "$@"; else shasum -a 256 "$@"; fi; }
     find server protocol -type f -not -path "server/target/*" | LC_ALL=C sort | while read -r f; do hash "$f"; done | awk "{print \$1}" | (if command -v sha256sum >/dev/null; then sha256sum; elif command -v sha256 >/dev/null; then sha256; else shasum -a 256; fi) | awk "{print \$1}"'

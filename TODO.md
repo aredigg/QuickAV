@@ -357,8 +357,9 @@ Setup steps for a new test machine:
 - Logging (2026-12-07): lines carry a UTC timestamp and level; `debug` logs every request
   (method, target, status, client, time), server errors (5xx) are logged at `info`;
   headers and bodies never.
-- `scripts/vm-test.sh` compares a digest of the synced tree with the checkout, because
-  macOS's rsync (openrsync) once finished with status 0 without updating changed files.
+- `scripts/vm-test.sh` compares a digest of the synced tree with the checkout, so tests can
+  never run on a stale copy. (Cause of the one stale copy seen: in zsh, `$H:quickav` is
+  read as `$H` with the `:q` modifier, so a hand-typed rsync went to a local folder.)
 - The FreeBSD watcher is verified: `watch_os` tests pass on FreeBSD 15.1, and the live
   server on `blackduck` picks up files added to and removed from the ZFS media folder
   within seconds.

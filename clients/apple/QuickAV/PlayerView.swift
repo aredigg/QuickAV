@@ -161,9 +161,13 @@ struct SystemPlayer: NSViewRepresentable {
     /// The player.
     let player: AVPlayer
 
-    /// Creates the player view.
+    /// The size the view starts with before SwiftUI lays it out (the sheet's minimum).
+    static let initialSize = NSSize(width: 960, height: 540)
+
+    /// Creates the player view. It starts at the sheet's size: created at zero size, AVKit's
+    /// own control views report conflicting constraints and a layout recursion.
     func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
+        let view = AVPlayerView(frame: NSRect(origin: .zero, size: Self.initialSize))
         view.player = player
         view.controlsStyle = .floating
         view.allowsPictureInPicturePlayback = true

@@ -54,7 +54,7 @@ struct ItemDetailView: View {
             }
         }
         #if os(macOS)
-        .sheet(item: $playing) { request in PlayerView(request: request).frame(minWidth: 960, minHeight: 540) }
+        .sheet(item: $playing) { request in PlayerView(request: request).frame(minWidth: SystemPlayer.initialSize.width, minHeight: SystemPlayer.initialSize.height) }
         #else
         .fullScreenCover(item: $playing) { request in PlayerView(request: request) }
         #endif

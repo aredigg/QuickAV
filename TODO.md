@@ -18,7 +18,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 
 Tests: 252 server tests green on macOS (arm64), Alpine (aarch64, musl; VM at
-192.168.64.6) and FreeBSD 15.1 (amd64); 27 QuickAVKit tests; UI tests on iPhone (5) and
+192.168.64.6) and FreeBSD 15.1 (amd64); 30 QuickAVKit tests; UI tests on iPhone (5) and
 Apple TV (4) simulators.
 
 Later (agreed 2026-12-07): a major UI/UX and detail rework of the apps, after all phases
@@ -263,6 +263,14 @@ of the current plan are finished.
       `quickavd` through AVFoundation and checks the audio and subtitle options the system
       player shows, and that selecting Norwegian works. On `blackduck` and in the UI test
       server as "Two Languages" for checks on devices.
+- [x] From the user's macOS log (2026-12-07): grids could show an item twice (SwiftUI
+      "ID occurs multiple times"): overlapping page loads, or a page arriving after a reload,
+      appended the same page again. Paging moved to `ItemPager` (QuickAVKit): one load at a
+      time, stale pages dropped, IDs de-duplicated; tests fail (not hang) on the old
+      behaviour. The macOS player view now starts at the sheet's size (AVKit reported
+      conflicting constraints and a layout recursion at size zero). The rest of that log is
+      system noise (sandbox lookups, AirPlay probing, translation, Fig/VRP internals;
+      `onChange(of: Double)` comes from AVKit's controls, not QuickAV).
 - [ ] macOS UI tests (incl. `testQuittingSavesPosition`) not run yet: they take over the
       Mac's screen and need the Accessibility permission for the test runner.
 - [ ] Top Shelf on a real Apple TV (part of the device check): App Group signing with the

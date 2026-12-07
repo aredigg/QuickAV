@@ -7,37 +7,34 @@ struct CategoryGridView: View {
     @Environment(AppModel.self) private var model
     /// The category.
     let category: QuickAVKit.Category
-    /// The items loaded so far.
-    @State private var items: [Item] = []
-    /// Whether more pages may exist.
-    @State private var hasMore = true
+    /// The pages loaded so far (created when the view appears, with the server's client).
+    @State private var pager: ItemPager?
     /// Page size.
     private let pageSize = 100
 
     /// The grid, or an empty state.
     var body: some View {
         ScrollView {
-            if items.isEmpty && !hasMore {
-                ContentUnavailableView("No \(category.rawValue)", systemImage: "film.stack")
+            if let pager {
+                if pager.items.isEmpty && !pager.hasMore {
+                    ContentUnavailableView("No \(category.rawValue)", systemImage: "film.stack")
+                }
+                ItemGrid(items: pager.items) { Task { await pager.loadMore() } }
             }
-            ItemGrid(items: items) { Task { await loadMore() } }
         }
-        .task(id: "\(model.libraryVersion)-\(model.playableOnly)") { await reload() }
+        .task(id: "\(model.libraryVersion)-\(model.playableOnly)") {
+            let pager = self.pager ?? makePager()
+            self.pager = pager
+            await pager.reload()
+        }
     }
 
-    /// Loads the first page again.
-    private func reload() async {
-        items = []
-        hasMore = true
-        await loadMore()
-    }
-
-    /// Loads the next page.
-    private func loadMore() async {
-        guard hasMore, let client = model.client else { return }
-        let page = (try? await client.items(in: category, offset: items.count, limit: pageSize, profile: model.profile?.id, playableOnly: model.playableOnly)) ?? []
-        items += page
-        hasMore = page.count == pageSize
+    /// A pager over this category for the current profile and playability filter.
+    private func makePager() -> ItemPager {
+        ItemPager(pageSize: pageSize) { [model, category] offset, limit in
+            guard let client = model.client else { return [] }
+            return (try? await client.items(in: category, offset: offset, limit: limit, profile: model.profile?.id, playableOnly: model.playableOnly)) ?? []
+        }
     }
 }
 

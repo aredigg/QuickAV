@@ -3,9 +3,9 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# SSH host aliases of the UTM test VMs (override in the environment or ~/.ssh/config).
-alpine_vm := env("QS_ALPINE_VM", "dev@192.168.64.5")
-freebsd_vm := env("QS_FREEBSD_VM", "quickav-freebsd")
+# SSH logins of the test machines: the Alpine VM (UTM) and the FreeBSD machine "blackduck" (override in the environment or ~/.ssh/config).
+alpine_vm := env("QUICKAV_ALPINE_VM", "dev@192.168.64.5")
+freebsd_vm := env("QUICKAV_FREEBSD_VM", "quickav@blackduck")
 
 # List the available recipes.
 default:
@@ -40,9 +40,14 @@ check: lint test deny
 test-alpine:
     scripts/vm-test.sh {{alpine_vm}}
 
-# Run the test suite inside the FreeBSD VM (aarch64).
+# Run the test suite on the FreeBSD machine (amd64).
 test-freebsd:
     scripts/vm-test.sh {{freebsd_vm}}
+
+# Run the release server on this Mac (default configuration) for real devices; keeps the Mac awake.
+serve:
+    cd server && cargo build --release -p quickavd
+    caffeinate -is server/target/release/quickavd
 
 # Run the tests on macOS, Alpine and FreeBSD.
 test-all: test test-alpine test-freebsd

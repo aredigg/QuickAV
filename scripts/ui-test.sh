@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Runs the app's UI tests on a simulator against a temporary quickavd with the fixtures.
 #
-# Usage: scripts/ui-test.sh ["Simulator device name"]
+# Usage: scripts/ui-test.sh ["Simulator device name"] [extra xcodebuild arguments...]
+#
+# For example `-only-testing:QuickAVUITests/QuickAVUITests/testSearch` runs one test. Each
+# test may run three minutes at most, so a hang fails the test instead of the whole run.
 #
 # Device names starting with "Apple TV" run the tvOS tests (Top Shelf), all others the
 # iOS/iPadOS tests.
@@ -12,6 +15,7 @@
 set -euo pipefail
 
 device="${1:-iPhone 18 Pro}"
+shift || true
 platform="iOS Simulator"
 [[ "$device" == "Apple TV"* ]] && platform="tvOS Simulator"
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,6 +27,10 @@ mkdir -p "$work/media"
 for name in movie_h264_aac.mp4 vidl_episode.m4v show_episode_hevc.mp4 music_alac.m4a hdr10_8k_hevc_eac3.mp4; do
     cp "$root/server/crates/quickav-media/tests/fixtures/$name" "$work/media/"
 done
+# A 60-second movie for the closing and background tests (the fixtures are 2 s long).
+ffmpeg -v error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440 -t 60 \
+    -c:v h264_videotoolbox -b:v 60k -c:a aac -b:a 32k -metadata title="Long Movie" \
+    -movflags +faststart "$work/media/long_movie.mp4"
 port=$((20000 + RANDOM % 20000))
 printf '{"name": "UI Test", "media": ["%s/media"], "port": %d, "database": "%s/db/library.db", "dlna": false}' \
     "$work" "$port" "$work" > "$work/config.json"
@@ -33,5 +41,6 @@ sleep 1
 results="$root/clients/apple/build/UITests-$(date +%Y%m%d-%H%M%S).xcresult"
 cd "$root/clients/apple"
 TEST_RUNNER_QUICKAV_TEST_SERVER="127.0.0.1:$port" xcodebuild -project QuickAV.xcodeproj -scheme QuickAV \
-    -destination "platform=$platform,name=$device" -resultBundlePath "$results" -quiet test
+    -destination "platform=$platform,name=$device" -resultBundlePath "$results" -quiet \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 180 "$@" test
 echo "results: $results"

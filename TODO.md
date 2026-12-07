@@ -222,6 +222,18 @@ dependencies admitted, and what is still open.
       unlocked"); the app handles `quickav://` links (details, or play/resume) and refreshes
       the shelf when its rows change. `just ui-test-tv` checks the shelf and opening an item
       from it on the Apple TV simulator. Extension logs: category `TopShelf`.
+- [x] Closing and sleeping (Q-LIFE-1): the player saves the position when the app leaves
+      the foreground (with background time on iOS/tvOS) and before Cmd-Q on macOS; in the
+      background the app drops the event connection and on return catches up (PIN unlock
+      re-checked, profiles, home rows, open screens reloaded, events resumed from the last
+      update ID). Fixed: the event stream missed changes after a reconnect when it had not
+      seen an item event yet; a `quickav://` link that launched the app was dropped (task
+      cancelled itself). Tests: `LifecycleTests` (server restarts while "asleep", file
+      added meanwhile, unlock lost) and UI tests `testClosingSavesPosition`,
+      `testReturningFromBackgroundCatchesUp` (iOS, tvOS); `ui-test.sh` generates a 60 s
+      "Long Movie" and limits each test to 3 minutes.
+- [ ] macOS UI tests (incl. `testQuittingSavesPosition`) not run yet: they take over the
+      Mac's screen and need the Accessibility permission for the test runner.
 - [ ] Top Shelf on a real Apple TV: App Group signing with the team, local network access
       from the extension, artwork loading over plain HTTP by the system.
 - [ ] macOS app not yet checked visually (no Screen Recording permission for screenshots).
@@ -244,7 +256,7 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
 
 ## 3. Open / next
 
-### 3.1 Test VMs
+### 3.1 Test machines
 
 - [x] **Alpine 3.25 (aarch64)** at `dev@192.168.64.5` (UTM): `apk add rust cargo rust-clippy
       rustfmt gcc musl-dev sqlite-dev pkgconf rsync` — Rust 1.100.1, SQLite 3.54.1;
@@ -254,9 +266,18 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
       UI tests pass against it (`TEST_RUNNER_QUICKAV_TEST_SERVER=192.168.64.5:9393`).
       Note: an SSDP search from the Mac must go out of the VM bridge (192.168.64.1), not
       the default interface.
-- [ ] **FreeBSD (latest, aarch64)** — not set up yet.
+- [x] **FreeBSD 15.1 (amd64)**, the machine `quickav@blackduck` (10.10.10.19, on the real
+      network, so the Apple devices can use it): `pkg install rust sqlite3 pkgconf rsync` —
+      Rust 1.98.1, SQLite 3.54.1; `just test-freebsd` green (226 tests) on 2026-12-07.
+      Storage: the 16 TB disk (`ada0`, single disk, no redundancy) is the ZFS pool
+      `zstorage` (GPT label `gpt/zstorage0`, ashift 12, lz4, atime off) with the dataset
+      `zstorage/quickav-media` (recordsize 1M) at `/zstorage/quickav-media`, owned by
+      `quickav`. A release `quickavd` runs there under `daemon(8)` (not yet an rc.d
+      service, Phase 5): `~/quickav/run/config.json`, media `/zstorage/quickav-media` plus
+      the test fixtures in `~/quickav/fixtures`, port 9393, DLNA on; found by Bonjour from
+      the Mac.
 
-Setup steps for a VM:
+Setup steps for a new test machine:
 
 1. Install UTM; create an **Alpine Linux (latest, aarch64)** VM and a **FreeBSD (latest,
    aarch64)** VM.
@@ -264,7 +285,7 @@ Setup steps for a VM:
    rsync`; FreeBSD: `pkg install rust rsync`, or rustup for the latest stable), and check that
    `rustc --version` is ≥ 1.88.
 3. Add `Host quickav-alpine` / `Host quickav-freebsd` entries to `~/.ssh/config` (or set
-   `QS_ALPINE_VM` / `QS_FREEBSD_VM`).
+   `QUICKAV_ALPINE_VM` / `QUICKAV_FREEBSD_VM`).
 4. `just test-all` must pass on all three systems.
 
 ### 3.2 Toolchain notes

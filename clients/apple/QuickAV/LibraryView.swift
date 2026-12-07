@@ -54,11 +54,15 @@ struct LibraryView: View {
     }
 
     /// Looks up the item of a pending link and shows it.
+    ///
+    /// The link is cleared only after the lookup: it is this task's `id`, so clearing it
+    /// first would cancel the task (and its request) before the item could be shown.
     private func openPendingLink() async {
         guard let link = model.pendingLink, let client = model.client else { return }
-        model.pendingLink = nil
-        guard let detail = try? await client.item(link.item, profile: model.profile?.id) else { return }
-        opened = OpenedItem(item: detail.item, play: link.play)
+        let detail = try? await client.item(link.item, profile: model.profile?.id)
+        guard !Task.isCancelled else { return }
+        if model.pendingLink == link { model.pendingLink = nil }
+        if let detail { opened = OpenedItem(item: detail.item, play: link.play) }
     }
 
     /// The details of a linked item in their own navigation stack (Menu/Done closes it).

@@ -24,8 +24,9 @@ func playerItem(url: URL, headers: [String: String]) -> AVPlayerItem {
     AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
 }
 
-/// Owns the video player: resumes, saves progress every 10 seconds and when closed, and
-/// marks the item watched at the end.
+/// Owns the video player: resumes, saves progress every 10 seconds, when closed and when
+/// the app leaves the foreground (Home, app switcher, sleep, quit), and marks the item
+/// watched at the end.
 @MainActor
 @Observable
 final class PlaybackController {
@@ -39,6 +40,8 @@ final class PlaybackController {
     @ObservationIgnored private var observer: Any?
     /// The end-of-playback observer token.
     @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
+    /// The controller playing now, for saving when the app quits (macOS).
+    static weak var current: PlaybackController?
 
     /// Prepares playback of a request.
     init(request: PlaybackRequest, model: AppModel) {
@@ -54,6 +57,7 @@ final class PlaybackController {
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.finished() }
         }
+        Self.current = self
     }
 
     /// Starts playing.
@@ -65,11 +69,32 @@ final class PlaybackController {
         player.play()
     }
 
-    /// Saves the position (ignoring the first seconds, which are not worth resuming).
+    /// Saves the position (ignoring the first seconds, which are not worth resuming), with
+    /// background time so it completes even when the app is being suspended.
     private func save(_ seconds: Double) {
         guard seconds.isFinite, seconds > 5 else { return }
         let item = item.id
-        Task { await model.savePosition(seconds, item: item) }
+        let model = model
+        withBackgroundTime("Save playback position") { await model.savePosition(seconds, item: item) }
+    }
+
+    /// Saves the current position now (the app is leaving the foreground).
+    func saveNow() {
+        save(player.currentTime().seconds)
+    }
+
+    /// Saves the current position and waits for it, at most two seconds (the app quits).
+    func finalSave() async {
+        let seconds = player.currentTime().seconds
+        guard seconds.isFinite, seconds > 5 else { return }
+        let item = item.id
+        let model = model
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await model.savePosition(seconds, item: item) }
+            group.addTask { try? await Task.sleep(for: .seconds(2)) }
+            await group.next()
+            group.cancelAll()
+        }
     }
 
     /// Marks the item watched.
@@ -86,6 +111,7 @@ final class PlaybackController {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         observer = nil
         endObserver = nil
+        if Self.current === self { Self.current = nil }
     }
 }
 
@@ -99,6 +125,8 @@ struct PlayerView: View {
     let request: PlaybackRequest
     /// The controller, created when the view appears.
     @State private var controller: PlaybackController?
+    /// Whether the app is in the foreground.
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The system player with a close button where the platform needs one.
     var body: some View {
@@ -118,6 +146,11 @@ struct PlayerView: View {
             controller.start()
         }
         .onDisappear { controller?.stop() }
+        // Home, the app switcher, sleep or quitting may end the app without closing the
+        // player: save as soon as it leaves the foreground.
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { controller?.saveNow() }
+        }
     }
 }
 

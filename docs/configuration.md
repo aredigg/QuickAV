@@ -48,3 +48,19 @@ typo is reported instead of silently ignored.
   files they cannot play.
 - **PIN locks, duplicates and rescans** are managed with the separate `quickav-admin`
   tool, not in this file.
+
+## Trying it on a Mac
+
+To test the apps on real devices without a separate server, run the server on the Mac
+from the repository:
+
+```sh
+just serve
+```
+
+This builds the release server and runs it with the Mac's default configuration file
+(see the table above; without one it serves `~/Movies`). It is wrapped in `caffeinate`,
+so the Mac does not go to sleep while it runs. The first time, macOS asks whether
+`quickavd` may accept incoming connections: allow it, or the devices cannot connect. Stop
+it with Ctrl-C.
+

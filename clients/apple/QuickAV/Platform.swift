@@ -1,5 +1,8 @@
 import Foundation
 import QuickAVKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Facts about the device the app runs on.
 enum Platform {
@@ -66,3 +69,42 @@ extension View {
         #endif
     }
 }
+
+/// Runs `work`, asking the system for extra time when the app is moving to the background,
+/// so a final save reaches the server before the app is suspended (iOS, tvOS). macOS does
+/// not suspend apps, so there it simply runs.
+@MainActor
+func withBackgroundTime(_ name: String, _ work: @escaping @MainActor () async -> Void) {
+    #if canImport(UIKit)
+    let assertion = BackgroundTime(name: name)
+    Task {
+        await work()
+        assertion.end()
+    }
+    #else
+    Task { await work() }
+    #endif
+}
+
+#if canImport(UIKit)
+/// One request for background time; ended when the work is done or the time runs out.
+@MainActor
+private final class BackgroundTime {
+    /// The system's identifier for the request.
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    /// Asks for background time.
+    init(name: String) {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    /// Gives the time back (once).
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+#endif

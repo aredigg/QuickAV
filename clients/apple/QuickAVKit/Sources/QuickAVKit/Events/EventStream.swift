@@ -53,8 +53,10 @@ extension ServerEvent {
 /// Follows a server's change feed (`GET /api/v1/events`) as an `AsyncSequence`.
 ///
 /// Reconnects after failures with growing delays (1 s up to 30 s) and resumes with
-/// `Last-Event-ID`, so no `item` event is missed while the connection was down. The
-/// sequence ends only when the consuming task is cancelled.
+/// `Last-Event-ID`, so no `item` event is missed while the connection was down (device
+/// asleep, server restarting). The position starts at the first `hello` update ID, so
+/// changes are caught up even when none had been seen before the drop. The sequence ends
+/// only when the consuming task is cancelled.
 public struct EventStream: AsyncSequence, Sendable {
     /// The element type.
     public typealias Element = ServerEvent
@@ -96,7 +98,12 @@ public struct EventStream: AsyncSequence, Sendable {
                         var parser = SSEParser()
                         for try await line in bytes.lines(keepingEmpty: true) {
                             guard let message = parser.feed(line: line), let event = ServerEvent(message) else { continue }
-                            if case .item(let sequence, _, _) = event { lastID = sequence }
+                            switch event {
+                            case .item(let sequence, _, _): lastID = sequence
+                            case .hello(let updateId) where lastID == nil: lastID = updateId
+                            case .reset(let updateId): lastID = updateId
+                            default: break
+                            }
                             continuation.yield(event)
                         }
                     } catch {

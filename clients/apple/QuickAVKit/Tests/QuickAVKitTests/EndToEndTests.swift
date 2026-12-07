@@ -1,20 +1,25 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import QuickAVKit
 
 /// The debug build of the server, when it exists.
 let serverBinary = repositoryRoot.appending(path: "server/target/debug/quickavd")
 
-/// A running `quickavd` with a temporary library, stopped when the test ends.
+/// A running `quickavd` with a temporary library, stopped when the test ends. It can be
+/// stopped and started again on the same port and database, as when a server restarts
+/// while a device sleeps.
 final class RunningServer: Sendable {
-    /// The server process.
-    let process: Process
+    /// The server process, while running.
+    private let process = Mutex<Process?>(nil)
     /// The base URL.
     let url: URL
     /// The media folder (to add files).
     let media: URL
     /// The temporary directory.
     let directory: URL
+    /// The configuration file.
+    private let config: URL
 
     /// Starts the server with the given fixtures and waits for its ready line.
     init(fixtures: [String]) async throws {
@@ -25,24 +30,39 @@ final class RunningServer: Sendable {
             try FileManager.default.copyItem(at: Self.fixtureFile(name), to: media.appending(path: name))
         }
         let port = Int.random(in: 20_000..<40_000)
-        let config = directory.appending(path: "config.json")
+        config = directory.appending(path: "config.json")
         let json = #"{"name": "E2E", "media": ["\#(media.path)"], "port": \#(port), "database": "\#(directory.path)/db/library.db", "dlna": false}"#
         try Data(json.utf8).write(to: config)
-        process = Process()
+        url = URL(string: "http://127.0.0.1:\(port)")!
+        try await start()
+    }
+
+    /// Starts the server process and waits until it is ready (startup scan included).
+    func start() async throws {
+        let process = Process()
         process.executableURL = serverBinary
         process.arguments = ["--config", config.path]
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
-        url = URL(string: "http://127.0.0.1:\(port)")!
-        // The ready line is printed once startup (including the scan) is complete.
+        self.process.withLock { $0 = process }
         var line = Data()
         for try await byte in output.fileHandleForReading.bytes {
             if byte == UInt8(ascii: "\n") { break }
             line.append(byte)
         }
         #expect(String(decoding: line, as: UTF8.self).contains("ready"))
+    }
+
+    /// Stops the server process (the files and database stay).
+    func stop() {
+        let running = process.withLock { process in
+            defer { process = nil }
+            return process
+        }
+        running?.terminate()
+        running?.waitUntilExit()
     }
 
     /// The path of a server media fixture.
@@ -52,8 +72,7 @@ final class RunningServer: Sendable {
 
     /// Stops the server and removes the temporary files.
     deinit {
-        process.terminate()
-        process.waitUntilExit()
+        stop()
         try? FileManager.default.removeItem(at: directory)
     }
 }

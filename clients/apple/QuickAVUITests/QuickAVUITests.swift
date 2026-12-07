@@ -78,16 +78,18 @@ final class QuickAVUITests: XCTestCase {
         snapshot("search", app)
     }
 
-    #else
+    #endif
+
+    #if os(tvOS)
     /// Top Shelf: a started movie appears on the home screen above QuickAV, and selecting
     /// it opens its details in the app (through a `quickav://` link).
     @MainActor
     func testTopShelf() async throws {
         let app = try launch()
         XCTAssertTrue(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15))
-        try await setPosition(1, of: "Test Movie", profile: "UITest")
+        try await setPosition(1, of: "Test Movie")
         // Leave the shared server as it was, so other tests see "Play" again.
-        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Test Movie", profile: "UITest") }
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Test Movie") }
 
         // On the home screen, focus QuickAV in the top row to show its Top Shelf. The home
         // screen (HeadBoard) cannot be queried by XCTest, so it is driven by position: on the
@@ -109,6 +111,122 @@ final class QuickAVUITests: XCTestCase {
         sleep(1)  // Let the cover's transition finish before the screenshot.
         snapshot("opened from top shelf", app)
     }
+    #endif
+
+    // MARK: Closing and sleeping
+
+    #if os(iOS) || os(tvOS)
+    /// Home during playback, then the app is killed (swiped away, or the system ends it in
+    /// the background): the position is saved when the app leaves the foreground, later
+    /// than the last periodic (10-second) save. Also opens the item with a link that
+    /// launches the app (`open` restarts it).
+    @MainActor
+    func testClosingSavesPosition() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try await setPosition(0, of: "Long Movie")
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
+        let item = try await itemID("Long Movie")
+
+        app.open(URL(string: "quickav://item/\(item)?play=1")!)
+        // The periodic save at 10 s shows that playback is running; 4 s later, Home.
+        let periodic = try await waitForPosition(of: "Long Movie", atLeast: 10, timeout: 40)
+        sleep(4)
+        snapshot("playing", app)
+        pressHome()
+        sleep(3)
+        app.terminate()
+
+        let saved = try await position(of: "Long Movie")
+        XCTAssertGreaterThanOrEqual(saved, periodic + 2, "saved on leaving the foreground")
+
+        // Started again, the item offers to resume.
+        app.launch()
+        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home after relaunch")
+        app.open(URL(string: "quickav://item/\(item)")!)
+        try check(app.buttons["Resume"].waitForExistence(timeout: 15), "Resume after relaunch")
+        snapshot("resume after relaunch", app)
+    }
+
+    /// The app is in the background (or the device asleep) while another device watches:
+    /// back in the foreground, the open screen shows the new state.
+    @MainActor
+    func testReturningFromBackgroundCatchesUp() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try await setPosition(0, of: "Long Movie")
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
+        let item = try await itemID("Long Movie")
+        app.open(URL(string: "quickav://item/\(item)")!)
+        try check(app.buttons["Play"].waitForExistence(timeout: 15), "details with Play")
+
+        pressHome()
+        sleep(5)
+        try await setPosition(20, of: "Long Movie")
+        app.activate()
+        try check(app.buttons["Resume"].waitForExistence(timeout: 10), "Resume after returning")
+        snapshot("after background", app)
+    }
+
+    /// Presses the Home button (Siri Remote on Apple TV).
+    @MainActor
+    private func pressHome() {
+        #if os(tvOS)
+        XCUIRemote.shared.press(.home)
+        #else
+        XCUIDevice.shared.press(.home)
+        #endif
+    }
+    #endif
+
+    #if os(macOS)
+    /// Quitting with Cmd-Q during playback saves the position before the app exits.
+    @MainActor
+    func testQuittingSavesPosition() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try await setPosition(0, of: "Long Movie")
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
+        let item = try await itemID("Long Movie")
+
+        app.open(URL(string: "quickav://item/\(item)?play=1")!)
+        let periodic = try await waitForPosition(of: "Long Movie", atLeast: 10, timeout: 40)
+        sleep(4)
+        app.typeKey("q", modifierFlags: .command)
+        try check(app.wait(for: .notRunning, timeout: 10), "quit")
+        let saved = try await position(of: "Long Movie")
+        XCTAssertGreaterThanOrEqual(saved, periodic + 2, "saved before quitting")
+    }
+    #endif
+
+    /// A step that later steps depend on: records a failure and ends the test by throwing
+    /// (`continueAfterFailure = false` cannot stop async tests).
+    private func check(_ condition: Bool, _ step: String) throws {
+        struct StepFailed: Error, CustomStringConvertible {
+            /// The step.
+            let description: String
+        }
+        if !condition { throw StepFailed(description: "step failed: \(step)") }
+    }
+
+    /// Waits until the server has a position of at least `seconds` for the item, and
+    /// returns it.
+    @MainActor
+    private func waitForPosition(of title: String, atLeast seconds: Double, timeout: Double) async throws -> Double {
+        let deadline = Date.now.addingTimeInterval(timeout)
+        while Date.now < deadline {
+            let current = try await position(of: title)
+            if current >= seconds { return current }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        try check(false, "position of \(title) reached \(seconds) s")
+        return 0
+    }
+
+    // MARK: Server helpers
 
     /// Saves a screenshot of the whole screen (outside the app) in the test results.
     @MainActor
@@ -119,30 +237,66 @@ final class QuickAVUITests: XCTestCase {
         add(attachment)
     }
 
-    /// Sets a profile's playback position for an item through the server's API (a position
-    /// above zero puts it in Continue Watching).
+    /// A list entry with an ID and a name or title.
+    private struct Entry: Decodable {
+        /// The ID.
+        let id: Int
+        /// A profile's name.
+        let name: String?
+        /// An item's title.
+        let title: String?
+    }
+
+    /// The server's API base URL.
     @MainActor
-    private func setPosition(_ seconds: Double, of title: String, profile name: String) async throws {
-        let base = try XCTUnwrap(URL(string: "http://\(try XCTUnwrap(server))/api/v1/"))
-        /// A list entry with an ID and a name or title.
-        struct Entry: Decodable {
-            /// The ID.
-            let id: Int
-            /// A profile's name.
-            let name: String?
-            /// An item's title.
-            let title: String?
-        }
-        let (profiles, _) = try await URLSession.shared.data(from: base.appending(path: "profiles"))
-        let profile = try XCTUnwrap(try JSONDecoder().decode([Entry].self, from: profiles).first { $0.name == name })
-        let (found, _) = try await URLSession.shared.data(from: base.appending(path: "search").appending(queryItems: [URLQueryItem(name: "q", value: title)]))
-        let item = try XCTUnwrap(try JSONDecoder().decode([Entry].self, from: found).first { $0.title == title })
-        var request = URLRequest(url: base.appending(path: "profiles/\(profile.id)/items/\(item.id)/state"))
+    private func api() throws -> URL {
+        try XCTUnwrap(URL(string: "http://\(try XCTUnwrap(server))/api/v1/"))
+    }
+
+    /// The ID of the item with this title.
+    @MainActor
+    private func itemID(_ title: String) async throws -> Int {
+        let url = try api().appending(path: "search").appending(queryItems: [URLQueryItem(name: "q", value: title)])
+        let (data, _) = try await URLSession.shared.data(from: url)
+        return try XCTUnwrap(try JSONDecoder().decode([Entry].self, from: data).first { $0.title == title }).id
+    }
+
+    /// The ID of the test profile (created by `launch()`).
+    @MainActor
+    private func profileID(_ name: String = "UITest") async throws -> Int {
+        let (data, _) = try await URLSession.shared.data(from: try api().appending(path: "profiles"))
+        return try XCTUnwrap(try JSONDecoder().decode([Entry].self, from: data).first { $0.name == name }).id
+    }
+
+    /// The URL of the test profile's state for an item.
+    @MainActor
+    private func stateURL(_ title: String) async throws -> URL {
+        let profile = try await profileID()
+        let item = try await itemID(title)
+        return try api().appending(path: "profiles/\(profile)/items/\(item)/state")
+    }
+
+    /// Sets the test profile's playback position for an item through the server's API (a
+    /// position above zero puts it in Continue Watching).
+    @MainActor
+    private func setPosition(_ seconds: Double, of title: String) async throws {
+        var request = URLRequest(url: try await stateURL(title))
         request.httpMethod = "PUT"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(#"{"positionSeconds": \#(seconds), "watched": false}"#.utf8)
         let (_, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
-    #endif
+
+    /// The test profile's saved playback position for an item.
+    @MainActor
+    private func position(of title: String) async throws -> Double {
+        /// The part of the state that matters here.
+        struct State: Decodable {
+            /// Resume position in seconds.
+            let positionSeconds: Double
+        }
+        let (data, _) = try await URLSession.shared.data(from: try await stateURL(title))
+        return try JSONDecoder().decode(State.self, from: data).positionSeconds
+    }
 }

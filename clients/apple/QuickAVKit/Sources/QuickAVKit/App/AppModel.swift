@@ -73,6 +73,10 @@ public final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     /// The task following the event feed.
     @ObservationIgnored private var eventTask: Task<Void, Never>?
+    /// The last library update ID seen on the event feed, to resume from after `suspend()`.
+    @ObservationIgnored private var eventCursor: Int?
+    /// Whether the event feed has said `hello` since connecting (later ones are reconnects).
+    @ObservationIgnored private var greeted = false
     /// The key of the playable-only preference.
     private static let playableOnlyKey = "quickav.playableOnly"
 
@@ -153,6 +157,8 @@ public final class AppModel {
     public func connect(to url: URL, profileID: Int?) async {
         phase = .connecting
         eventTask?.cancel()
+        eventCursor = nil
+        greeted = false
         discovery.stop()
         let probe = APIClient(baseURL: url, urlSession: urlSession)
         do {
@@ -218,6 +224,37 @@ public final class AppModel {
         await refreshHome()
     }
 
+    /// Stops following the server's events while the app is in the background or the
+    /// device sleeps (the connection would be cut anyway); `resume()` picks up from here.
+    public func suspend() {
+        eventTask?.cancel()
+        eventTask = nil
+    }
+
+    /// Brings the app up to date after `suspend()` (or a long sleep): checks the PIN unlock
+    /// (a restarted server forgets it, and it expires after 24 hours), reloads profiles and
+    /// the home rows, tells open screens to reload, and follows the events again from where
+    /// they stopped. The capability session is renewed on demand by `APIClient`. When the
+    /// server cannot be reached, the event stream keeps retrying in the background.
+    public func resume() async {
+        guard let client, let server, phase == .ready || phase == .choosingProfile else { return }
+        if let current = try? await client.serverInfo() {
+            info = current
+            if !current.unlocked, await client.currentUnlockToken != nil {
+                keychain.remove(current.id)
+                await client.setUnlockToken(nil)
+            }
+            unlocked = current.unlocked
+        }
+        await handle(.profiles)
+        if eventTask == nil {
+            greeted = false  // This refresh covers the new connection's `hello`.
+            followEvents(url: server.url)
+        }
+        libraryVersion += 1
+        await refreshHome()
+    }
+
     /// Goes back to the profile picker.
     public func switchProfile() {
         phase = .choosingProfile
@@ -267,7 +304,7 @@ public final class AppModel {
 
     /// Follows the server's event feed, reloading what changed.
     private func followEvents(url: URL) {
-        let stream = EventStream(baseURL: url, urlSession: urlSession)
+        let stream = EventStream(baseURL: url, resumeAfter: eventCursor, urlSession: urlSession)
         eventTask = Task { [weak self] in
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
@@ -279,9 +316,20 @@ public final class AppModel {
     /// Reacts to one server event.
     func handle(_ event: ServerEvent) async {
         switch event {
-        case .hello:
-            break
-        case .item, .reset:
+        case .hello(let updateId):
+            eventCursor = eventCursor ?? updateId
+            // A reconnect: item changes are replayed, but profile state is not.
+            if greeted {
+                libraryVersion += 1
+                await refreshHome()
+            }
+            greeted = true
+        case .item(let sequence, _, _):
+            eventCursor = sequence
+            libraryVersion += 1
+            await refreshHome()
+        case .reset(let updateId):
+            eventCursor = updateId
             libraryVersion += 1
             await refreshHome()
         case .codecs:

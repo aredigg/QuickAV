@@ -13,9 +13,9 @@ use crate::codec_config::{
 use crate::error::Result;
 
 /// Size of the fixed fields of a visual sample entry before its child boxes.
-const VISUAL_ENTRY_LEN: usize = 78;
+pub(crate) const VISUAL_ENTRY_LEN: usize = 78;
 /// Size of the fixed fields of a version-0 audio sample entry before its child boxes.
-const AUDIO_ENTRY_LEN: usize = 28;
+pub(crate) const AUDIO_ENTRY_LEN: usize = 28;
 
 /// The media type of a track, from its `hdlr` handler type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

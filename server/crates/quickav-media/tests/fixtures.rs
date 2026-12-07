@@ -262,6 +262,24 @@ fn movie_two_audio() {
     assert_eq!(subtitles, [Some("eng".to_owned())]);
 }
 
+/// AV1 video (made with SVT-AV1 on the Alpine VM) with AAC: an untagged standalone clip.
+#[test]
+fn av1_aac() {
+    let info = probe("av1_aac.mp4");
+    assert_eq!(info.metadata.title.as_deref(), Some("AV1 Clip"));
+    assert_eq!(info.category(), Some(Category::Standalone));
+    let video = info.video_tracks().next().unwrap();
+    assert!(
+        video.codec_string().as_str().starts_with("av01.0."),
+        "{}",
+        video.codec_string().as_str()
+    );
+    assert_eq!((video.width, video.height), (320, 180));
+    assert_eq!(video.frame_rate, FrameRate::new(24, 1));
+    let audio = info.audio_tracks().next().unwrap();
+    assert_eq!(audio.codec_string().as_str(), "mp4a.40.2");
+}
+
 #[test]
 fn audio_only_codecs() {
     let cases = [

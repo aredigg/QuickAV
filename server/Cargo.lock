@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-admin"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "quickav-core",
  "quickav-library",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-api"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "quickav-core",
  "quickav-http",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-core"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-dlna"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "quickav-core",
  "quickav-http",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-http"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "socket2",
  "tempfile",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-library"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "notify",
  "quickav-core",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-mdns"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "quickav-core",
  "socket2",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-media"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "proptest",
  "quickav-core",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "quickav-server"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "quickav-api",
  "quickav-core",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "quickavd"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "quickav-core",
  "quickav-server",

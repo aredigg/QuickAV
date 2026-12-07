@@ -18,6 +18,7 @@ mod error;
 mod fragments;
 mod genres;
 mod ilst;
+mod integrity;
 mod probe;
 #[cfg(test)]
 mod robustness;
@@ -29,5 +30,6 @@ mod testutil;
 mod track;
 
 pub use error::{ProbeError, Result};
+pub use integrity::VerifyError;
 pub use probe::{Probe, ProbeLimits, Probed};
 pub use source::ReadAt;

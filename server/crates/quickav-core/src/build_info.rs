@@ -14,7 +14,7 @@ pub const DAEMON_NAME: &str = "quickavd";
 /// time.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Returns the product name followed by the version, e.g. `"QuickAV 0.1.0"`.
+/// Returns the product name followed by the version, e.g. `"QuickAV 0.5.0"`.
 ///
 /// Used wherever a human-readable product identifier is needed, such as `--version` output.
 #[must_use]

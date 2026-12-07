@@ -125,6 +125,17 @@ ff -f lavfi -i "$(video 320x180 24)" -f lavfi -i "$(tone)" -f lavfi -i "sine=f=6
    -disposition:a:0 default -disposition:a:1 0 \
    -metadata title="Two Languages" "$out/movie_two_audio.mp4"
 
+# 10. AV1 + AAC. The Mac's ffmpeg has no AV1 encoder, so this file is made where one exists
+#     (the Alpine VM: `apk add ffmpeg` from community, decision Q-TEST-3); elsewhere the
+#     committed file is kept.
+if ffmpeg -hide_banner -encoders 2>/dev/null | grep libsvtav1 >/dev/null; then  # not -q: pipefail
+    ff -f lavfi -i "$(video 320x180 24)" -f lavfi -i "$(tone)" -map 0 -map 1 \
+       -c:v libsvtav1 -preset 12 -crf 50 -pix_fmt yuv420p -c:a aac -b:a 64k -ac 2 \
+       -metadata title="AV1 Clip" "$out/av1_aac.mp4"
+else
+    echo "make.sh: no AV1 encoder here; keeping the committed av1_aac.mp4" >&2
+fi
+
 # 8. Not an MP4 at all.
 printf 'This is not an MP4 file.\n' > "$out/not_mp4.txt"
 

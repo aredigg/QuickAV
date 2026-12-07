@@ -142,8 +142,25 @@ impl SampleTable {
     #[must_use]
     pub(crate) fn locations(&self, limit: usize) -> Vec<(u64, u32, u64)> {
         let mut out = Vec::new();
-        let mut sample = 0_usize;
-        let total = self.sample_count as usize;
+        let _ = self.visit_locations(|offset, size| {
+            if out.len() >= limit {
+                return std::ops::ControlFlow::Break(());
+            }
+            out.push((offset, size, 0));
+            std::ops::ControlFlow::Continue(())
+        });
+        self.with_times(out)
+    }
+
+    /// Calls `visit` with `(file offset, size)` of each sample in order, without building a
+    /// list (a long film has millions of samples). Stops early when `visit` breaks. Returns
+    /// how many samples were located; fewer than `sample_count` means the chunk tables do
+    /// not cover all samples.
+    pub(crate) fn visit_locations<B>(
+        &self,
+        mut visit: impl FnMut(u64, u32) -> std::ops::ControlFlow<B>,
+    ) -> std::ops::ControlFlow<B, u32> {
+        let mut sample = 0_u32;
         for (chunk_index, &chunk_offset) in self.chunk_offsets.iter().enumerate() {
             let chunk_number = u32::try_from(chunk_index + 1).unwrap_or(u32::MAX);
             let per_chunk = self
@@ -154,21 +171,21 @@ impl SampleTable {
                 .map_or(0, |&(_, per_chunk)| per_chunk);
             let mut offset = chunk_offset;
             for _ in 0..per_chunk {
-                if sample >= total || out.len() >= limit {
-                    return self.with_times(out);
+                if sample >= self.sample_count {
+                    return std::ops::ControlFlow::Continue(sample);
                 }
                 let size = self
                     .constant_size
-                    .or_else(|| self.sizes.get(sample).copied());
+                    .or_else(|| self.sizes.get(sample as usize).copied());
                 let Some(size) = size else {
-                    return self.with_times(out);
+                    return std::ops::ControlFlow::Continue(sample);
                 };
-                out.push((offset, size, 0));
+                visit(offset, size)?;
                 offset = offset.saturating_add(u64::from(size));
                 sample += 1;
             }
         }
-        self.with_times(out)
+        std::ops::ControlFlow::Continue(sample)
     }
 
     /// Fills in the start time of each located sample from the time-to-sample table.

@@ -61,6 +61,8 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-17 | Q-UX-31 | Artwork: a movie's embedded artwork is its poster. For shows, the first episode's artwork in each season is the season poster and each episode shows its own. For channels, the first episode's artwork is the channel poster. Background images are separate files beside the media (the one exception to embedded-only metadata), for shows, channels, movies and music (§3.4). |
 | 2026-12-17 | Q-UX-32 | Layout B follows Apple's Computers app on Apple TV, with the same screens and flow as layout A (§2.1). |
 | 2026-12-17 | Q-UX-33 | The frames ("Last", and 5 minutes into episodes) are taken by the app from the stream and cached on the device; profile emoji are stored on the server (§5.1, §4.2). |
+| 2026-12-17 | Q-UX-34 | Background image names: `background.jpg`/`.webp` in a show's, channel's, album's or artist's folder; for a movie, its file name plus `.background` (`Heat (1995).background.jpg`). The import folder brings them along (§3.4). |
+| 2026-12-17 | Q-UX-35 | A show's poster is the first episode's artwork: files cannot tell a season poster from episode artwork, so they are treated as the same. The category symbols stay, to be judged on screen (§3.3, §3.4). |
 
 ---
 
@@ -156,7 +158,7 @@ Shown on every screen of the library (Q-UX-21). From left to right:
   while looking for servers). ❌ (today: sentences such as "Looking for QuickAV servers…")
 - Errors are short and say what to do, not why it happened. ❌
 
-Category symbols (in use today ✅; ❓ Q-UX-T4: keep them?):
+Category symbols (in use today ✅; kept, to be judged on screen, Q-UX-35):
 
 | Category | SF Symbol |
 |---|---|
@@ -174,25 +176,23 @@ Category symbols (in use today ✅; ❓ Q-UX-T4: keep them?):
 
 | Where | Poster (embedded artwork) | Background image (file) |
 |---|---|---|
-| Movie | The movie's artwork | ❓ Q-UX-A1 |
-| Show | The first season's poster (❓ Q-UX-A2) | `background.jpg`/`.webp` in the show's folder |
+| Movie | The movie's artwork | `<movie name>.background.jpg`/`.webp` beside the movie |
+| Show | The first episode's artwork (Q-UX-35) | `background.jpg`/`.webp` in the show's folder |
 | Season | The first episode's artwork in the season | (the show's) |
 | Episode | Its own artwork, plus the frame 5 minutes in for rows | (the show's) |
 | Channel | The first episode's artwork | `background.jpg`/`.webp` in the channel's folder |
-| Music | The album's artwork (as today) | ❓ Q-UX-A1 (album or artist folder) |
+| Music | The album's artwork (as today) | `background.jpg`/`.webp` in the album's folder; in the artist's folder for the artist |
 
 - Background images are JPEG or WebP files beside the media: the one exception to
   embedded-only metadata (Q-MEDIA-2c in `Implementation.md`). The server finds them while
   scanning and serves them; nothing else beside the media is read. ❌
-- ❓ Q-UX-A1: Movies are files directly in `Movies/`, so a folder-level file does not work
-  for them. Proposal: a file with the movie's name plus `.background`, for example
-  `Movies/Heat (1995).background.jpg`. For music: `background.jpg` in the album's folder,
-  and in the artist's folder for the artist.
-- ❓ Q-UX-A2: The show's poster: the first season's poster, or the first episode's artwork
-  overall (the same in most cases)?
-- ❓ Q-UX-A3: The import folder deletes everything that is not MP4. Should it import
-  background images too (placed by the same naming), or are they put straight into the
-  media folders?
+- Artwork in files cannot say whether it is a season poster or an episode picture, so the
+  first episode's artwork serves as both (Q-UX-35).
+- The import folder brings background images along (Q-UX-34, Q-IMP-6 in
+  `Implementation.md`): an image named after a media file
+  (`<name>.background.jpg`/`.webp`) goes where that file goes; a `background.jpg`/`.webp`
+  in a folder inside `Import` goes to the show, channel or album that the media in the same
+  folder is sorted into. Other images are deleted like any other file that is not MP4. ❌
 
 ## 4. Getting started
 

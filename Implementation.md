@@ -104,6 +104,7 @@ words) is in [`Design.md`](Design.md), with its own decisions (Q-UX-…).
 | 2026-12-17 | Q-STATE-3 | Profiles get an `emoji` field on the server (all devices show the same); existing profiles get a random one. |
 | 2026-12-17 | Q-LIB-13 | Season and channel posters are the embedded artwork of their first episode (episode number, then release date); the API exposes them so the apps need no extra requests. |
 | 2026-12-17 | Q-API-8 | List sorting and filters (release date, genre, 4K, HDR incl. Dolby Vision, people, unwatched, favourites, decade, reverse) are done by the server as query parameters, so paging stays correct. |
+| 2026-12-17 | Q-IMP-6 | The import folder keeps background images (Q-MEDIA-2c) named for what they belong to: `<media name>.background.jpg`/`.webp` moves with that media file; `background.jpg`/`.webp` in a folder inside `Import` moves to the folder its media is sorted into (show, channel, album). Other non-MP4 files are still deleted (Q-IMP-3). |
 
 ---
 

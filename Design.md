@@ -6,7 +6,7 @@ This document covers how the QuickAV apps look and behave: screens, layouts, nav
 icons and words. How they are built (QuickAVKit, the API, models, tests) is in
 [`Implementation.md`](Implementation.md); progress is logged in [`TODO.md`](TODO.md).
 
-Status: **v3 — layout A and the category screens answered 2026-12-17** (layout B next). The first pass of the apps (Phase 3) works,
+Status: **v4 — layouts A and B, Movies, Shows and Channels described 2026-12-17.** Next: the detail page, then Music. The first pass of the apps (Phase 3) works,
 but it does not follow this design yet. Each item says how far it has come:
 
 | Mark | Meaning |
@@ -55,6 +55,12 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-17 | Q-UX-25 | Shows: the same grid and card size as Movies. A show opens straight to its page: the next episode (the first not played) at the top, a long row with every episode not yet played (each with a frame 5 minutes in), and the seasons. A background image from the server, when there is one (JPEG or WebP), fills the whole background (§5.4.2). |
 | 2026-12-17 | Q-UX-26 | Channels: like Shows, but without seasons; the page shows the next 10 episodes not yet played (§5.4.3). |
 | 2026-12-17 | Q-UX-27 | Standalone stays as it is for now. Music and the detail page are designed later, after the groundwork for layout B (§5.4.4, §5.5). |
+| 2026-12-17 | Q-UX-28 | Sort and filter choices are kept on the device. "Date" is the release date in the file's metadata. Filters: genre, 4K, HDR (includes Dolby Vision), people, unwatched, favourites, decade — kept simple (§5.4.1). |
+| 2026-12-17 | Q-UX-29 | Choosing an episode in a row plays it. With everything played there is no next episode. A watched/unwatched toggle sits at the start of every show, season, channel and episode view (§5.4.2). |
+| 2026-12-17 | Q-UX-30 | A season opens its full episode list; a channel has "All episodes". The sort and filter button is on the Shows and Channels grids, a season, and "All episodes". "Next" goes by episode number, then by release date when the number is missing or equal (§5.4.2, §5.4.3). |
+| 2026-12-17 | Q-UX-31 | Artwork: a movie's embedded artwork is its poster. For shows, the first episode's artwork in each season is the season poster and each episode shows its own. For channels, the first episode's artwork is the channel poster. Background images are separate files beside the media (the one exception to embedded-only metadata), for shows, channels, movies and music (§3.4). |
+| 2026-12-17 | Q-UX-32 | Layout B follows Apple's Computers app on Apple TV, with the same screens and flow as layout A (§2.1). |
+| 2026-12-17 | Q-UX-33 | The frames ("Last", and 5 minutes into episodes) are taken by the app from the stream and cached on the device; profile emoji are stored on the server (§5.1, §4.2). |
 
 ---
 
@@ -80,8 +86,33 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 - The layout follows the shape of the display or window (width ≥ height → B), not the
   device type. Turning a phone switches between A and B. ❌
 - A and B show the same screens, tiles and bar items, arranged for the shape. ❌
-- ❓ Q-UX-B1: Layout B in detail (tile columns, where the bar goes, tvOS focus) — to be
-  described next.
+
+### 2.1 Layout B (Q-UX-32)
+
+The model is Apple's **Computers** app on Apple TV (the system's own look on each OS 27),
+with the same screens and the same flow as layout A: server → profile → Home → category →
+show/channel page → player. ❌
+
+- **Bar:** Home, Current/Last and Search as tabs at the top (Apple TV, iPad, a phone held
+  sideways); on the Mac in the window's toolbar. The top-right buttons (§3.2) stay at the
+  right of the same bar.
+- **Tiles:** in a grid instead of one per row. The server, profile and category tiles keep
+  16:9 and their size steps down as the width grows: 2 columns on a phone held sideways, 3
+  on iPad and Mac, 4 to 5 on Apple TV.
+- **Home:** the Current/Last tile is a wide band across the top (the playback, frame or
+  artwork, with the name over its lower-left corner), and the category tiles one row
+  below it.
+- **Grids** (Movies, Shows, Channels, Standalone): as many poster columns as fit, with the
+  title and the year · genre · length line below each.
+- **Show and channel pages:** the background image fills the whole screen; the next
+  episode sits on the left over it, with play and the watched toggle; below, the row of
+  unplayed episodes scrolls sideways, then the seasons (or "All episodes").
+- **Apple TV:** focus moves between tiles and rows; the focused tile lifts (the system's
+  card effect). Long press opens the menus (rename, delete).
+- **Mac:** pointer hover highlights a tile; icons at the right of names where Apple TV
+  uses a long press.
+- ❓ Q-UX-B2: To be judged on screen once built; column counts and sizes are first
+  proposals.
 
 ## 3. Common elements
 
@@ -139,6 +170,30 @@ Category symbols (in use today ✅; ❓ Q-UX-T4: keep them?):
 | Server | `server.rack` |
 | Profile | `person.crop.circle.fill` |
 
+### 3.4 Artwork (Q-UX-31)
+
+| Where | Poster (embedded artwork) | Background image (file) |
+|---|---|---|
+| Movie | The movie's artwork | ❓ Q-UX-A1 |
+| Show | The first season's poster (❓ Q-UX-A2) | `background.jpg`/`.webp` in the show's folder |
+| Season | The first episode's artwork in the season | (the show's) |
+| Episode | Its own artwork, plus the frame 5 minutes in for rows | (the show's) |
+| Channel | The first episode's artwork | `background.jpg`/`.webp` in the channel's folder |
+| Music | The album's artwork (as today) | ❓ Q-UX-A1 (album or artist folder) |
+
+- Background images are JPEG or WebP files beside the media: the one exception to
+  embedded-only metadata (Q-MEDIA-2c in `Implementation.md`). The server finds them while
+  scanning and serves them; nothing else beside the media is read. ❌
+- ❓ Q-UX-A1: Movies are files directly in `Movies/`, so a folder-level file does not work
+  for them. Proposal: a file with the movie's name plus `.background`, for example
+  `Movies/Heat (1995).background.jpg`. For music: `background.jpg` in the album's folder,
+  and in the artist's folder for the artist.
+- ❓ Q-UX-A2: The show's poster: the first season's poster, or the first episode's artwork
+  overall (the same in most cases)?
+- ❓ Q-UX-A3: The import folder deletes everything that is not MP4. Should it import
+  background images too (placed by the same naming), or are they put straight into the
+  media folders?
+
 ## 4. Getting started
 
 The order on first start: server → profile → home. Later starts go straight to Home, on
@@ -177,9 +232,8 @@ Shown after choosing a server, or from the profile button (§3.2).
   - Mac: rename (`pencil`) and delete (`trash`) icons at the right of the name.
 - No greeting or question as the title. ❌
 - Choosing a tile goes to Home. ✅
-- ❓ Q-UX-P6 (technical): the emoji is stored with the profile on the server, so every
-  device shows the same one (needs an `emoji` field in the API, `Implementation.md`).
-  Proposed: yes. Existing profiles get a random one.
+- The emoji is stored with the profile on the server, so every device shows the same one;
+  existing profiles get a random one (Q-UX-33, Q-STATE-3 in `Implementation.md`). ❌
 
 ## 5. Library
 
@@ -213,8 +267,8 @@ Movies
 - No rows: Continue Watching, Up Next and Recently Added are dropped for now; some may
   return later (Q-UX-14). ❌
 - No title greeting ("Hi, name"). ❌ (today: "Hi, name")
-- ❓ Q-UX-H6 (technical): the frame for "Last" is taken by the app from the stream at the
-  saved position (no server change, no transcoding) and kept on the device.
+- The frame for "Last" is taken by the app from the stream at the saved position (no
+  server change, no transcoding) and kept on the device (Q-UX-33). ❌
 
 ### 5.2 Top-right buttons
 
@@ -245,51 +299,46 @@ listed (Q-UX-15). ❌
 - Sorted by title by default (using the sort title where the file has one). ✅ (the
   server already lists categories by their sort key)
 - A sort and filter button (`line.3.horizontal.decrease.circle`) next to the top-right
-  buttons opens a system menu: ❌
-  - Sort: Title, Date; Reverse.
-  - Filter: Genre (the genres in the library), 4K, People, and more.
-  - The choice is shown by the button (filled while a filter is on) and kept per
-    category on the device (❓ Q-UX-C3: or per profile on the server?).
-- ❓ Q-UX-C4: Which date: release date (year/date tag), date added to the library, or both?
-- ❓ Q-UX-C5: Which filters besides genre, 4K and people? Proposals: HDR, Dolby Vision,
-  unwatched, favourites, decade.
-- ❓ Q-UX-C6 (technical): "people" (cast, directors, writers) are not read today. They
-  are in the `iTunMOVI` tag (a property list). Reading it in the server, and showing the
-  people on the detail page too, is proposed.
+  buttons opens a system menu (Q-UX-28): ❌
+  - Sort: Title, Date (the release date in the file's metadata); Reverse.
+  - Filter: Genre (the genres in the library), 4K, HDR (includes Dolby Vision), People,
+    Unwatched, Favourites, Decade.
+  - The button is filled while a filter is on. Choices are kept per category on the
+    device.
+- People (cast, directors, writers) come from the file's `iTunMOVI` tag, read by the
+  server when it scans a file (Q-MEDIA-6 in `Implementation.md`); the detail page will
+  show them too. ❌
 
 #### 5.4.2 Shows (Q-UX-25)
 
 - A grid with the same cards as Movies (not bigger): the show's artwork, its name, and
   below it the year · genre. ❌ (today: larger tiles, then season and episode lists)
 - Choosing a show opens the **show page** straight away: ❌
-  1. **Next episode** at the top: the first episode not yet played, large, with a play
-     button (resume if started).
-  2. Below it, one long horizontal row with every episode not yet played, in order (across
-     seasons), as in the Apple TV app: each with a frame 5 minutes into the episode, the
-     episode code (`S2 E4`), title and length, and a progress bar if started.
-  3. The seasons, each opening its list of episodes in the same style.
-  - With a background image from the server, it fills the whole background behind the
-    page (dimmed under the text). Otherwise the system background.
-- ❓ Q-UX-C7: Choosing an episode in the row: play straight away (as the Apple TV app) or
-  open its detail page?
-- ❓ Q-UX-C8: When every episode has been played: no "next episode", or offer the first
-  one again?
-- ❓ Q-UX-C9 (technical, conflicts with Q-MEDIA-2): today only embedded tags are read, no
-  files beside the media. A background image is such a file. Proposal: a `background.jpg`
-  or `background.webp` in the show's folder (the one the import folder sorts into,
-  `Shows/<Show>/`), served by the server under the show. The same name works for Channels.
-- ❓ Q-UX-C10 (technical): the frame 5 minutes in is taken by the app from the stream
-  (no server change, no transcoding) and cached on the device; for episodes shorter than
-  10 minutes, the middle. Same mechanism as the frame for "Last" (Q-UX-H6).
+  1. A **watched/unwatched toggle** at the start (`checkmark.circle` /
+     `checkmark.circle.fill`), marking the whole show (Q-UX-29). The same toggle starts
+     every season, channel and episode list and marks what that view lists.
+  2. **Next episode**: the first not yet played, by episode number, then release date when
+     the number is missing or equal (Q-UX-30). Large, with play (resume if started). Not
+     shown when everything has been played.
+  3. One long horizontal row with every episode not yet played, in order (across seasons),
+     as in the Apple TV app: each with a frame 5 minutes in (the middle for episodes under
+     10 minutes), the episode code (`S2 E4`), title and length, and a progress bar if
+     started. Choosing one plays it (Q-UX-29).
+  4. The seasons, as posters (§3.4); a season opens its full episode list, with the sort
+     and filter button.
+  - The background image (§3.4) fills the whole background behind the page (dimmed under
+    the text); without one, the system background.
+- The Shows grid has the sort and filter button too (§5.4.1).
 
 #### 5.4.3 Channels (Q-UX-26)
 
-- A grid like Shows. ❌ (today: a list, then the channel's episodes with a grouping filter)
-- The channel page is like the show page without seasons: the next episode at the top,
-  then a row with the next 10 episodes not yet played, with frames 5 minutes in. ❌
-- ❓ Q-UX-C11: Where the rest goes: older (played) episodes and episodes beyond the next
-  10 — a "All episodes" list below the row? And does the grouping filter stay?
-- ❓ Q-UX-C12: The order of "next": by episode number, or by date?
+- A grid like Shows, with the sort and filter button. ❌ (today: a list, then the
+  channel's episodes with a grouping filter)
+- The channel page is like the show page without seasons: the watched toggle, the next
+  episode, then a row with the next 10 episodes not yet played. ❌
+- **All episodes** below the row opens the full list, with the sort and filter button
+  (the grouping becomes a filter there). ❌
+- Order of "next": episode number, then release date (Q-UX-30).
 
 #### 5.4.4 Standalone and Music (Q-UX-27)
 

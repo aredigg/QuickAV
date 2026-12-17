@@ -10,7 +10,8 @@ A quick and easy media server for MPEG-4 video and music, with native clients.
 - **QuickAV for Apple platforms** — tvOS, macOS, iOS and iPadOS app in Swift.
 - **Client framework** for Windows, Android and Linux *(planned, later)*.
 
-The plan and all design decisions are in [`Implementation.md`](Implementation.md); progress is
+The plan and technical decisions are in [`Implementation.md`](Implementation.md), the apps'
+UI/UX in [`Design.md`](Design.md); progress is
 logged in [`TODO.md`](TODO.md).
 
 ## Installing the server

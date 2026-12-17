@@ -1,8 +1,9 @@
 # QuickAV — Work Log & Remaining Work
 
-Updated: 2026-12-07 · Branch: `production`
+Updated: 2026-12-17 · Branch: `production`
 
-The plan and every decision are in [`Implementation.md`](Implementation.md) (Decisions log);
+The plan and every technical decision are in [`Implementation.md`](Implementation.md)
+(Decisions log); the apps' UI/UX and its decisions are in [`Design.md`](Design.md);
 this file records the work done, the dependencies admitted, and what is still open. The
 phase table is updated whenever a phase (or a part of one) is completed.
 
@@ -16,13 +17,14 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…11) | **Started** 2026-12-17 — layout A (vertical) written; open questions in Design.md; layout B next |
 
 Tests: 252 server tests green on macOS (arm64), Alpine (aarch64, musl; VM at
 192.168.64.6) and FreeBSD 15.1 (amd64); 32 QuickAVKit tests; UI tests on iPhone (6) and
 Apple TV (5) simulators.
 
-Later (agreed 2026-12-07): a major UI/UX and detail rework of the apps, after all phases
-of the current plan are finished.
+UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
+first, with each item marked implemented or not; then the apps follow it.
 
 ---
 
@@ -438,4 +440,5 @@ Setup steps for a new test machine:
 1. Phase 3: Apple TV device check (user), macOS UI tests when convenient.
 2. Phase 5: soak test result; macOS system service and QuickAV Server.app tried by the
    user (installing a system service on the dev Mac needs root); README accepted risks.
-3. After all phases: UI/UX rework of the apps.
+3. UI/UX rework: answer the open questions in `Design.md`, describe layout B, then
+   implement (TDD with UI tests).

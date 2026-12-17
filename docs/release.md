@@ -20,4 +20,4 @@ Everything here must pass before a version is called a release (decision Q-PKG-1
    MEDIA_FOLDER` — memory growth below the budget, open files back to the start, no errors.
 8. **Devices**: play on an iPhone, iPad, Apple TV (including the Top Shelf), a Mac, and a
    DLNA renderer.
-9. **Notes**: `TODO.md` phase table and work log; decisions in `Implementation.md`.
+9. **Notes**: `TODO.md` phase table and work log; decisions in `Implementation.md` and `Design.md`.

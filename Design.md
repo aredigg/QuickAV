@@ -6,7 +6,7 @@ This document covers how the QuickAV apps look and behave: screens, layouts, nav
 icons and words. How they are built (QuickAVKit, the API, models, tests) is in
 [`Implementation.md`](Implementation.md); progress is logged in [`TODO.md`](TODO.md).
 
-Status: **v2 — layout A answered 2026-12-17** (layout B next). The first pass of the apps (Phase 3) works,
+Status: **v3 — layout A and the category screens answered 2026-12-17** (layout B next). The first pass of the apps (Phase 3) works,
 but it does not follow this design yet. Each item says how far it has come:
 
 | Mark | Meaning |
@@ -47,6 +47,14 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-17 | Q-UX-17 | The app connects automatically only to the server chosen last, never to a server just because it is the only one found. The server screen marks the current server (§4.1). |
 | 2026-12-17 | Q-UX-18 | The Current/Last item in the bottom bar opens the player. The mini player is decided later (§5.3). |
 | 2026-12-17 | Q-UX-19 | Top Shelf proposal: repeatedly play 15 s from the last position, silently, with the name over it. To be tried and judged by looks; may change (§7.3). |
+| 2026-12-17 | Q-UX-20 | Tiles and controls look like the current system apps of each OS 27 (on Apple TV like the Computers app), with no look of our own. All tiles look the same, whatever they stand for (§3.1). |
+| 2026-12-17 | Q-UX-21 | The top-right buttons are on every screen of the library. The Current/Last bar item is hidden while nothing has been played (§3.2, §5.3). |
+| 2026-12-17 | Q-UX-22 | The current server is highlighted on the server screen; Back returns without changing (§4.1). |
+| 2026-12-17 | Q-UX-23 | Deleting a profile needs no confirmation (the gesture is deliberate). iPhone/iPad: swipe and tap the trash can. Apple TV: from the long-press menu, next to rename. Mac: rename and delete icons at the right of the name (§4.2). |
+| 2026-12-17 | Q-UX-24 | Movies: the grid stays as it is. The line below the title reads year · genre · length. Sorted by title by default, with a sort and filter control: sort by title or date, reversed; filter by genre, 4K, people and more (§5.4.1). |
+| 2026-12-17 | Q-UX-25 | Shows: the same grid and card size as Movies. A show opens straight to its page: the next episode (the first not played) at the top, a long row with every episode not yet played (each with a frame 5 minutes in), and the seasons. A background image from the server, when there is one (JPEG or WebP), fills the whole background (§5.4.2). |
+| 2026-12-17 | Q-UX-26 | Channels: like Shows, but without seasons; the page shows the next 10 episodes not yet played (§5.4.3). |
+| 2026-12-17 | Q-UX-27 | Standalone stays as it is for now. Music and the detail page are designed later, after the groundwork for layout B (§5.4.4, §5.5). |
 
 ---
 
@@ -94,12 +102,13 @@ Name                                        left-aligned, below the rectangle
 - The icon is a large SF Symbol, centered on the rectangle. ❌
 - The name sits below the rectangle, left-aligned, on one line (truncated if needed). ❌
 - Nothing else on the tile: no addresses, versions or counts. ❌
-- ❓ Q-UX-T1: The rectangle's colour or material, and whether tiles differ per kind
-  (server, profile, category).
+- The look is the system's own in OS 27, like its current apps (on Apple TV, the Computers
+  app): its materials, corners, focus and hover effects. All kinds of tile look the same
+  (Q-UX-20). ❌
 
 ### 3.2 Top-right buttons
 
-Shown on Home (and ❓ Q-UX-T2: on the other screens of the library too?). From left to right:
+Shown on every screen of the library (Q-UX-21). From left to right:
 
 | Button | Symbol (proposal) | Action | Status |
 |---|---|---|---|
@@ -149,9 +158,8 @@ Shown when no server is saved, when the saved one is gone, or from the server bu
 - Choosing a tile connects and goes to the profile screen. ✅ (today from a list)
 - The app connects by itself only to the server chosen last; a single server found is
   still shown for choosing (Q-UX-17). ✅
-- Opened from the server button, the current server is marked. ❌
-- ❓ Q-UX-S2: How it is marked (a `checkmark.circle.fill` on the tile, or a highlighted
-  border), and the way back without changing (Back, or tapping the current one).
+- Opened from the server button, the current server's tile is highlighted, and Back
+  returns without changing (Q-UX-22). ❌
 
 ### 4.2 Profile screen
 
@@ -163,12 +171,12 @@ Shown after choosing a server, or from the profile button (§3.2).
 - A last tile to create a profile: a random emoji on the tile, tapped to choose another
   with the emoji picker, and a text field for the name below it. ❌ (today: a text field
   and an "Add Profile" button)
-- Swipe a tile to delete the profile (with a confirmation ❓ Q-UX-P4); long press to
-  rename it. ❌
+- Delete without confirmation, rename by long press (Q-UX-23): ❌
+  - iPhone and iPad: swipe the tile and tap the trash can; long press to rename.
+  - Apple TV: long press opens a menu with Rename and Delete.
+  - Mac: rename (`pencil`) and delete (`trash`) icons at the right of the name.
 - No greeting or question as the title. ❌
 - Choosing a tile goes to Home. ✅
-- ❓ Q-UX-P5: Apple TV and Mac have no swipe on tiles: delete from the long-press (context)
-  menu there, next to rename?
 - ❓ Q-UX-P6 (technical): the emoji is stored with the profile on the server, so every
   device shows the same one (needs an `emoji` field in the API, `Implementation.md`).
   Proposed: yes. Existing profiles get a random one.
@@ -217,26 +225,80 @@ As in §3.2: mute/unmute, server, profile. ❌
 | Item | Symbol | Shows | Status |
 |---|---|---|---|
 | Home | `house` | §5.1 | 🟡 (exists; content differs) |
-| Current / Last | `play.circle` (proposal, ❓ Q-UX-N1) | Opens the player with the playing (or last) item (Q-UX-18) | ❌ |
+| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | ❌ |
 | Search | `magnifyingglass` | §5.6 | ✅ |
 
 - No "Library" tab (Home has the categories) and no "Settings" tab. ❌ (today: Home,
   Library, Settings, Search on iPhone)
-- Like the Current tile, the item is not shown when nothing has been played (❓ Q-UX-N3:
-  or shown greyed out, so the bar does not change?).
+- Like the Current tile, the item is hidden while nothing has been played (Q-UX-21). ❌
 
 ### 5.4 Category screens
 
-Implemented in the first pass, to be redesigned. 🟡
+Paging while scrolling; no item appears twice. ✅ Items this device can't play are not
+listed (Q-UX-15). ❌
 
-- Movies and Standalone: a grid of posters; choosing one opens its detail page. ✅
-- Shows: show → season → episodes. ✅
-- Channels: channel → episodes, with a grouping filter. ✅
-- Music: albums and artists; album → tracks. ✅
-- Paging while scrolling; no item appears twice. ✅
-- ❓ Q-UX-C1: Their new look (tiles, posters, lists) — to be designed.
+#### 5.4.1 Movies (Q-UX-24)
+
+- A grid of 16:9 posters, as today; choosing one opens its detail page. ✅
+- Below the poster: the title, then **year · genre · length** (for example
+  `2019 · Drama · 2 h 12 min`). 🟡 (today: year · length)
+- Sorted by title by default (using the sort title where the file has one). 🟡 (today:
+  the server's order — ❓ Q-UX-C2, technical: check what it is)
+- A sort and filter button (`line.3.horizontal.decrease.circle`) next to the top-right
+  buttons opens a system menu: ❌
+  - Sort: Title, Date; Reverse.
+  - Filter: Genre (the genres in the library), 4K, People, and more.
+  - The choice is shown by the button (filled while a filter is on) and kept per
+    category on the device (❓ Q-UX-C3: or per profile on the server?).
+- ❓ Q-UX-C4: Which date: release date (year/date tag), date added to the library, or both?
+- ❓ Q-UX-C5: Which filters besides genre, 4K and people? Proposals: HDR, Dolby Vision,
+  unwatched, favourites, decade.
+- ❓ Q-UX-C6 (technical): "people" (cast, directors, writers) are not read today. They
+  are in the `iTunMOVI` tag (a property list). Reading it in the server, and showing the
+  people on the detail page too, is proposed.
+
+#### 5.4.2 Shows (Q-UX-25)
+
+- A grid with the same cards as Movies (not bigger): the show's artwork, its name, and
+  below it the year · genre. ❌ (today: larger tiles, then season and episode lists)
+- Choosing a show opens the **show page** straight away: ❌
+  1. **Next episode** at the top: the first episode not yet played, large, with a play
+     button (resume if started).
+  2. Below it, one long horizontal row with every episode not yet played, in order (across
+     seasons), as in the Apple TV app: each with a frame 5 minutes into the episode, the
+     episode code (`S2 E4`), title and length, and a progress bar if started.
+  3. The seasons, each opening its list of episodes in the same style.
+  - With a background image from the server, it fills the whole background behind the
+    page (dimmed under the text). Otherwise the system background.
+- ❓ Q-UX-C7: Choosing an episode in the row: play straight away (as the Apple TV app) or
+  open its detail page?
+- ❓ Q-UX-C8: When every episode has been played: no "next episode", or offer the first
+  one again?
+- ❓ Q-UX-C9 (technical, conflicts with Q-MEDIA-2): today only embedded tags are read, no
+  files beside the media. A background image is such a file. Proposal: a `background.jpg`
+  or `background.webp` in the show's folder (the one the import folder sorts into,
+  `Shows/<Show>/`), served by the server under the show. The same name works for Channels.
+- ❓ Q-UX-C10 (technical): the frame 5 minutes in is taken by the app from the stream
+  (no server change, no transcoding) and cached on the device; for episodes shorter than
+  10 minutes, the middle. Same mechanism as the frame for "Last" (Q-UX-H6).
+
+#### 5.4.3 Channels (Q-UX-26)
+
+- A grid like Shows. ❌ (today: a list, then the channel's episodes with a grouping filter)
+- The channel page is like the show page without seasons: the next episode at the top,
+  then a row with the next 10 episodes not yet played, with frames 5 minutes in. ❌
+- ❓ Q-UX-C11: Where the rest goes: older (played) episodes and episodes beyond the next
+  10 — a "All episodes" list below the row? And does the grouping filter stay?
+- ❓ Q-UX-C12: The order of "next": by episode number, or by date?
+
+#### 5.4.4 Standalone and Music (Q-UX-27)
+
+- Standalone: a grid of posters as today, straight to the item. ✅ (Unchanged for now.)
+- Music: albums and artists, album → tracks, as today. ✅ To be designed later.
 
 ### 5.5 Detail page
+
+To be designed after the groundwork for layout B (Q-UX-27).
 
 Implemented in the first pass, to be redesigned. 🟡
 

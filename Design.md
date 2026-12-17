@@ -242,8 +242,8 @@ listed (Q-UX-15). ❌
 - A grid of 16:9 posters, as today; choosing one opens its detail page. ✅
 - Below the poster: the title, then **year · genre · length** (for example
   `2019 · Drama · 2 h 12 min`). 🟡 (today: year · length)
-- Sorted by title by default (using the sort title where the file has one). 🟡 (today:
-  the server's order — ❓ Q-UX-C2, technical: check what it is)
+- Sorted by title by default (using the sort title where the file has one). ✅ (the
+  server already lists categories by their sort key)
 - A sort and filter button (`line.3.horizontal.decrease.circle`) next to the top-right
   buttons opens a system menu: ❌
   - Sort: Title, Date; Reverse.

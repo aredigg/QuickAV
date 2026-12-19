@@ -16,6 +16,7 @@ mod fs;
 mod import;
 mod index;
 mod library;
+mod lists;
 mod model;
 mod pin;
 mod scan;
@@ -28,6 +29,7 @@ pub use error::{LibraryError, Result};
 pub use fs::{DirEntry, EntryKind, FileMeta, FileSystem, MemoryFileSystem, OsFileSystem};
 pub use import::{ImportOptions, ImportOutcome, Importer};
 pub use library::{Clock, Library, LibraryOptions, SystemClock};
+pub use lists::{FilterChoices, ListOptions, Sort, UHD_MIN_SIDE};
 pub use model::{
     Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, LibraryStats, Page,
     ScanReport,

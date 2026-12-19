@@ -397,6 +397,107 @@ async fn backgrounds() {
     fixture.server.stop().await;
 }
 
+/// Sorting and filtering lists, and a category's filter choices (decision Q-API-8).
+#[tokio::test]
+async fn list_options() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let titles = |reply: Value| -> Vec<String> {
+        reply
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // The movie is HD and SDR; the standalone file is 8K HDR10.
+    let all = titles(
+        get(addr, "/api/v1/categories/movies/items", &[])
+            .await
+            .json(),
+    );
+    assert_eq!(all, ["Test Movie"]);
+    for filter in [
+        "hdr=1",
+        "uhd=true",
+        "decade=1900",
+        "genre=none",
+        "person=nobody",
+    ] {
+        let path = format!("/api/v1/categories/movies/items?{filter}&sort=date&reverse=1");
+        assert_eq!(get(addr, &path, &[]).await.json(), json!([]), "{filter}");
+    }
+    for filter in ["hdr=1", "uhd=1&hdr=true"] {
+        let path = format!("/api/v1/categories/standalone/items?{filter}");
+        assert_eq!(
+            titles(get(addr, &path, &[]).await.json()).len(),
+            1,
+            "{filter}"
+        );
+    }
+
+    let movies = get(addr, "/api/v1/categories/movies/filters", &[]).await;
+    assert_eq!(movies.status, 200);
+    let movies = movies.json();
+    assert_eq!(
+        (&movies["uhd"], &movies["hdr"]),
+        (&json!(false), &json!(false))
+    );
+    for key in ["genres", "decades", "people"] {
+        assert!(movies[key].is_array(), "{key}");
+    }
+    let standalone = get(addr, "/api/v1/categories/standalone/filters", &[])
+        .await
+        .json();
+    assert_eq!(
+        (&standalone["uhd"], &standalone["hdr"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(
+        get(addr, "/api/v1/categories/nonsense/filters", &[])
+            .await
+            .status,
+        404
+    );
+
+    for bad in ["sort=size", "reverse=maybe", "decade=1985", "decade=x"] {
+        let reply = get(addr, &format!("/api/v1/categories/movies/items?{bad}"), &[]).await;
+        assert_eq!(reply.status, 400, "{bad}");
+    }
+    let reply = get(addr, "/api/v1/categories/movies/items?unwatched=1", &[]).await;
+    assert_eq!(
+        (reply.status, reply.json()["error"].clone()),
+        (400, json!("profile_required"))
+    );
+    let profile = request(
+        addr,
+        "POST",
+        "/api/v1/profiles",
+        &[],
+        Some(&json!({"name": "Are"})),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .unwrap();
+    let unwatched = get(
+        addr,
+        &format!("/api/v1/categories/movies/items?unwatched=1&profile={profile}"),
+        &[],
+    )
+    .await;
+    assert_eq!(titles(unwatched.json()), all);
+    assert_eq!(
+        get(addr, "/api/v1/shows?genre=none", &[]).await.json(),
+        json!([])
+    );
+    assert_eq!(
+        get(addr, "/api/v1/channels?sort=date", &[]).await.status,
+        200
+    );
+    fixture.server.stop().await;
+}
+
 /// Streaming the original bytes, with ranges, and serving artwork.
 #[tokio::test]
 async fn streams_and_artwork() {
@@ -831,6 +932,12 @@ async fn golden_fixtures() {
     golden(
         "movies",
         get(addr, "/api/v1/categories/movies/items", &session)
+            .await
+            .json(),
+    );
+    golden(
+        "filters",
+        get(addr, "/api/v1/categories/standalone/filters", &[])
             .await
             .json(),
     );

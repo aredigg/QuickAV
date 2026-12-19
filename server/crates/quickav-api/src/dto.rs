@@ -208,6 +208,35 @@ impl From<&ItemSummary> for ItemEntry {
     }
 }
 
+/// What a category can be filtered by (`GET /categories/{id}/filters`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterChoicesEntry {
+    /// The genres, alphabetically.
+    pub genres: Vec<String>,
+    /// The decades by their first year, oldest first.
+    pub decades: Vec<u16>,
+    /// The people credited, alphabetically.
+    pub people: Vec<String>,
+    /// Whether any item is 4K or larger.
+    pub uhd: bool,
+    /// Whether any item is HDR (HDR10, HLG or Dolby Vision).
+    pub hdr: bool,
+}
+
+impl From<quickav_library::FilterChoices> for FilterChoicesEntry {
+    /// Converts the library's choices.
+    fn from(choices: quickav_library::FilterChoices) -> Self {
+        Self {
+            genres: choices.genres,
+            decades: choices.decades,
+            people: choices.people,
+            uhd: choices.uhd,
+            hdr: choices.hdr,
+        }
+    }
+}
+
 /// A group (show, season, channel, grouping, artist).
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

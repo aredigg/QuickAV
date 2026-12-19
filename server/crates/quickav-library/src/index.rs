@@ -17,7 +17,7 @@ const MIN_SQLITE_NUMBER: i32 = 3_035_000;
 /// [`MIN_SQLITE_NUMBER`] as text, for the error message.
 const MIN_SQLITE_TEXT: &str = "3.35.0";
 /// The schema version this build creates and understands.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 /// The version-1 schema.
 const SCHEMA_V1: &str = include_str!("schema.sql");
 /// The changes from version 1 to version 2.
@@ -30,6 +30,8 @@ const SCHEMA_V4: &str = include_str!("schema_v4.sql");
 const SCHEMA_V5: &str = include_str!("schema_v5.sql");
 /// The changes from version 5 to version 6.
 const SCHEMA_V6: &str = include_str!("schema_v6.sql");
+/// Schema version 7: genre, video size, HDR and people, for filtering.
+const SCHEMA_V7: &str = include_str!("schema_v7.sql");
 
 /// Fallback album artist for music without artist tags.
 pub(crate) const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -135,6 +137,16 @@ fn migrate(conn: &Connection) -> Result<()> {
         })?;
         migrated?;
     }
+    if version < 7 {
+        conn.execute_batch("BEGIN;")?;
+        let migrated = migrate_to_v7(conn);
+        conn.execute_batch(if migrated.is_ok() {
+            "COMMIT;"
+        } else {
+            "ROLLBACK;"
+        })?;
+        migrated?;
+    }
     Ok(())
 }
 
@@ -197,6 +209,88 @@ fn migrate_to_v6(conn: &Connection) -> Result<()> {
         )?;
     }
     conn.execute_batch("PRAGMA user_version = 6;")?;
+    Ok(())
+}
+
+/// Applies schema version 7 inside the caller's transaction and fills the new filter
+/// columns and the people of existing items from their stored descriptions.
+fn migrate_to_v7(conn: &Connection) -> Result<()> {
+    conn.execute_batch(SCHEMA_V7)?;
+    let rows: Vec<(i64, String)> = {
+        let mut statement = conn.prepare("SELECT id, info FROM items")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, info) in rows {
+        // A description that no longer decodes is re-read from its file by the next scan.
+        let Ok(info) = serde_json::from_str::<MediaInfo>(&info) else {
+            continue;
+        };
+        let video = VideoFacts::of(&info);
+        conn.execute(
+            "UPDATE items SET genre = ?2, width = ?3, height = ?4, hdr = ?5 WHERE id = ?1",
+            params![
+                id,
+                info.metadata.genre,
+                video.width,
+                video.height,
+                video.hdr
+            ],
+        )?;
+        write_people(conn, ItemId(id), &info)?;
+    }
+    conn.execute_batch("PRAGMA user_version = 7;")?;
+    Ok(())
+}
+
+/// The size of a file's largest video track and whether any video track is HDR.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct VideoFacts {
+    /// Width of the largest video track.
+    pub(crate) width: Option<u32>,
+    /// Height of the largest video track.
+    pub(crate) height: Option<u32>,
+    /// Whether any video track is HDR10, HLG or Dolby Vision.
+    pub(crate) hdr: bool,
+}
+
+impl VideoFacts {
+    /// Reads the facts of a description.
+    pub(crate) fn of(info: &MediaInfo) -> Self {
+        let largest = info
+            .video_tracks()
+            .max_by_key(|track| u64::from(track.width) * u64::from(track.height));
+        Self {
+            width: largest.map(|track| track.width),
+            height: largest.map(|track| track.height),
+            hdr: info.video_tracks().any(|track| {
+                track.dolby_vision.is_some()
+                    || track.dynamic_range() != quickav_core::DynamicRange::Sdr
+            }),
+        }
+    }
+}
+
+/// Rewrites the people of an item from its description, in tag order.
+///
+/// # Errors
+///
+/// Fails on database errors.
+pub(crate) fn write_people(conn: &Connection, id: ItemId, info: &MediaInfo) -> Result<()> {
+    conn.execute("DELETE FROM people WHERE item_id = ?1", [id.0])?;
+    let mut statement = conn.prepare_cached(
+        "INSERT INTO people (item_id, position, job, name, character) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for (position, person) in info.metadata.people.iter().enumerate() {
+        let job = serde_json::to_value(person.job)?;
+        statement.execute(params![
+            id.0,
+            i64::try_from(position).unwrap_or(i64::MAX),
+            job.as_str().unwrap_or_default(),
+            person.name,
+            person.character,
+        ])?;
+    }
     Ok(())
 }
 
@@ -443,6 +537,10 @@ pub(crate) struct Fields {
     pub(crate) released: Option<String>,
     /// Duration in milliseconds.
     pub(crate) duration_ms: Option<i64>,
+    /// Genre.
+    pub(crate) genre: Option<String>,
+    /// The largest video track's size and whether any is HDR.
+    pub(crate) video: VideoFacts,
     /// Lower-cased text searched by [`crate::Library::search`].
     pub(crate) search_text: String,
 }
@@ -531,6 +629,8 @@ impl Fields {
             duration_ms: info
                 .duration
                 .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)),
+            genre: metadata.genre.clone(),
+            video: VideoFacts::of(info),
             search_text,
         }
     }
@@ -564,9 +664,10 @@ pub(crate) fn insert_item(
     conn.execute(
         "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key,
              show, season, episode, grouping, artist, album_artist, album, disc, track, year,
-             duration_ms, search_text, added_at, changed_at, codecs, explicit, released)
+             duration_ms, search_text, added_at, changed_at, codecs, explicit, released, genre, width,
+             height, hdr)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-             ?19, ?20, ?21, ?21, ?22, ?23, ?24)",
+             ?19, ?20, ?21, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
         params![
             path_bytes(file.path),
             to_i64(file.size),
@@ -592,9 +693,14 @@ pub(crate) fn insert_item(
             codec_column(info),
             is_explicit(info),
             fields.released,
+            fields.genre,
+            fields.video.width,
+            fields.video.height,
+            fields.video.hdr,
         ],
     )?;
     let id = ItemId(conn.last_insert_rowid());
+    write_people(conn, id, info)?;
     refresh_lock(conn, id)?;
     Ok(id)
 }
@@ -617,7 +723,8 @@ pub(crate) fn update_item(
              info = ?7, title = ?8, sort_key = ?9, show = ?10, season = ?11, episode = ?12,
              grouping = ?13, artist = ?14, album_artist = ?15, album = ?16, disc = ?17,
              track = ?18, year = ?19, duration_ms = ?20, search_text = ?21, changed_at = ?22,
-             codecs = ?23, explicit = ?24, released = ?25, missing_since = NULL
+             codecs = ?23, explicit = ?24, released = ?25, genre = ?26, width = ?27,
+             height = ?28, hdr = ?29, missing_since = NULL
          WHERE id = ?1",
         params![
             id.0,
@@ -645,8 +752,13 @@ pub(crate) fn update_item(
             codec_column(info),
             is_explicit(info),
             fields.released,
+            fields.genre,
+            fields.video.width,
+            fields.video.height,
+            fields.video.hdr,
         ],
     )?;
+    write_people(conn, id, info)?;
     refresh_lock(conn, id)
 }
 
@@ -859,6 +971,14 @@ mod tests {
     /// Turns a current database back into an older schema version (undoing the later
     /// changes that a migration would otherwise apply twice).
     fn downgrade(conn: &rusqlite::Connection, version: i64) {
+        if version < 7 {
+            conn.execute_batch(
+                "DROP TABLE people; DROP INDEX items_genre; ALTER TABLE items DROP COLUMN genre;
+                 ALTER TABLE items DROP COLUMN width; ALTER TABLE items DROP COLUMN height;
+                 ALTER TABLE items DROP COLUMN hdr;",
+            )
+            .unwrap();
+        }
         if version < 6 {
             conn.execute_batch(
                 "DROP INDEX items_released; ALTER TABLE items DROP COLUMN released;",
@@ -898,6 +1018,49 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(released, [Some("2019-12-24".to_owned()), None]);
+    }
+
+    /// Version 7 fills in the genre, video size, HDR and people of existing items.
+    #[test]
+    fn migration_to_v7_fills_filter_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let conn = open(Some(&path)).unwrap();
+        let mut info = serde_json::to_value(quickav_core::MediaInfo::default()).unwrap();
+        info["metadata"]["genre"] = serde_json::json!("Drama");
+        info["metadata"]["people"] =
+            serde_json::json!([{"job": "cast", "name": "Ingrid Bergman", "character": "Ilsa"}]);
+        conn.execute(
+            "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key, search_text, added_at, changed_at)
+             VALUES (x'2f612e6d7034', 1, 1, x'00', 'movies', ?1, 'a', 'a', 'a', 1, 1),
+                    (x'2f622e6d7034', 1, 1, x'01', 'movies', 'not json', 'b', 'b', 'b', 1, 1)",
+            [info.to_string()],
+        )
+        .unwrap();
+        downgrade(&conn, 6);
+        drop(conn);
+        let conn = open(Some(&path)).unwrap();
+        let genres: Vec<Option<String>> = conn
+            .prepare("SELECT genre FROM items ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(genres, [Some("Drama".to_owned()), None]);
+        let person: (String, String, Option<String>) = conn
+            .query_row("SELECT job, name, character FROM people", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(
+            person,
+            (
+                "cast".to_owned(),
+                "Ingrid Bergman".to_owned(),
+                Some("Ilsa".to_owned())
+            )
+        );
     }
 
     /// Version 4 makes the next scan read every file again (new tags are read since), and

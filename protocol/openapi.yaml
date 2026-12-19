@@ -45,7 +45,7 @@ components:
       name: profile
       in: query
       required: false
-      description: Adds this profile's state to each item.
+      description: Adds this profile's state to each item; the profile the `unwatched` and `favorites` filters follow.
       schema: {type: integer}
     PlayableOnly:
       name: playable
@@ -53,6 +53,51 @@ components:
       required: false
       description: "`only` drops items the session's client cannot play."
       schema: {type: string, enum: [only]}
+    Sort:
+      name: sort
+      in: query
+      description: "`title` (sort title), or `date` (release date; items without one last). Absent: the list's own order (title; episode order for episodes)."
+      schema: {type: string, enum: [title, date]}
+    Reverse:
+      name: reverse
+      in: query
+      description: Reverses the order; items without a release date stay last.
+      schema: {type: string, enum: ["1", "true", "0", "false"]}
+    Genre:
+      name: genre
+      in: query
+      description: Only this genre (ASCII case ignored). Shows and channels match when any episode does.
+      schema: {type: string}
+    Uhd:
+      name: uhd
+      in: query
+      description: Only 4K and larger (the longer side at least 3500 pixels).
+      schema: {type: string, enum: ["1", "true", "0", "false"]}
+    Hdr:
+      name: hdr
+      in: query
+      description: Only HDR (HDR10, HLG or Dolby Vision).
+      schema: {type: string, enum: ["1", "true", "0", "false"]}
+    Person:
+      name: person
+      in: query
+      description: Only items crediting this person (ASCII case ignored).
+      schema: {type: string}
+    Decade:
+      name: decade
+      in: query
+      description: Only this decade, by its first year (a multiple of 10).
+      schema: {type: integer, multipleOf: 10}
+    Unwatched:
+      name: unwatched
+      in: query
+      description: Only items `profile` has not watched; 400 `profile_required` without `profile`.
+      schema: {type: string, enum: ["1", "true", "0", "false"]}
+    Favorites:
+      name: favorites
+      in: query
+      description: Only `profile`'s favourites; 400 `profile_required` without `profile`.
+      schema: {type: string, enum: ["1", "true", "0", "false"]}
     Offset:
       name: offset
       in: query
@@ -355,9 +400,18 @@ paths:
                 items: {type: object, properties: {id: {type: string}, title: {type: string}, count: {type: integer}}}
   /categories/{category}/items:
     get:
-      summary: All items of a category in title order (the Movies and Standalone grids).
+      summary: The items of a category, sorted and filtered (the Movies and Standalone grids); filters apply before paging.
       parameters:
         - {name: category, in: path, required: true, schema: {type: string, enum: [movies, shows, channels, standalone, music]}}
+        - {$ref: "#/components/parameters/Sort"}
+        - {$ref: "#/components/parameters/Reverse"}
+        - {$ref: "#/components/parameters/Genre"}
+        - {$ref: "#/components/parameters/Uhd"}
+        - {$ref: "#/components/parameters/Hdr"}
+        - {$ref: "#/components/parameters/Person"}
+        - {$ref: "#/components/parameters/Decade"}
+        - {$ref: "#/components/parameters/Unwatched"}
+        - {$ref: "#/components/parameters/Favorites"}
         - {$ref: "#/components/parameters/Offset"}
         - {$ref: "#/components/parameters/Limit"}
         - {$ref: "#/components/parameters/Session"}
@@ -365,8 +419,44 @@ paths:
         - {$ref: "#/components/parameters/PlayableOnly"}
       responses:
         "200": {$ref: "#/components/responses/Items"}
+        "400": {$ref: "#/components/responses/Error"}
+  /categories/{category}/filters:
+    get:
+      summary: What a category's items can be filtered by.
+      parameters:
+        - {name: category, in: path, required: true, schema: {type: string, enum: [movies, shows, channels, standalone, music]}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [genres, decades, people, uhd, hdr]
+                properties:
+                  genres: {type: array, items: {type: string}, description: Alphabetically; spellings differing only in case listed once.}
+                  decades: {type: array, items: {type: integer}, description: First years, oldest first.}
+                  people: {type: array, items: {type: string}, description: Everyone credited, alphabetically.}
+                  uhd: {type: boolean, description: Whether any item is 4K or larger.}
+                  hdr: {type: boolean, description: Whether any item is HDR.}
+        "404": {$ref: "#/components/responses/Error"}
   /shows:
-    get: {summary: Shows by name., responses: {"200": {$ref: "#/components/responses/Groups"}}}
+    get:
+      summary: Shows, sorted (date = first release) and filtered (a show matches when any episode does).
+      parameters:
+        - {$ref: "#/components/parameters/Sort"}
+        - {$ref: "#/components/parameters/Reverse"}
+        - {$ref: "#/components/parameters/Genre"}
+        - {$ref: "#/components/parameters/Uhd"}
+        - {$ref: "#/components/parameters/Hdr"}
+        - {$ref: "#/components/parameters/Person"}
+        - {$ref: "#/components/parameters/Decade"}
+        - {$ref: "#/components/parameters/Unwatched"}
+        - {$ref: "#/components/parameters/Favorites"}
+        - {$ref: "#/components/parameters/Profile"}
+      responses:
+        "200": {$ref: "#/components/responses/Groups"}
+        "400": {$ref: "#/components/responses/Error"}
   /shows/{show}/seasons:
     get:
       summary: Seasons of a show (key = season number).
@@ -374,16 +464,40 @@ paths:
       responses: {"200": {$ref: "#/components/responses/Groups"}}
   /shows/{show}/seasons/{season}/episodes:
     get:
-      summary: Episodes of a season in episode order.
+      summary: Episodes of a season, in episode order unless sorted; filtered.
       parameters:
         - {name: show, in: path, required: true, schema: {type: string}}
         - {name: season, in: path, required: true, schema: {type: integer}}
+        - {$ref: "#/components/parameters/Sort"}
+        - {$ref: "#/components/parameters/Reverse"}
+        - {$ref: "#/components/parameters/Genre"}
+        - {$ref: "#/components/parameters/Uhd"}
+        - {$ref: "#/components/parameters/Hdr"}
+        - {$ref: "#/components/parameters/Person"}
+        - {$ref: "#/components/parameters/Decade"}
+        - {$ref: "#/components/parameters/Unwatched"}
+        - {$ref: "#/components/parameters/Favorites"}
         - {$ref: "#/components/parameters/Session"}
         - {$ref: "#/components/parameters/Profile"}
         - {$ref: "#/components/parameters/PlayableOnly"}
       responses: {"200": {$ref: "#/components/responses/Items"}}
   /channels:
-    get: {summary: Channels (ViDL downloads) by name., responses: {"200": {$ref: "#/components/responses/Groups"}}}
+    get:
+      summary: Channels (ViDL downloads), sorted and filtered like shows.
+      parameters:
+        - {$ref: "#/components/parameters/Sort"}
+        - {$ref: "#/components/parameters/Reverse"}
+        - {$ref: "#/components/parameters/Genre"}
+        - {$ref: "#/components/parameters/Uhd"}
+        - {$ref: "#/components/parameters/Hdr"}
+        - {$ref: "#/components/parameters/Person"}
+        - {$ref: "#/components/parameters/Decade"}
+        - {$ref: "#/components/parameters/Unwatched"}
+        - {$ref: "#/components/parameters/Favorites"}
+        - {$ref: "#/components/parameters/Profile"}
+      responses:
+        "200": {$ref: "#/components/responses/Groups"}
+        "400": {$ref: "#/components/responses/Error"}
   /channels/{channel}/groupings:
     get:
       summary: Groupings of a channel (Videos, Shorts, Live, playlists).
@@ -391,10 +505,19 @@ paths:
       responses: {"200": {$ref: "#/components/responses/Groups"}}
   /channels/{channel}/episodes:
     get:
-      summary: Episodes of a channel in episode order, optionally one grouping.
+      summary: Episodes of a channel, in episode order unless sorted, optionally one grouping; filtered before paging.
       parameters:
         - {name: channel, in: path, required: true, schema: {type: string}}
         - {name: grouping, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/Sort"}
+        - {$ref: "#/components/parameters/Reverse"}
+        - {$ref: "#/components/parameters/Genre"}
+        - {$ref: "#/components/parameters/Uhd"}
+        - {$ref: "#/components/parameters/Hdr"}
+        - {$ref: "#/components/parameters/Person"}
+        - {$ref: "#/components/parameters/Decade"}
+        - {$ref: "#/components/parameters/Unwatched"}
+        - {$ref: "#/components/parameters/Favorites"}
         - {$ref: "#/components/parameters/Offset"}
         - {$ref: "#/components/parameters/Limit"}
         - {$ref: "#/components/parameters/Session"}

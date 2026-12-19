@@ -6,17 +6,17 @@ use std::time::Duration;
 use quickav_core::{Category, ClientCapabilities, build_info};
 use quickav_http::{Body, Method, Request, Response, Status, percent_decode, range};
 use quickav_library::{
-    Access, BackgroundScope, ItemId, ItemSummary, Library, LibraryError, Page, ProfileId,
-    StateUpdate,
+    Access, BackgroundScope, ItemId, ItemSummary, Library, LibraryError, ListOptions, Page,
+    ProfileId, Sort, StateUpdate,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::dto::{
-    AlbumEntry, CategoryEntry, ChangeEntry, CodecList, ErrorBody, GroupEntry, HiddenChange,
-    ItemDetail, ItemEntry, NewProfile, PinEntry, ProfileChange, ProfileEntry, ServerInfo,
-    SessionCreated, SessionRequest, StateChange, StateEntry, Unlocked,
+    AlbumEntry, CategoryEntry, ChangeEntry, CodecList, ErrorBody, FilterChoicesEntry, GroupEntry,
+    HiddenChange, ItemDetail, ItemEntry, NewProfile, PinEntry, ProfileChange, ProfileEntry,
+    ServerInfo, SessionCreated, SessionRequest, StateChange, StateEntry, Unlocked,
 };
 use crate::events::{Event, EventHub, sse_message};
 use crate::guard::{HostPolicy, is_json_write};
@@ -107,6 +107,9 @@ impl From<LibraryError> for ApiError {
             LibraryError::InvalidProfileEmoji => {
                 Self::new(Status::UNPROCESSABLE, "invalid_emoji", error.to_string())
             }
+            LibraryError::ProfileRequired => {
+                Self::new(Status::BAD_REQUEST, "profile_required", error.to_string())
+            }
             other => Self::new(Status::INTERNAL_ERROR, "internal", other.to_string()),
         }
     }
@@ -151,6 +154,49 @@ fn page(request: &Request) -> Result<Page, ApiError> {
         .unwrap_or(DEFAULT_LIMIT)
         .min(MAX_LIMIT);
     Ok(Page::new(offset, limit))
+}
+
+/// Parses an optional on/off query parameter (`1`, `true`, `0`, `false`); absent is off.
+fn query_flag(request: &Request, name: &str) -> Result<bool, ApiError> {
+    match request.query_param(name) {
+        None | Some("0" | "false") => Ok(false),
+        Some("1" | "true") => Ok(true),
+        Some(_) => Err(ApiError::bad_request(format!("invalid {name}"))),
+    }
+}
+
+/// Reads the sorting and filter query parameters of a list (decision Q-API-8): `sort`
+/// (`title` or `date`), `reverse`, `genre`, `uhd`, `hdr`, `person`, `decade` (its first
+/// year), `unwatched` and `favorites` (with `profile`).
+fn list_options(request: &Request) -> Result<ListOptions, ApiError> {
+    let sort = match request.query_param("sort") {
+        None => Sort::Natural,
+        Some("title") => Sort::Title,
+        Some("date") => Sort::Date,
+        Some(_) => return Err(ApiError::bad_request("invalid sort")),
+    };
+    let decade = query_number::<u16>(request, "decade")?;
+    if decade.is_some_and(|decade| decade % 10 != 0) {
+        return Err(ApiError::bad_request("invalid decade"));
+    }
+    let text = |name: &str| {
+        request
+            .query_param(name)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    Ok(ListOptions {
+        sort,
+        reverse: query_flag(request, "reverse")?,
+        genre: text("genre"),
+        uhd: query_flag(request, "uhd")?,
+        hdr: query_flag(request, "hdr")?,
+        person: text("person"),
+        decade,
+        unwatched: query_flag(request, "unwatched")?,
+        favorites: query_flag(request, "favorites")?,
+        profile: query_number::<i64>(request, "profile")?.map(ProfileId),
+    })
 }
 
 /// Parses a numeric path segment.
@@ -344,13 +390,25 @@ impl Api {
             (_, ["categories", category, "items"]) if get => {
                 let category =
                     Category::from_id(category).ok_or_else(|| ApiError::not_found("category"))?;
-                let page = page(request)?;
+                let (page, options) = (page(request)?, list_options(request)?);
                 let items = self
-                    .blocking(move |library| library.items(category, page, access))
+                    .blocking(move |library| library.list_items(category, &options, page, access))
                     .await?;
                 self.items(request, items).await
             }
-            (_, ["shows"]) if get => self.groups(move |library| library.shows(access)).await,
+            (_, ["categories", category, "filters"]) if get => {
+                let category =
+                    Category::from_id(category).ok_or_else(|| ApiError::not_found("category"))?;
+                let choices = self
+                    .blocking(move |library| library.filter_choices(category, access))
+                    .await?;
+                Ok(json(Status::OK, &FilterChoicesEntry::from(choices)))
+            }
+            (_, ["shows"]) if get => {
+                let options = list_options(request)?;
+                self.groups(move |library| library.list_shows(&options, access))
+                    .await
+            }
             (_, ["shows", show, "seasons"]) if get => {
                 let show = (*show).to_owned();
                 self.groups(move |library| library.seasons(&show, access))
@@ -358,12 +416,17 @@ impl Api {
             }
             (_, ["shows", show, "seasons", season, "episodes"]) if get => {
                 let (show, season) = ((*show).to_owned(), number::<u32>(season, "season")?);
+                let options = list_options(request)?;
                 let items = self
-                    .blocking(move |library| library.episodes(&show, season, access))
+                    .blocking(move |library| library.list_episodes(&show, season, &options, access))
                     .await?;
                 self.items(request, items).await
             }
-            (_, ["channels"]) if get => self.groups(move |library| library.channels(access)).await,
+            (_, ["channels"]) if get => {
+                let options = list_options(request)?;
+                self.groups(move |library| library.list_channels(&options, access))
+                    .await
+            }
             (_, ["channels", channel, "groupings"]) if get => {
                 let channel = (*channel).to_owned();
                 self.groups(move |library| library.channel_groupings(&channel, access))
@@ -372,10 +435,16 @@ impl Api {
             (_, ["channels", channel, "episodes"]) if get => {
                 let channel = (*channel).to_owned();
                 let grouping = request.query_param("grouping").map(str::to_owned);
-                let page = page(request)?;
+                let (page, options) = (page(request)?, list_options(request)?);
                 let items = self
                     .blocking(move |library| {
-                        library.channel_episodes(&channel, grouping.as_deref(), page, access)
+                        library.list_channel_episodes(
+                            &channel,
+                            grouping.as_deref(),
+                            &options,
+                            page,
+                            access,
+                        )
                     })
                     .await?;
                 self.items(request, items).await

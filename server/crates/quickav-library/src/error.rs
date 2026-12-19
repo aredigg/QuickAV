@@ -46,6 +46,9 @@ pub enum LibraryError {
     /// characters.
     #[error("a profile emoji must be one emoji")]
     InvalidProfileEmoji,
+    /// The unwatched and favourites filters need a profile.
+    #[error("the unwatched and favourites filters need a profile")]
+    ProfileRequired,
     /// A PIN must be 4 to 8 digits.
     #[error("a PIN must be 4 to 8 digits")]
     InvalidPin,

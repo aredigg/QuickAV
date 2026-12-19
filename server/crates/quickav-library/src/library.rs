@@ -14,6 +14,7 @@ use crate::background::{self, Background, BackgroundScope};
 use crate::error::{LibraryError, Result};
 use crate::fs::FileSystem;
 use crate::index::{self, Fields, FileState, Known, SUMMARY_COLUMNS, summary_from_row};
+use crate::lists::ListOptions;
 use crate::model::{
     Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, Page, ScanReport,
 };
@@ -511,14 +512,7 @@ impl Library {
         page: Page,
         access: Access,
     ) -> Result<Vec<ItemSummary>> {
-        self.summaries(
-            access,
-            &format!(
-                "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = ?1
-                 ORDER BY sort_key, id LIMIT ?2 OFFSET ?3"
-            ),
-            &[&category.id(), &page.limit, &page.offset],
-        )
+        self.list_items(category, &ListOptions::default(), page, access)
     }
 
     /// Lists the shows (Shows category), by name.
@@ -527,7 +521,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn shows(&self, access: Access) -> Result<Vec<Group>> {
-        self.show_like_groups(Category::Shows, access)
+        self.list_shows(&ListOptions::default(), access)
     }
 
     /// Lists the channels (Channels category), by name.
@@ -536,25 +530,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn channels(&self, access: Access) -> Result<Vec<Group>> {
-        self.show_like_groups(Category::Channels, access)
-    }
-
-    /// Groups a category by its `show` column.
-    fn show_like_groups(&self, category: Category, access: Access) -> Result<Vec<Group>> {
-        // The first episode: regular seasons before specials (season 0), then episode order.
-        self.groups(
-            access,
-            &format!(
-                "SELECT show, show, COUNT(*), MAX(year),
-                     (SELECT id FROM items i2 WHERE i2.category = items.category
-                      AND i2.show = items.show AND i2.path IS NOT NULL AND i2.hidden = 0
-                      ORDER BY coalesce(i2.season, 0) = 0, i2.season, {} LIMIT 1)
-                 FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = ?1
-                 GROUP BY show ORDER BY lower(show)",
-                index::episode_order("i2.")
-            ),
-            &[&category.id()],
-        )
+        self.list_channels(&ListOptions::default(), access)
     }
 
     /// Lists the seasons of a show (key: the season number as text).
@@ -584,15 +560,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn episodes(&self, show: &str, season: u32, access: Access) -> Result<Vec<ItemSummary>> {
-        self.summaries(
-            access,
-            &format!(
-                "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
-                 AND category = 'shows' AND show = ?1 AND season = ?2 ORDER BY {}",
-                index::episode_order("")
-            ),
-            &[&show, &season],
-        )
+        self.list_episodes(show, season, &ListOptions::default(), access)
     }
 
     /// Lists the groupings of a channel (Videos, Shorts, Live, playlists). Items without a
@@ -624,16 +592,7 @@ impl Library {
         page: Page,
         access: Access,
     ) -> Result<Vec<ItemSummary>> {
-        self.summaries(
-            access,
-            &format!(
-                "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
-                 AND category = 'channels' AND show = ?1 AND (?2 IS NULL OR grouping = ?2)
-                 ORDER BY {} LIMIT ?3 OFFSET ?4",
-                index::episode_order("")
-            ),
-            &[&channel, &grouping, &page.limit, &page.offset],
-        )
+        self.list_channel_episodes(channel, grouping, &ListOptions::default(), page, access)
     }
 
     /// Lists the albums (Music), by artist then title.

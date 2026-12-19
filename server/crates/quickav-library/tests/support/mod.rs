@@ -129,17 +129,47 @@ fn trak(id: u32, handler: [u8; 4], entry: Vec<u8>) -> Vec<u8> {
 /// media data is needed. `salt` makes otherwise identical files differ (distinct
 /// fingerprints).
 pub(crate) fn mp4(tags: &[Tag<'_>], audio_only: bool, salt: u32) -> Vec<u8> {
+    let video = (!audio_only).then_some(Video {
+        width: 1920,
+        height: 1080,
+        hdr: false,
+    });
+    mp4_video(tags, video, salt)
+}
+
+/// The video track of [`mp4_video`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Video {
+    /// Width in pixels.
+    pub(crate) width: u16,
+    /// Height in pixels.
+    pub(crate) height: u16,
+    /// HDR10 (PQ transfer in a `colr` box).
+    pub(crate) hdr: bool,
+}
+
+/// Like [`mp4`], with a video track of the given size and dynamic range (or none).
+pub(crate) fn mp4_video(tags: &[Tag<'_>], video: Option<Video>, salt: u32) -> Vec<u8> {
     let mut mvhd = vec![0; 8];
     mvhd.extend_from_slice(&1000_u32.to_be_bytes());
     mvhd.extend_from_slice(&60_000_u32.to_be_bytes());
     mvhd.extend_from_slice(&[0; 80]);
     let mut moov = full(*b"mvhd", &mvhd);
-    if !audio_only {
+    if let Some(video) = video {
         let mut visual = vec![0; 24];
-        visual.extend_from_slice(&1920_u16.to_be_bytes());
-        visual.extend_from_slice(&1080_u16.to_be_bytes());
+        visual.extend_from_slice(&video.width.to_be_bytes());
+        visual.extend_from_slice(&video.height.to_be_bytes());
         visual.extend_from_slice(&[0; 50]);
         visual.extend(bx(*b"avcC", &[1, 100, 0, 40, 0xFF, 0xE0, 0]));
+        if video.hdr {
+            // nclx: BT.2020 primaries (9), PQ transfer (16), BT.2020 matrix (9), limited range.
+            let mut colr = b"nclx".to_vec();
+            for value in [9_u16, 16, 9] {
+                colr.extend_from_slice(&value.to_be_bytes());
+            }
+            colr.push(0);
+            visual.extend(bx(*b"colr", &colr));
+        }
         moov.extend(trak(1, *b"vide", bx(*b"avc1", &visual)));
     }
     let mut sound = vec![0; 16];

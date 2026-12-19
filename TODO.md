@@ -17,9 +17,9 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–4 of 6 done (new tags, background images, profile emoji, posters; §1.18); next: sorting/filters, detail API; then the apps |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–5 of 6 done (new tags, background images, profile emoji, posters, sorting and filters; §1.18); next: detail API; then the apps |
 
-Tests: 283 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
+Tests: 291 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
 192.168.64.6 not reachable on 2026-12-19; last green there with 252); 32 QuickAVKit tests; UI tests on iPhone (6) and
 Apple TV (5) simulators.
 
@@ -386,7 +386,21 @@ API with ready-made tag values.
       and channel episode lists and "up next" use the same order. The API needed no change:
       groups already carry the `representative` item whose artwork is the poster. A test
       helper turns a fresh database into any older schema version for migration tests.
-- [ ] Step 5 — sorting and filters (Q-API-8).
+- [x] Step 5 — sorting and filters (Q-API-8): schema version 7 adds the genre, the size of
+      the largest video track, an HDR flag (HDR10, HLG or Dolby Vision) and a `people`
+      table (from `iTunMOVI`, rewritten whenever a file is read; filled from the stored
+      descriptions on upgrade). `ListOptions` (`quickav-library/src/lists.rs`): sort by
+      title or release date (missing dates last), reverse; filters genre and person (ASCII
+      case ignored), 4K (longer side ≥ 3500, so vertical video counts by its height), HDR,
+      decade, unwatched and favourites (these two need a profile: `profile_required`, 400).
+      All in the query, before paging. Shows and channels are listed when any episode
+      matches (count stays the whole show; date = first release). The old list methods
+      now use the same queries. API: `sort`, `reverse`, `genre`, `uhd`, `hdr`, `person`,
+      `decade`, `unwatched`, `favorites` on category items, `/shows`, season episodes,
+      `/channels` and channel episodes; `GET /categories/{id}/filters` gives a category's
+      genres, decades, people and whether it has 4K/HDR (golden `filters.json`). OpenAPI
+      updated. Still open: `playable=only` drops unplayable items after paging, so such a
+      page can be short (with step 6).
 - [ ] Step 6 — detail API with tag values (Q-API-9).
 
 ## 2. Dependencies admitted

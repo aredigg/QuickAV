@@ -371,7 +371,8 @@ listed (Q-UX-15). ❌
 - Sorted by title by default (using the sort title where the file has one). ✅ (the
   server already lists categories by their sort key)
 - A sort and filter button (`line.3.horizontal.decrease.circle`) next to the top-right
-  buttons opens a system menu (Q-UX-28): ❌
+  buttons opens a system menu (Q-UX-28): ❌ (the server side is done: list query
+  parameters and `GET /categories/{id}/filters`, Q-API-8)
   - Sort: Title, Date (the release date in the file's metadata); Reverse.
   - Filter: Genre (the genres in the library), 4K, HDR (includes Dolby Vision), People,
     Unwatched, Favourites, Decade.

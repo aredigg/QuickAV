@@ -6,7 +6,7 @@ This document covers how the QuickAV apps look and behave: screens, layouts, nav
 icons and words. How they are built (QuickAVKit, the API, models, tests) is in
 [`Implementation.md`](Implementation.md); progress is logged in [`TODO.md`](TODO.md).
 
-Status: **v4 — layouts A and B, Movies, Shows and Channels described 2026-12-17.** Next: the detail page, then Music. The first pass of the apps (Phase 3) works,
+Status: **v5 — flow, detail page and music screen described 2026-12-19.** Next: answers to the open questions, then implementation. The first pass of the apps (Phase 3) works,
 but it does not follow this design yet. Each item says how far it has come:
 
 | Mark | Meaning |
@@ -63,6 +63,11 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-17 | Q-UX-33 | The frames ("Last", and 5 minutes into episodes) are taken by the app from the stream and cached on the device; profile emoji are stored on the server (§5.1, §4.2). |
 | 2026-12-17 | Q-UX-34 | Background image names: `background.jpg`/`.webp` in a show's, channel's, album's or artist's folder; for a movie, its file name plus `.background` (`Heat (1995).background.jpg`). The import folder brings them along (§3.4). |
 | 2026-12-17 | Q-UX-35 | A show's poster is the first episode's artwork: files cannot tell a season poster from episode artwork, so they are treated as the same. The category symbols stay, to be judged on screen (§3.3, §3.4). |
+| 2026-12-19 | Q-UX-36 | One detail page for all video (movies, episodes, channel episodes, standalone). Layout B: artwork on the right; on the left the title, the stream tags, the season and episode title (shows) or episode title (channels), length · genre · year, the description, a large play button with the episode number beside it, then the network and the cast (§5.5). |
+| 2026-12-19 | Q-UX-37 | Stream tags: one line per video and audio stream, a 4-column table for subtitles; short texts on a silver background with rounded corners, by fixed rules (§5.5.3). |
+| 2026-12-19 | Q-UX-38 | Cast and crew: one horizontal table, each cell the role with the name below (§5.5.4). |
+| 2026-12-19 | Q-UX-39 | Layout A detail page: artwork on top, then the same as B without description, tags, network and cast; an `i` button next to Play opens those in a view of their own (§5.5.2). |
+| 2026-12-19 | Q-UX-40 | Music screen: artwork (or the track list) and the album and track information; play, pause, stop, previous/next, volume, position, `i` for the stream tags, and a button switching the artwork to the track list, which ends with the extra credits and copyright (§5.9). |
 
 ---
 
@@ -77,6 +82,70 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 - **Discovery only.** The app finds servers by itself; the user never types an address.
 - **System controls.** The native player, system menus, alerts and fonts (Dynamic Type),
   so the apps behave like the rest of the platform.
+
+### 1.1 Flow
+
+From start to Home. The app connects by itself only to the server chosen last (Q-UX-17).
+
+```mermaid
+flowchart TD
+    start(["App starts"]) --> saved{"Server chosen<br/>before?"}
+    saved -- yes --> reach{"Answers<br/>within 5 s?"}
+    saved -- no --> servers["Server screen<br/>tiles of found servers"]
+    reach -- no --> lookup{"Found again<br/>by its ID?"}
+    lookup -- no --> servers
+    reach -- yes --> prof{"Profile chosen<br/>before?"}
+    lookup -- yes --> prof
+    servers -- "tap a server" --> profiles["Profile screen<br/>emoji tiles, + new"]
+    prof -- no --> profiles
+    prof -- yes --> home(["Home"])
+    profiles -- "tap or create" --> home
+```
+
+From Home to playback. Dotted lines start in the bottom bar; the top-right buttons (§3.2)
+lead from any screen to the server and profile screens and the PIN pad.
+
+```mermaid
+flowchart TD
+    home["Home<br/>Current/Last + category tiles"]
+    home -- "Current / Last" --> player[["Player"]]
+    home -- "Movies / Standalone" --> grid["Grid"]
+    grid -- "tap an item" --> detail["Detail page"]
+    detail -- "Play" --> player
+    home -- Shows --> shgrid["Shows grid"]
+    shgrid -- "tap a show" --> showpage["Show page<br/>next episode, unplayed row, seasons"]
+    showpage -- "Play / tap in row" --> player
+    showpage -- "tap a season" --> season["Season list"]
+    season -- "tap an episode" --> player
+    home -- Channels --> cgrid["Channels grid"]
+    cgrid -- "tap a channel" --> chpage["Channel page<br/>next episode, next 10"]
+    chpage -- "Play / tap in row" --> player
+    chpage -- "All episodes" --> allep["All episodes"]
+    allep -- "tap an episode" --> player
+    home -- Music --> mugrid["Music grid"]
+    mugrid -- "tap an album" --> music[["Music screen<br/>album + playback"]]
+    search["Search<br/>(bottom bar)"] -. "movie / standalone" .-> detail
+    search -. "show / channel" .-> showpage
+    search -. "album / track" .-> music
+```
+
+Taps from Home to playing:
+
+| To play | Taps | Path |
+|---|---|---|
+| What played last | 1 | Current/Last (tile or bar) |
+| A movie or standalone | 3 | category → poster → Play |
+| A show's next episode | 3 | Shows → show → Play (or the first in the row) |
+| A particular episode | 3–4 | Shows → show → episode in the row, or → season → episode |
+| A channel's next episode | 3 | Channels → channel → Play |
+| An album | 3 | Music → album → a track (❓ Q-UX-F2) |
+
+On the first start: server → profile (choose, or create: emoji and name) → Home.
+
+- ❓ Q-UX-F1: Skip the profile screen when the server has only one profile (the server
+  button still leads there)?
+- ❓ Q-UX-F2: Should opening an album start playing it right away, which saves a tap, or
+  wait for a track to be chosen?
 
 ## 2. Layouts
 
@@ -343,18 +412,111 @@ listed (Q-UX-15). ❌
 #### 5.4.4 Standalone and Music (Q-UX-27)
 
 - Standalone: a grid of posters as today, straight to the item. ✅ (Unchanged for now.)
-- Music: albums and artists, album → tracks, as today. ✅ To be designed later.
+- Music: albums and artists as today ✅; an album opens the music screen (§5.9). ❌
 
-### 5.5 Detail page
+### 5.5 Detail page (Q-UX-36)
 
-To be designed after the groundwork for layout B (Q-UX-27).
+One page for every video: movies, standalone, episodes of shows and channels. ❌ (today:
+artwork, description and a technical list, the first pass)
 
-Implemented in the first pass, to be redesigned. 🟡
+#### 5.5.1 Layout B
 
-- Artwork, title, description, technical details (codec, resolution, HDR, audio). ✅
-- Play, resume, start over, watched/unwatched, favourite; chapters. ✅
-- A clear "can't play" state with the reason. ✅ (Rarely seen once unplayable items are
-  always hidden, Q-UX-15; kept for links and Top Shelf.)
+```
+Title                                         ┌─────────────────────┐
+[Cinema] [4K] [24] [Dolby Vision] [HEVC]      │                     │
+[English 🇺🇸] [6] [48] [24] [Dolby Atmos] [AAC] │       artwork       │
+Season 2 · Episode title                      │                     │
+2 h 12 min · Drama · 2019                     │                     │
+Description …                                 └─────────────────────┘
+[ ▶ Play ]  S2 E4
+Network
+Director   Cast       Cast       Screenwriter   →
+Name       Name       Name       Name
+```
+
+On the left, from the top:
+
+1. The title: the movie's, standalone item's, show's or channel's.
+2. The stream tags (§5.5.3): one line for each video and audio stream, then the subtitle table.
+3. Shows: the season and the episode title (`Season 2 · Episode title`). Channels: the
+   episode title.
+4. Length · genre · year.
+5. The description.
+6. A properly sized Play button (resumes where it stopped), with the episode number beside
+   it where there is one (`S2 E4`, channels `#12`).
+7. The network (TV network or publisher).
+8. The cast and crew (§5.5.4).
+
+On the right: the artwork (§3.4). A background image fills the page behind it when there is one.
+
+#### 5.5.2 Layout A (Q-UX-39)
+
+- Artwork on top, full width.
+- Below it: the title; the season and episode title (shows) or episode title (channels);
+  length · genre · year; Play with the episode number.
+- An `i` button (`info.circle`) next to Play opens a view of its own with the description,
+  the stream tags, the network and the cast. ❌
+
+#### 5.5.3 Stream tags (Q-UX-37)
+
+Short texts, each on a silver background with rounded corners, in the system's style. Each
+tag appears only when the file says it; missing values are left out. ❌
+
+| Line | Tags, in order |
+|---|---|
+| Each video stream | AR · Res · FR · HDR · grp · Codec · Rt |
+| Each audio stream | Lang · Ch · SR · BIT · Spec · Codec |
+| Subtitles | Lang, as a table with 4 columns |
+
+| Tag | Text |
+|---|---|
+| **AR** (aspect ratio; display shape, width ÷ height) | taller than wide `Vertical`; 1:1 `Square`; 1.7–1.8 `Widescreen`; 1.8–2.0 `Cinema`; 2.0 and wider `Wide Cinema` (each range includes its lower bound) |
+| **Res** (by width; by height when vertical; lower bound included) | 7500–9000 `8K`; 6000–7500 `6K`; 4500–6000 `5K`; 3500–4500 `4K`; 2000–3500 `2K`; 1500–2000 `HD`; 500–1500 `SD` |
+| **FR** | frame rate rounded to a whole number (`24`, `25`, `30`, `60`) |
+| **HDR** | the kind spelled out: `HDR10`, `HDR10+`, `HLG`, `Dolby Vision` |
+| **grp** | the text of the grouping tag (`©grp`) |
+| **Codec** | video `AVC`, `HEVC`, `AV1`; audio `AAC`, `ALAC` |
+| **Rt** | `Explicit` when the item is explicit, or the specific advisory/rating when the file gives one |
+| **Lang** | the language name spelled out in the device's language (`English`), with the country's flag at the end when the file gives a country (`English 🇺🇸`) |
+| **Ch** | the number of channels |
+| **SR** | sample rate in kHz: `32`, `44.1`, `48`, `88.2`, `96`, `192`; others as a whole number |
+| **BIT** | bits per sample per channel: `12`, `16`, `20`, `24`, `32` |
+| **Spec** | special encoding, such as `Dolby Atmos` |
+
+- ❓ Q-UX-D1: Aspect ratios between 1:1 and 1.7:1 (4:3 is 1.33, 3:2 is 1.5) have no
+  name. Proposal: `Standard`.
+- ❓ Q-UX-D2: Widths below 500 and above 9000: leave the tag out, or `SD` and `8K`?
+- ❓ Q-UX-D3: Bare numbers (`6`, `48`, `24`) or with a short unit (`6 ch`, `48 kHz`,
+  `24 bit`, `24 fps`)? The units make them clear at a glance; proposed.
+- ❓ Q-UX-D4: Other audio codecs QuickAV may meet in MP4: E-AC-3 and AC-3 (they carry
+  Dolby Atmos). Proposal: `Dolby Digital Plus` and `Dolby Digital`, or `E-AC-3`/`AC-3`.
+- Technical (for `Implementation.md` when built): the country comes from the stream's
+  extended language (`elng`, e.g. `en-US`), already read; the bit depth of audio (ALAC)
+  and the content rating (`iTunEXTC`, e.g. `PG-13`) are not read yet; AAC has no bit
+  depth, so BIT is left out for it.
+
+#### 5.5.4 Cast and crew (Q-UX-38)
+
+- One horizontal table across the page (scrolling sideways when it is wider), one cell
+  per person: the role on top, the name below. ❌
+- From the `iTunMOVI` tag (Q-MEDIA-6): cast, directors, co-directors, producers and
+  screenwriters.
+- ❓ Q-UX-D5: `iTunMOVI` gives jobs, not character names, so "role" is the job
+  (`Director`, `Cast`, `Producer`, `Screenwriter`). Is that what you mean, or do you have
+  character names in your files somewhere?
+
+#### 5.5.5 Other actions
+
+The first pass also has these on the detail page. ✅ Their place in the new design is open:
+
+- Start over (when resumed), watched/unwatched, favourite; chapters (also in the player).
+- "Can't play" with the reason (rare once unplayable items are hidden, Q-UX-15; kept for
+  links and Top Shelf).
+- ❓ Q-UX-D6: Proposal: small icon buttons in the Play line: start over
+  (`arrow.counterclockwise`), watched (`checkmark.circle`), favourite (`heart`); chapters
+  only in the player.
+- ❓ Q-UX-D7: On a show or channel page (§5.4.2), is the top part this same layout for the
+  next episode (artwork, tags, Play `S2 E4`), with the unplayed row and seasons below it?
 
 ### 5.6 Search
 
@@ -381,6 +543,51 @@ There is no Settings screen (Q-UX-15). ❌ (today: a Settings tab)
 - Duplicates: handled on the server with `quickav-admin`; not in the apps. ❌ (today: a
   list in Settings)
 - Server and profile: the top-right buttons (§3.2). ❌
+
+### 5.9 Music screen (Q-UX-40)
+
+The album and what plays from it. ❌ (today: an album list of tracks, the mini player, and
+the system's Now Playing)
+
+#### 5.9.1 Layout B
+
+Artwork on the left. On the right:
+
+1. Album name, with the `Explicit` tag (§5.5.3 style) at the end when it applies.
+2. Album artist.
+3. Album length · genre · year.
+4. (space)
+5. Disc number (`Disc 2`), when the album has more than one.
+6. Grouping or work name.
+7. Track number (and movement number), song title or movement name, with `Explicit` when it applies.
+8. Artist, and composer.
+9. Length · genre · year (of the track).
+
+#### 5.9.2 Layout A
+
+Artwork on top; below it lines 5–9 (no album information).
+
+#### 5.9.3 Controls
+
+- Play, pause, stop, previous, next. ❌
+- Volume, and a position slider. ❌ (Apple TV: no volume; the TV and remote handle it.)
+- `i` (`info.circle`): the stream tags (§5.5.3) of the playing track. ❌
+- A button (`list.bullet`) that switches the artwork to the track list, and back. ❌
+
+#### 5.9.4 Track list
+
+- Each track: number, song or movement name (with `Explicit`), length; the playing one
+  marked (`speaker.wave.2.fill`). ❌
+- Headings where they apply: disc number, then grouping or work. ❌
+- At the end: the extra credits and the copyright, when the files have them. ❌
+- ❓ Q-UX-M2: The "extra credits" (additional staff): which tags hold them in your files?
+  Candidates: the `iTunMOVI` lists, freeform `----` tags (producer, engineer, performers,
+  conductor), or the comment.
+- ❓ Q-UX-M3: The album's `Explicit` tag: shown when any track is explicit?
+- ❓ Q-UX-M4: Shuffle and repeat (today in the app): keep them, as icons by the controls?
+- ❓ Q-UX-M5: Is this screen also what the Current tile and bar item open while music plays
+  (instead of the video player)?
+- Technical: work and movement (`©wrk`, `©mvn`, `©mvi`, `©mvc`, `shwm`) are not read yet.
 
 ## 6. Live behaviour
 

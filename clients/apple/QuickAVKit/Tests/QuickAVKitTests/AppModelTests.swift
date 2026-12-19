@@ -25,10 +25,14 @@ func admin(_ server: RunningServer, _ arguments: [String], input: String = "") t
     let stdin = Pipe()
     process.standardInput = stdin
     process.standardOutput = FileHandle.nullDevice
+    // The termination handler rather than `waitUntilExit()`, which could hang (see
+    // `RunningServer.stop()`).
+    let exited = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in exited.signal() }
     try process.run()
     stdin.fileHandleForWriting.write(Data(input.utf8))
     try stdin.fileHandleForWriting.close()
-    process.waitUntilExit()
+    if exited.wait(timeout: .now() + 30) == .timedOut { process.terminate() }
 }
 
 /// The app model against a real server.

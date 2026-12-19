@@ -17,10 +17,10 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (new tags, background images, profile emoji, posters, sorting and filters, detail API; §1.18); next: the apps |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps step 1 of 7 done (QuickAVKit models; §1.19); next: the app shell, on the iPhone first |
 
 Tests: 298 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 32
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 41
 QuickAVKit tests; UI tests on iPhone (6) and
 Apple TV (5) simulators.
 
@@ -414,6 +414,31 @@ API with ready-made tag values.
       paging (category items, channel episodes, recent, search), so pages are full. Golden
       fixtures and OpenAPI updated. The apps spell out languages and map the codes to
       their texts.
+
+### 1.19 UI/UX rework — the apps (Design.md)
+
+Seven steps, in this order, the iPhone (layout A) first and every platform kept building
+(decided 2026-12-19): (1) QuickAVKit models, (2) app shell, (3) server and profile
+screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
+
+- [x] Step 1 — QuickAVKit models: profile emoji (`createProfile(named:emoji:)`,
+      `updateProfile`), albums with `explicit`, length and genre, `FilterChoices` and
+      `filters(for:)`, `ListOptions` (sort, reverse, the seven filters, `isFiltering`,
+      query) sent by `items`, `shows`, `channels`, `episodes` and `channelEpisodes`, and
+      kept per category on the device (`ListOptionsStore`); track `TrackTags`, item
+      `ItemTags`, rating, work and movement, `Person` (with `role`: character or job) and
+      `Credit`. `StreamTags` turns the server's values into the tag texts of Design.md
+      §5.5.3: video and audio lines in order, the four-column subtitle table, language
+      names in the device's language with the country flag; unknown codes are left out.
+      Tests decode the updated golden fixtures. The end-to-end test helpers wait on the
+      process termination handler instead of `waitUntilExit()`, which sometimes hung the
+      run after the server had exited.
+- [ ] Step 2 — app shell.
+- [ ] Step 3 — server and profile screens.
+- [ ] Step 4 — Home.
+- [ ] Step 5 — category screens.
+- [ ] Step 6 — detail page.
+- [ ] Step 7 — music screen.
 
 ## 2. Dependencies admitted
 

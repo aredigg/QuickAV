@@ -38,6 +38,109 @@ public struct Track: Codable, Sendable, Equatable, Identifiable {
     public let forced: Bool?
     /// Average bitrate in bits per second.
     public let bitrate: Int?
+    /// The values behind the stream's tags (see ``StreamTags``).
+    public let tags: TrackTags?
+}
+
+/// The values behind a stream's tags, worked out by the server (Design.md §5.5.3). Codes
+/// are kept as text so that a newer server's codes do not break decoding.
+public struct TrackTags: Codable, Sendable, Equatable {
+    /// AR: `vertical`, `square`, `widescreen`, `cinema` or `wideCinema`.
+    public let shape: String?
+    /// Res: `8K` … `SD`.
+    public let resolution: String?
+    /// FR: whole frames per second.
+    public let frameRate: Int?
+    /// HDR: `hdr10`, `hlg` or `dolbyVision`.
+    public let hdr: String?
+    /// Lang: the language code (`en`, `eng`).
+    public let language: String?
+    /// The language's country (`US`).
+    public let country: String?
+    /// Ch: channels.
+    public let channels: Int?
+    /// SR: kHz as shown (`44.1`).
+    public let sampleRate: String?
+    /// BIT: bits per sample.
+    public let bitDepth: Int?
+    /// Spec: `dolbyAtmos`.
+    public let special: String?
+    /// Codec: `AVC`, `HEVC`, `AV1`, `AAC`, `ALAC`, `AC3` or `EAC3`.
+    public let codec: String?
+
+    /// Creates tag values (tests and previews).
+    public init(shape: String? = nil, resolution: String? = nil, frameRate: Int? = nil, hdr: String? = nil, language: String? = nil, country: String? = nil, channels: Int? = nil, sampleRate: String? = nil, bitDepth: Int? = nil, special: String? = nil, codec: String? = nil) {
+        self.shape = shape
+        self.resolution = resolution
+        self.frameRate = frameRate
+        self.hdr = hdr
+        self.language = language
+        self.country = country
+        self.channels = channels
+        self.sampleRate = sampleRate
+        self.bitDepth = bitDepth
+        self.special = special
+        self.codec = codec
+    }
+}
+
+/// The item's own tags on the video line: grp and Rt.
+public struct ItemTags: Codable, Sendable, Equatable {
+    /// grp: the grouping.
+    public let grouping: String?
+    /// Rt: the rating, or `Explicit`.
+    public let rating: String?
+
+    /// Creates item tags.
+    public init(grouping: String? = nil, rating: String? = nil) {
+        self.grouping = grouping
+        self.rating = rating
+    }
+}
+
+/// A person in the cast and crew.
+public struct Person: Codable, Sendable, Equatable, Hashable {
+    /// `cast`, `director`, `codirector`, `producer` or `screenwriter`.
+    public let job: String
+    /// The name.
+    public let name: String
+    /// The character played, when given.
+    public let character: String?
+
+    /// Creates a person.
+    public init(job: String, name: String, character: String?) {
+        self.job = job
+        self.name = name
+        self.character = character
+    }
+
+    /// The role shown above the name: the character when given, otherwise the job
+    /// (Design.md §5.5.4).
+    public var role: String {
+        if let character, !character.isEmpty { return character }
+        switch job {
+        case "cast": return "Cast"
+        case "director": return "Director"
+        case "codirector": return "Co-director"
+        case "producer": return "Producer"
+        case "screenwriter": return "Screenwriter"
+        default: return job.prefix(1).uppercased() + job.dropFirst()
+        }
+    }
+}
+
+/// A music credit.
+public struct Credit: Codable, Sendable, Equatable, Hashable {
+    /// The role or instrument, when given.
+    public let role: String?
+    /// The name.
+    public let name: String
+
+    /// Creates a credit.
+    public init(role: String?, name: String) {
+        self.role = role
+        self.name = name
+    }
 }
 
 /// A chapter marker.
@@ -74,6 +177,22 @@ public struct Metadata: Codable, Sendable, Equatable {
     public let copyright: String?
     /// Freeform tags (e.g. ViDL's `VIDEO_URL`).
     public let extra: [String: String]?
+    /// Content rating (`PG-13`).
+    public let rating: String?
+    /// Work (`©wrk`).
+    public let work: String?
+    /// Movement name (`©mvn`).
+    public let movement: String?
+    /// Movement number.
+    public let movementNumber: Int?
+    /// Number of movements.
+    public let movementCount: Int?
+    /// Show work and movement instead of the title.
+    public let showMovement: Bool?
+    /// Cast and crew, in the tag's order.
+    public let people: [Person]?
+    /// Music credits.
+    public let credits: [Credit]?
 }
 
 /// An embedded cover image.
@@ -178,6 +297,8 @@ public struct ItemDetail: Decodable, Sendable, Equatable {
     public let artwork: [Artwork]
     /// Playability for this client (with a session).
     public let playability: Playability?
+    /// The item's own tags (grp, Rt).
+    public let tags: ItemTags
 
     /// The detail-only JSON keys.
     private enum CodingKeys: String, CodingKey {
@@ -193,6 +314,8 @@ public struct ItemDetail: Decodable, Sendable, Equatable {
         case artwork
         /// Playability.
         case playability
+        /// Item tags.
+        case tags
     }
 
     /// Decodes the flattened object: list fields plus details.
@@ -205,6 +328,7 @@ public struct ItemDetail: Decodable, Sendable, Equatable {
         metadata = try container.decode(Metadata.self, forKey: .metadata)
         artwork = try container.decode([Artwork].self, forKey: .artwork)
         playability = try container.decodeIfPresent(Playability.self, forKey: .playability)
+        tags = try container.decodeIfPresent(ItemTags.self, forKey: .tags) ?? ItemTags()
     }
 
     /// The video tracks.

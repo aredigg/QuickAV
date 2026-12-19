@@ -133,9 +133,62 @@ public struct Album: Codable, Sendable, Equatable, Identifiable, Hashable {
     public let year: Int?
     /// A track whose artwork represents the album.
     public let representative: Int
+    /// Whether any track is explicit (the server leaves it out when none is).
+    public let explicit: Bool
+    /// The total length in seconds.
+    public let durationSeconds: Double?
+    /// Genre.
+    public let genre: String?
 
     /// `Identifiable` conformance: artist and title.
     public var id: String { "\(artist)\u{1F}\(title)" }
+
+    /// The JSON keys.
+    private enum CodingKeys: String, CodingKey {
+        /// Album artist.
+        case artist
+        /// Album title.
+        case title
+        /// Number of tracks.
+        case tracks
+        /// Newest year.
+        case year
+        /// Representative track.
+        case representative
+        /// Explicit.
+        case explicit
+        /// Total length.
+        case durationSeconds
+        /// Genre.
+        case genre
+    }
+
+    /// Decodes an album; a missing `explicit` means not explicit.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        artist = try container.decode(String.self, forKey: .artist)
+        title = try container.decode(String.self, forKey: .title)
+        tracks = try container.decode(Int.self, forKey: .tracks)
+        year = try container.decodeIfPresent(Int.self, forKey: .year)
+        representative = try container.decode(Int.self, forKey: .representative)
+        explicit = try container.decodeIfPresent(Bool.self, forKey: .explicit) ?? false
+        durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        genre = try container.decodeIfPresent(String.self, forKey: .genre)
+    }
+}
+
+/// What a category can be filtered by (`GET /categories/{id}/filters`).
+public struct FilterChoices: Codable, Sendable, Equatable {
+    /// The genres, alphabetically.
+    public let genres: [String]
+    /// The decades by their first year, oldest first.
+    public let decades: [Int]
+    /// The people credited, alphabetically.
+    public let people: [String]
+    /// Whether any item is 4K or larger.
+    public let uhd: Bool
+    /// Whether any item is HDR.
+    public let hdr: Bool
 }
 
 /// A profile.
@@ -144,6 +197,8 @@ public struct Profile: Codable, Sendable, Equatable, Identifiable, Hashable {
     public let id: Int
     /// The name.
     public let name: String
+    /// The profile's emoji (`nil` from servers before it existed).
+    public let emoji: String?
     /// Creation time, seconds since 1970.
     public let createdAt: Int
 }

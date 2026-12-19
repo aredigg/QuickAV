@@ -31,6 +31,12 @@ struct ModelTests {
         #expect(artists.first?.count == 1)
         let profile = try decoder.decode(Profile.self, from: fixture("profile"))
         #expect(profile.name == "Are")
+        #expect(profile.emoji == "🦊")
+        #expect(albums.first?.genre == "Rock")
+        #expect(albums.first?.durationSeconds == 0.5)
+        #expect(albums.first?.explicit == false, "absent means not explicit")
+        let filters = try decoder.decode(FilterChoices.self, from: fixture("filters"))
+        #expect(filters.uhd && filters.hdr && filters.decades.isEmpty)
         let state = try decoder.decode(ItemState.self, from: fixture("state"))
         #expect(state.positionSeconds == 1.5 && state.favorite)
         let continuing = try decoder.decode([Item].self, from: fixture("continue"))
@@ -51,6 +57,24 @@ struct ModelTests {
         let reasons = hdr.playability?.tracks.first?.reasons ?? []
         #expect(reasons == [.codec("hvc1.2.4.H180.B0"), .resolution(width: 7680, height: 4320)])
         #expect(hdr.videoTracks.first?.dynamicRange == "hdr10")
+        #expect(hdr.videoTracks.first?.tags?.resolution == "8K")
+        #expect(hdr.audioTracks.first?.tags?.codec == "EAC3")
+        #expect(movie.tags == ItemTags())
+    }
+
+    /// The new metadata fields: rating, work and movement, people and credits.
+    @Test func newMetadata() throws {
+        let json = #"""
+        {"rating": "PG-13", "work": "Goldberg Variations", "movement": "Aria", "movementNumber": 1, "movementCount": 32,
+         "showMovement": true, "people": [{"job": "cast", "name": "Ingrid Bergman", "character": "Ilsa"}],
+         "credits": [{"role": "piano", "name": "Glenn Gould"}]}
+        """#
+        let metadata = try decoder.decode(Metadata.self, from: Data(json.utf8))
+        #expect(metadata.rating == "PG-13")
+        #expect(metadata.work == "Goldberg Variations" && metadata.movement == "Aria")
+        #expect(metadata.movementNumber == 1 && metadata.movementCount == 32 && metadata.showMovement == true)
+        #expect(metadata.people == [Person(job: "cast", name: "Ingrid Bergman", character: "Ilsa")])
+        #expect(metadata.credits == [Credit(role: "piano", name: "Glenn Gould")])
     }
 
     /// Error bodies map to typed errors.

@@ -10,8 +10,8 @@ let serverBinary = repositoryRoot.appending(path: "server/target/debug/quickavd"
 /// stopped and started again on the same port and database, as when a server restarts
 /// while a device sleeps.
 final class RunningServer: Sendable {
-    /// The server process, while running.
-    private let process = Mutex<Process?>(nil)
+    /// The server process while running, and a semaphore signalled when it exits.
+    private let process = Mutex<(Process, DispatchSemaphore)?>(nil)
     /// The base URL.
     let url: URL
     /// The media folder (to add files).
@@ -45,8 +45,12 @@ final class RunningServer: Sendable {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
+        // Waiting on the termination handler, not `waitUntilExit()`: that sometimes kept
+        // waiting after the process had exited and been reaped, hanging the test run.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         try process.run()
-        self.process.withLock { $0 = process }
+        self.process.withLock { $0 = (process, exited) }
         var line = Data()
         for try await byte in output.fileHandleForReading.bytes {
             if byte == UInt8(ascii: "\n") { break }
@@ -61,8 +65,12 @@ final class RunningServer: Sendable {
             defer { process = nil }
             return process
         }
-        running?.terminate()
-        running?.waitUntilExit()
+        guard let (process, exited) = running else { return }
+        process.terminate()
+        if exited.wait(timeout: .now() + 10) == .timedOut {
+            kill(process.processIdentifier, SIGKILL)
+            _ = exited.wait(timeout: .now() + 5)
+        }
     }
 
     /// The path of a server media fixture.

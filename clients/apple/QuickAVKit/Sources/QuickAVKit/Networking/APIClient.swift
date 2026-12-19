@@ -179,33 +179,43 @@ public actor APIClient {
     /// `GET /categories`.
     public func categories() async throws -> [CategoryEntry] { try await get(Endpoint("categories")) }
 
-    /// `GET /categories/{category}/items`.
-    public func items(in category: Category, offset: Int = 0, limit: Int = 100, profile: Int? = nil, playableOnly: Bool = false) async throws -> [Item] {
-        try await get(Endpoint(segments: ["categories", category.rawValue, "items"], query: listQuery(profile: profile, playableOnly: playableOnly, extra: [("offset", String(offset)), ("limit", String(limit))])))
+    /// `GET /categories/{category}/items`, sorted and filtered (filters apply before paging).
+    public func items(in category: Category, options: ListOptions = ListOptions(), offset: Int = 0, limit: Int = 100, profile: Int? = nil, playableOnly: Bool = false) async throws -> [Item] {
+        let query = options.query + listQuery(profile: profile, playableOnly: playableOnly, extra: [("offset", String(offset)), ("limit", String(limit))])
+        return try await get(Endpoint(segments: ["categories", category.rawValue, "items"], query: query))
     }
 
-    /// `GET /shows`.
-    public func shows() async throws -> [Group] { try await get(Endpoint("shows")) }
+    /// `GET /categories/{category}/filters`: what a category can be filtered by.
+    public func filters(for category: Category) async throws -> FilterChoices {
+        try await get(Endpoint("categories", category.rawValue, "filters"))
+    }
+
+    /// `GET /shows`, sorted and filtered (a show matches when any episode does).
+    public func shows(options: ListOptions = ListOptions(), profile: Int? = nil) async throws -> [Group] {
+        try await get(Endpoint(segments: ["shows"], query: options.query + listQuery(profile: profile, playableOnly: false)))
+    }
 
     /// `GET /shows/{show}/seasons`.
     public func seasons(show: String) async throws -> [Group] { try await get(Endpoint("shows", show, "seasons")) }
 
-    /// `GET /shows/{show}/seasons/{season}/episodes`.
-    public func episodes(show: String, season: Int, profile: Int? = nil) async throws -> [Item] {
-        try await get(Endpoint(segments: ["shows", show, "seasons", String(season), "episodes"], query: listQuery(profile: profile, playableOnly: false)))
+    /// `GET /shows/{show}/seasons/{season}/episodes`, in episode order unless sorted.
+    public func episodes(show: String, season: Int, options: ListOptions = ListOptions(), profile: Int? = nil) async throws -> [Item] {
+        try await get(Endpoint(segments: ["shows", show, "seasons", String(season), "episodes"], query: options.query + listQuery(profile: profile, playableOnly: false)))
     }
 
-    /// `GET /channels`.
-    public func channels() async throws -> [Group] { try await get(Endpoint("channels")) }
+    /// `GET /channels`, sorted and filtered like shows.
+    public func channels(options: ListOptions = ListOptions(), profile: Int? = nil) async throws -> [Group] {
+        try await get(Endpoint(segments: ["channels"], query: options.query + listQuery(profile: profile, playableOnly: false)))
+    }
 
     /// `GET /channels/{channel}/groupings`.
     public func groupings(channel: String) async throws -> [Group] { try await get(Endpoint("channels", channel, "groupings")) }
 
     /// `GET /channels/{channel}/episodes`.
-    public func channelEpisodes(channel: String, grouping: String? = nil, offset: Int = 0, limit: Int = 100, profile: Int? = nil) async throws -> [Item] {
+    public func channelEpisodes(channel: String, grouping: String? = nil, options: ListOptions = ListOptions(), offset: Int = 0, limit: Int = 100, profile: Int? = nil) async throws -> [Item] {
         var extra = [("offset", String(offset)), ("limit", String(limit))]
         if let grouping { extra.append(("grouping", grouping)) }
-        return try await get(Endpoint(segments: ["channels", channel, "episodes"], query: listQuery(profile: profile, playableOnly: false, extra: extra)))
+        return try await get(Endpoint(segments: ["channels", channel, "episodes"], query: options.query + listQuery(profile: profile, playableOnly: false, extra: extra)))
     }
 
     /// `GET /albums`.
@@ -252,28 +262,35 @@ public actor APIClient {
 
     // MARK: Profiles
 
-    /// The JSON body with a profile name.
-    private struct ProfileName: Encodable {
+    /// The JSON body of a profile: name and emoji, either left out when unchanged.
+    private struct ProfileBody: Encodable {
         /// The name.
-        let name: String
+        let name: String?
+        /// The emoji.
+        let emoji: String?
     }
 
     /// `GET /profiles`.
     public func profiles() async throws -> [Profile] { try await get(Endpoint("profiles")) }
 
-    /// `POST /profiles`.
-    public func createProfile(named name: String) async throws -> Profile {
-        try await write(Endpoint("profiles"), method: "POST", body: ProfileName(name: name))
+    /// `POST /profiles`; without an emoji the server picks one at random.
+    public func createProfile(named name: String, emoji: String? = nil) async throws -> Profile {
+        try await write(Endpoint("profiles"), method: "POST", body: ProfileBody(name: name, emoji: emoji))
     }
 
-    /// `PATCH /profiles/{id}`.
+    /// `PATCH /profiles/{id}`: changes the name, the emoji or both, all or nothing.
+    public func updateProfile(_ id: Int, name: String? = nil, emoji: String? = nil) async throws {
+        try await writeIgnoringResult(Endpoint("profiles", String(id)), method: "PATCH", body: ProfileBody(name: name, emoji: emoji))
+    }
+
+    /// `PATCH /profiles/{id}` with a new name.
     public func renameProfile(_ id: Int, to name: String) async throws {
-        try await writeIgnoringResult(Endpoint("profiles", String(id)), method: "PATCH", body: ProfileName(name: name))
+        try await updateProfile(id, name: name)
     }
 
     /// `DELETE /profiles/{id}`.
     public func deleteProfile(_ id: Int) async throws {
-        try await writeIgnoringResult(Endpoint("profiles", String(id)), method: "DELETE", body: Optional<ProfileName>.none)
+        try await writeIgnoringResult(Endpoint("profiles", String(id)), method: "DELETE", body: Optional<ProfileBody>.none)
     }
 
     /// `GET /profiles/{id}/continue`.

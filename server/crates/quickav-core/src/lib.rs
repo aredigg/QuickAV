@@ -20,6 +20,7 @@ pub mod metadata;
 pub mod subtitle;
 pub mod track;
 pub mod video;
+pub mod xml;
 
 pub use audio::{AudioCodec, AudioTrack};
 pub use capabilities::{
@@ -33,7 +34,8 @@ pub use fourcc::FourCc;
 pub use language::Language;
 pub use media::MediaInfo;
 pub use metadata::{
-    Advisory, ArtworkRef, ImageFormat, MediaKind, Metadata, NumberOfTotal, ResolutionClass,
+    Advisory, ArtworkRef, Credit, ImageFormat, Job, MediaKind, Metadata, NumberOfTotal, Person,
+    ResolutionClass,
 };
 pub use subtitle::{SubtitleFormat, SubtitleTrack};
 pub use track::{Track, TrackKind};

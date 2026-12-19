@@ -6,6 +6,7 @@ use quickav_core::{
 
 use crate::atom::Atom;
 use crate::bytes::ByteReader;
+use crate::credits;
 use crate::genres::id3_genre;
 
 /// `data` atom type: UTF-16 (big-endian) text.
@@ -141,6 +142,8 @@ pub(crate) fn find_ilst<'a>(meta: &Atom<'a>) -> Option<Atom<'a>> {
 /// skipped.
 pub(crate) fn parse_ilst(ilst: &Atom<'_>) -> Metadata {
     let mut metadata = Metadata::default();
+    // Movement number and count are separate tags, in any order.
+    let (mut movement, mut movements) = (None, None);
     for item in ilst.children().map_while(Result::ok) {
         if item.kind.0 == *b"----" {
             parse_freeform(&item, &mut metadata);
@@ -155,8 +158,19 @@ pub(crate) fn parse_ilst(ilst: &Atom<'_>) -> Metadata {
         let Some(first) = values.first() else {
             continue;
         };
-        apply(&mut metadata, item.kind.0, first, &values);
+        match &item.kind.0 {
+            b"\xA9mvi" => movement = first.integer().and_then(|v| u32::try_from(v).ok()),
+            b"\xA9mvc" => movements = first.integer().and_then(|v| u32::try_from(v).ok()),
+            key => apply(&mut metadata, *key, first, &values),
+        }
     }
+    metadata.movement_number = movement
+        .filter(|&number| number > 0)
+        .map(|number| NumberOfTotal {
+            number,
+            total: movements.filter(|&total| total > 0),
+        });
+    credits::derive(&mut metadata);
     metadata
 }
 
@@ -200,23 +214,29 @@ fn apply(metadata: &mut Metadata, key: [u8; 4], first: &DataAtom<'_>, all: &[Dat
         b"trkn" => metadata.track_number = first.number_of_total(),
         b"disk" => metadata.disc_number = first.number_of_total(),
         b"covr" => metadata.artwork = all.iter().filter_map(DataAtom::artwork).collect(),
+        b"\xA9wrk" => metadata.work = first.text(),
+        b"\xA9mvn" => metadata.movement = first.text(),
+        b"shwm" => metadata.show_movement = small(first) == Some(1),
         _ => {}
     }
 }
 
-/// Reads a freeform (`----`) tag: `mean`, `name` and `data` children.
+/// Reads a freeform (`----`) tag: `mean`, `name` and `data` children (several values are
+/// joined by newlines).
 fn parse_freeform(item: &Atom<'_>, metadata: &mut Metadata) {
     let mut name = None;
-    let mut value = None;
+    let mut values = Vec::new();
     for child in item.children().map_while(Result::ok) {
         match &child.kind.0 {
             b"name" => name = freeform_string(&child),
-            b"data" => value = parse_data(&child).and_then(|data| data.text()),
+            b"data" => values.extend(parse_data(&child).and_then(|data| data.text())),
             _ => {}
         }
     }
-    if let (Some(name), Some(value)) = (name, value) {
-        metadata.freeform.insert(name, value);
+    if let Some(name) = name
+        && !values.is_empty()
+    {
+        metadata.freeform.insert(name, values.join("\n"));
     }
 }
 
@@ -227,7 +247,7 @@ mod tests {
     use crate::atom::Atom;
     use crate::testutil::{be16, be32, bx, cat, full};
     use quickav_core::FourCc;
-    use quickav_core::{Advisory, ImageFormat, MediaKind, ResolutionClass};
+    use quickav_core::{Advisory, ImageFormat, Job, MediaKind, ResolutionClass};
 
     /// Builds a tag atom holding one `data` atom of the given type.
     fn tag(key: [u8; 4], type_code: u32, value: &[u8]) -> Vec<u8> {
@@ -339,6 +359,124 @@ mod tests {
         assert_eq!(metadata.season, None); // -1 is not a valid season
         assert_eq!(metadata.episode, None);
         assert_eq!(metadata.album, None);
+    }
+
+    /// Classical music tags: work, movement name, movement number and count, and the
+    /// "show work and movement" flag.
+    #[test]
+    fn work_and_movement() {
+        let body = cat(&[
+            tag(*b"\xA9mvc", 21, &be16(4)),
+            tag(*b"\xA9wrk", 1, b"Symphony No. 5"),
+            tag(*b"\xA9mvn", 1, b"Allegro con brio"),
+            tag(*b"\xA9mvi", 21, &be16(1)),
+            tag(*b"shwm", 21, &[1]),
+        ]);
+        let metadata = parse(&body);
+        assert_eq!(metadata.work.as_deref(), Some("Symphony No. 5"));
+        assert_eq!(metadata.movement.as_deref(), Some("Allegro con brio"));
+        let number = metadata.movement_number.unwrap();
+        assert_eq!((number.number, number.total), (1, Some(4)));
+        assert!(metadata.show_movement);
+        // A count without a number is no movement number.
+        let metadata = parse(&tag(*b"\xA9mvc", 21, &be16(4)));
+        assert_eq!(metadata.movement_number, None);
+    }
+
+    /// A freeform tag with several values keeps them all, joined by newlines.
+    #[test]
+    fn freeform_with_several_values() {
+        let data = |text: &str| {
+            bx(
+                *b"data",
+                &cat(&[be32(1), be32(0), text.as_bytes().to_vec()]),
+            )
+        };
+        let body = bx(
+            *b"----",
+            &cat(&[
+                full(*b"mean", 0, 0, b"com.apple.iTunes"),
+                full(*b"name", 0, 0, b"PERFORMER"),
+                data("Anne (violin)"),
+                data("Bob (piano)"),
+            ]),
+        );
+        let metadata = parse(&body);
+        assert_eq!(metadata.freeform["PERFORMER"], "Anne (violin)\nBob (piano)");
+        assert_eq!(metadata.credits.len(), 2);
+    }
+
+    /// The rating, cast and crew, and music credits come from their freeform tags,
+    /// whatever the case of the tag names.
+    #[test]
+    fn rating_people_and_credits() {
+        let movi = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>cast</key><array>
+    <dict><key>name</key><string>Al Pacino</string><key>character</key><string>Vincent Hanna</string></dict>
+    <dict><key>name</key><string>Robert De Niro</string></dict>
+  </array>
+  <key>directors</key><array><dict><key>name</key><string>Michael Mann</string></dict></array>
+  <key>producers</key><array><dict><key>name</key><string>Art Linson</string></dict></array>
+  <key>screenwriters</key><array><dict><key>name</key><string>Michael Mann</string></dict></array>
+  <key>studio</key><string>Warner Bros.</string>
+</dict></plist>"#;
+        let body = cat(&[
+            freeform("iTunEXTC", "mpaa|R|400|"),
+            freeform("iTunMOVI", movi),
+            freeform("INVOLVEDPEOPLE", "Producer:Jane Doe;Engineer: John Roe"),
+            freeform("performer", "Anne (violin)\nThe Quartet"),
+        ]);
+        let metadata = parse(&body);
+        assert_eq!(metadata.rating.as_deref(), Some("R"));
+        let people: Vec<_> = metadata
+            .people
+            .iter()
+            .map(|p| (p.job, p.name.as_str(), p.character.as_deref()))
+            .collect();
+        assert_eq!(
+            people,
+            [
+                (Job::Cast, "Al Pacino", Some("Vincent Hanna")),
+                (Job::Cast, "Robert De Niro", None),
+                (Job::Director, "Michael Mann", None),
+                (Job::Producer, "Art Linson", None),
+                (Job::Screenwriter, "Michael Mann", None),
+            ]
+        );
+        let credits: Vec<_> = metadata
+            .credits
+            .iter()
+            .map(|c| (c.role.as_deref(), c.name.as_str()))
+            .collect();
+        assert_eq!(
+            credits,
+            [
+                (Some("Producer"), "Jane Doe"),
+                (Some("Engineer"), "John Roe"),
+                (Some("violin"), "Anne"),
+                (None, "The Quartet"),
+            ]
+        );
+    }
+
+    /// Damaged or unexpected values give nothing rather than garbage.
+    #[test]
+    fn damaged_freeform_values() {
+        let body = cat(&[
+            freeform("iTunEXTC", "no bars here"),
+            freeform(
+                "iTunMOVI",
+                "<plist><dict><key>cast</key><array><dict><key>name",
+            ),
+            freeform("involvedpeople", " ; :Nobody; Role: ;"),
+        ]);
+        let metadata = parse(&body);
+        assert_eq!(metadata.rating, None);
+        assert_eq!(metadata.people, []);
+        assert_eq!(metadata.credits, []);
+        assert_eq!(parse(&freeform("iTunEXTC", "mpaa||0|")).rating, None);
     }
 
     /// `ilst` is found under both full-box and plain-box `meta` layouts.

@@ -1,6 +1,6 @@
 # QuickAV — Work Log & Remaining Work
 
-Updated: 2026-12-17 · Branch: `production`
+Updated: 2026-12-19 · Branch: `production`
 
 The plan and every technical decision are in [`Implementation.md`](Implementation.md)
 (Decisions log); the apps' UI/UX and its decisions are in [`Design.md`](Design.md);
@@ -17,10 +17,10 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **Started** 2026-12-17 — design written and answered; next: server work (Q-MEDIA-6/7, Q-API-8/9, Q-STATE-3, Q-MEDIA-2c, Q-IMP-6), then the apps |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server step 1 of 6 done (new tags, §1.18); next: background images, then emoji, posters, sorting/filters, detail API; then the apps |
 
-Tests: 252 server tests green on macOS (arm64), Alpine (aarch64, musl; VM at
-192.168.64.6) and FreeBSD 15.1 (amd64); 32 QuickAVKit tests; UI tests on iPhone (6) and
+Tests: 264 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
+192.168.64.6 not reachable on 2026-12-19; last green there with 252); 32 QuickAVKit tests; UI tests on iPhone (6) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -341,6 +341,30 @@ first, with each item marked implemented or not; then the apps follow it.
 - [ ] User checks: the macOS system service (`sudo make install` on a Mac) and the app.
 - [ ] Log rotation on macOS (newsyslog cannot truncate a file the server keeps open).
 - [x] README security section (accepted risks) and `docs/release.md` (release checklist).
+
+### 1.18 UI/UX rework — server groundwork (Design.md Q-UX-…)
+
+Six steps before the apps change: (1) new tags, (2) background images and their import,
+(3) profile emoji, (4) season and channel posters, (5) sorting and filters, (6) the detail
+API with ready-made tag values.
+
+- [x] Step 1 — new tags (Q-MEDIA-6, Q-MEDIA-7): work, movement name, movement number and
+      count, "show work and movement" (`©wrk`, `©mvn`, `©mvi`, `©mvc`, `shwm`); the content
+      rating from `iTunEXTC` (`mpaa|R|400|` → `R`); cast and crew from the `iTunMOVI`
+      property list (cast with an optional `character`/`role` key, directors, co-directors,
+      producers, screenwriters); music credits from `involvedpeople` (`Role:Name;…`) and
+      `performer` (`Name (instrument)` lines). Freeform tags with several values keep them
+      all (joined by newlines); tag names are matched without regard to case. Audio bit
+      depth (ALAC) was already read. A small property-list reader of our own
+      (`quickav-media/src/plist.rs`, no new crate, property-tested against panics); the XML
+      unescaping moved from DLNA to `quickav_core::xml` to be shared. Schema version 4:
+      every file is read again on the first scan after the upgrade (same IDs and state).
+      Not in the API yet (step 6). Not verified with real files carrying these tags yet.
+- [ ] Step 2 — background images (Q-MEDIA-2c, Q-IMP-6).
+- [ ] Step 3 — profile emoji (Q-STATE-3).
+- [ ] Step 4 — season and channel posters (Q-LIB-13).
+- [ ] Step 5 — sorting and filters (Q-API-8).
+- [ ] Step 6 — detail API with tag values (Q-API-9).
 
 ## 2. Dependencies admitted
 

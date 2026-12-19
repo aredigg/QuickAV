@@ -14,11 +14,13 @@ mod atom;
 mod bytes;
 mod chapters;
 mod codec_config;
+mod credits;
 mod error;
 mod fragments;
 mod genres;
 mod ilst;
 mod integrity;
+mod plist;
 mod probe;
 #[cfg(test)]
 mod robustness;

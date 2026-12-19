@@ -17,13 +17,15 @@ const MIN_SQLITE_NUMBER: i32 = 3_035_000;
 /// [`MIN_SQLITE_NUMBER`] as text, for the error message.
 const MIN_SQLITE_TEXT: &str = "3.35.0";
 /// The schema version this build creates and understands.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 /// The version-1 schema.
 const SCHEMA_V1: &str = include_str!("schema.sql");
 /// The changes from version 1 to version 2.
 const SCHEMA_V2: &str = include_str!("schema_v2.sql");
 /// The changes from version 2 to version 3.
 const SCHEMA_V3: &str = include_str!("schema_v3.sql");
+/// The changes from version 3 to version 4.
+const SCHEMA_V4: &str = include_str!("schema_v4.sql");
 
 /// Fallback album artist for music without artist tags.
 pub(crate) const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -103,6 +105,11 @@ fn migrate(conn: &Connection) -> Result<()> {
             "ROLLBACK;"
         })?;
         migrated?;
+    }
+    if version < 4 {
+        conn.execute_batch(&format!(
+            "BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"
+        ))?;
     }
     Ok(())
 }
@@ -766,6 +773,42 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    /// Version 4 makes the next scan read every file again (new tags are read since), and
+    /// changes nothing else.
+    #[test]
+    fn migration_to_v4_rereads_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let conn = open(Some(&path)).unwrap();
+        conn.execute(
+            "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key, search_text, added_at, changed_at)
+             VALUES (x'2f612e6d7034', 1, 77, x'00', 'music', '{}', 'a', 'a', 'a', 1, 1)",
+            [],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        drop(conn);
+
+        let conn = open(Some(&path)).unwrap();
+        let (size, modified): (i64, i64) = conn
+            .query_row("SELECT size, modified_ns FROM items", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((size, modified), (1, -1));
+        drop(conn);
+        // Opening again does not repeat it.
+        let conn = open(Some(&path)).unwrap();
+        conn.execute("UPDATE items SET modified_ns = 5", [])
+            .unwrap();
+        drop(conn);
+        let conn = open(Some(&path)).unwrap();
+        let modified: i64 = conn
+            .query_row("SELECT modified_ns FROM items", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(modified, 5);
     }
 
     /// Paths round-trip as raw bytes, including non-UTF-8 names.

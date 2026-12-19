@@ -171,6 +171,42 @@ pub struct ArtworkRef {
     pub length: u64,
 }
 
+/// A job in the credits of a film or episode, as listed in the `iTunMOVI` tag.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Job {
+    /// An actor (`cast`).
+    Cast,
+    /// A director (`directors`).
+    Director,
+    /// A co-director (`codirectors`).
+    Codirector,
+    /// A producer (`producers`).
+    Producer,
+    /// A screenwriter (`screenwriters`).
+    Screenwriter,
+}
+
+/// A person in the credits of a film or episode (`iTunMOVI`).
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Person {
+    /// The job.
+    pub job: Job,
+    /// The person's name.
+    pub name: String,
+    /// The character played, when the tag gives one (actors only).
+    pub character: Option<String>,
+}
+
+/// A credit of a music recording, from the `involvedpeople` and `performer` tags.
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Credit {
+    /// The role or instrument (`Producer`, `piano`), when given.
+    pub role: Option<String>,
+    /// The person's or group's name.
+    pub name: String,
+}
+
 /// Names of ViDL's freeform (`----`) tags.
 pub mod freeform {
     /// The video's web address.
@@ -247,8 +283,26 @@ pub struct Metadata {
     /// Embedded cover images (`covr`), in file order.
     pub artwork: Vec<ArtworkRef>,
     /// Freeform tags (`----`), keyed by their name (the `mean` namespace is not part of the
-    /// key; for duplicate names the last one wins). See [`freeform`] for ViDL's names.
+    /// key; for duplicate names the last one wins). A tag with several values has them
+    /// joined by newlines. See [`freeform`] for ViDL's names.
     pub freeform: BTreeMap<String, String>,
+    /// Work (`©wrk`), for classical music.
+    pub work: Option<String>,
+    /// Movement name (`©mvn`).
+    pub movement: Option<String>,
+    /// Movement number and count (`©mvi`, `©mvc`).
+    pub movement_number: Option<NumberOfTotal>,
+    /// Whether players show work and movement instead of the title (`shwm`).
+    #[serde(default)]
+    pub show_movement: bool,
+    /// Content rating, such as `PG-13` or `TV-MA` (the second field of `iTunEXTC`).
+    pub rating: Option<String>,
+    /// Cast and crew from the `iTunMOVI` property list, in the tag's order (cast first).
+    #[serde(default)]
+    pub people: Vec<Person>,
+    /// Music credits from the `involvedpeople` tag, then the `performer` tag.
+    #[serde(default)]
+    pub credits: Vec<Credit>,
 }
 
 impl Metadata {
@@ -277,6 +331,27 @@ impl Metadata {
 #[cfg(test)]
 mod tests {
     use super::{Advisory, MediaKind, Metadata, ResolutionClass, freeform};
+
+    /// Metadata stored by earlier versions (without the newer fields) still loads; the
+    /// new fields are empty.
+    #[test]
+    fn older_json_loads() {
+        let mut value = serde_json::to_value(Metadata::default()).unwrap();
+        let object = value.as_object_mut().unwrap();
+        for key in [
+            "work",
+            "movement",
+            "movement_number",
+            "show_movement",
+            "rating",
+            "people",
+            "credits",
+        ] {
+            assert!(object.remove(key).is_some(), "{key}");
+        }
+        let metadata: Metadata = serde_json::from_value(value).unwrap();
+        assert_eq!(metadata, Metadata::default());
+    }
 
     /// Every known `stik` value round-trips; unknown values are kept.
     #[test]

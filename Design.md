@@ -256,15 +256,15 @@ Category symbols (in use today ✅; kept, to be judged on screen, Q-UX-35):
 | Music | The album's artwork (as today) | `background.jpg`/`.webp` in the album's folder; in the artist's folder for the artist |
 
 - Background images are JPEG or WebP files beside the media: the one exception to
-  embedded-only metadata (Q-MEDIA-2c in `Implementation.md`). The server finds them while
-  scanning and serves them; nothing else beside the media is read. ❌
+  embedded-only metadata (Q-MEDIA-2c in `Implementation.md`). The server finds them when
+  asked and serves them; nothing else beside the media is read. ✅ (server; the apps ❌)
 - Artwork in files cannot say whether it is a season poster or an episode picture, so the
   first episode's artwork serves as both (Q-UX-35).
 - The import folder brings background images along (Q-UX-34, Q-IMP-6 in
   `Implementation.md`): an image named after a media file
   (`<name>.background.jpg`/`.webp`) goes where that file goes; a `background.jpg`/`.webp`
   in a folder inside `Import` goes to the show, channel or album that the media in the same
-  folder is sorted into. Other images are deleted like any other file that is not MP4. ❌
+  folder is sorted into. Other images are deleted like any other file that is not MP4. ✅
 
 ## 4. Getting started
 

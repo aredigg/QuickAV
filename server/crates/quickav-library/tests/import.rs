@@ -277,3 +277,112 @@ fn import_folder_is_not_scanned() {
     setup.drop_in("a.mp4", &fixture("movie_h264_aac.mp4"), Duration::ZERO);
     assert_eq!(setup.library.scan_all().unwrap().added, 0);
 }
+
+/// Background images travel with their media (decision Q-IMP-6): a file's own image takes
+/// the file's new name; a folder's `background.*` goes to the show, channel or album
+/// folder, or becomes the own image of a single movie or standalone file.
+#[test]
+fn backgrounds_follow_their_media() {
+    let setup = Setup::new();
+    setup.drop_in("a.mp4", &fixture("movie_h264_aac.mp4"), SETTLED);
+    setup.drop_in("a.background.jpg", b"movie", SETTLED);
+    setup.drop_in("Show/b.mp4", &fixture("show_episode_hevc.mp4"), SETTLED);
+    setup.drop_in("Show/background.webp", b"show", SETTLED);
+    setup.drop_in("Chan/c.m4v", &fixture("vidl_episode.m4v"), SETTLED);
+    setup.drop_in("Chan/background.jpg", b"channel", SETTLED);
+    setup.drop_in("Album/d.m4a", &fixture("music_alac.m4a"), SETTLED);
+    setup.drop_in("Album/background.jpeg", b"album", SETTLED);
+    setup.drop_in("Film/e.mp4", &fixture("av1_aac.mp4"), SETTLED);
+    setup.drop_in("Film/background.webp", b"film", SETTLED);
+    setup.run();
+    assert_eq!(
+        setup.library_files(),
+        [
+            "Channels/Test Channel/2025-03-14 Episode title.m4v",
+            "Channels/Test Channel/background.jpg",
+            "Movies/Test Movie (2024).background.jpg",
+            "Movies/Test Movie (2024).mp4",
+            "Music/Test Artist/Test Album/1-03 Track Three.m4a",
+            "Music/Test Artist/Test Album/background.jpeg",
+            "Shows/Test Show/Season 02/Test Show S02E05 Pilot, part 2.mp4",
+            "Shows/Test Show/background.webp",
+            "Standalone/AV1 Clip.background.webp",
+            "Standalone/AV1 Clip.mp4",
+        ]
+    );
+    assert_eq!(
+        fs::read(setup.media.join("Shows/Test Show/background.webp")).unwrap(),
+        b"show"
+    );
+    assert_eq!(fs::read_dir(&setup.import).unwrap().count(), 0);
+}
+
+/// An image waits while its media waits, and still finds it when it arrives (or settles)
+/// after the media was imported.
+#[test]
+fn backgrounds_wait_for_their_media() {
+    let setup = Setup::new();
+    let movie = setup.drop_in("a.mp4", &fixture("movie_h264_aac.mp4"), Duration::ZERO);
+    let image = setup.drop_in("a.background.jpg", b"movie", SETTLED);
+    let outcomes = setup.run();
+    assert!(
+        outcomes
+            .iter()
+            .any(|o| matches!(o, ImportOutcome::Waiting { path, .. } if path == &image)),
+        "{outcomes:?}"
+    );
+    assert!(image.exists());
+
+    set_age(&movie, SETTLED);
+    fs::write(&image, b"still copying").unwrap();
+    setup.run();
+    assert!(image.exists(), "a fresh image waits");
+    set_age(&image, SETTLED);
+    setup.run();
+    assert_eq!(
+        setup.library_files(),
+        [
+            "Movies/Test Movie (2024).background.jpg",
+            "Movies/Test Movie (2024).mp4"
+        ]
+    );
+}
+
+/// Images without media are deleted like any other file that is not MP4; so is a
+/// `background.*` directly in the import folder (it belongs to nothing).
+#[test]
+fn orphan_backgrounds_are_deleted() {
+    let setup = Setup::new();
+    let lone = setup.drop_in("x.background.jpg", b"lone", SETTLED);
+    let top = setup.drop_in("background.jpg", b"top", SETTLED);
+    setup.drop_in("a.mp4", &fixture("movie_h264_aac.mp4"), SETTLED);
+    let outcomes = setup.run();
+    assert!(!lone.exists() && !top.exists(), "{outcomes:?}");
+    assert_eq!(setup.library_files(), ["Movies/Test Movie (2024).mp4"]);
+}
+
+/// When an imported file clashes with a library file, the library file's own image is
+/// numbered with it.
+#[test]
+fn numbering_carries_own_images() {
+    let setup = Setup::new();
+    let taken = setup.media.join("Movies/Test Movie (2024).mp4");
+    fs::create_dir_all(taken.parent().unwrap()).unwrap();
+    fs::write(&taken, fixture("av1_aac.mp4")).unwrap();
+    fs::write(
+        setup.media.join("Movies/Test Movie (2024).background.jpg"),
+        b"old",
+    )
+    .unwrap();
+    setup.library.scan_all().unwrap();
+    setup.drop_in("movie.mp4", &fixture("movie_h264_aac.mp4"), SETTLED);
+    setup.run();
+    assert_eq!(
+        setup.library_files(),
+        [
+            "Movies/Test Movie (2024) (1).mp4",
+            "Movies/Test Movie (2024) (2).background.jpg",
+            "Movies/Test Movie (2024) (2).mp4",
+        ]
+    );
+}

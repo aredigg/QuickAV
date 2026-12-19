@@ -17,9 +17,9 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server step 1 of 6 done (new tags, §1.18); next: background images, then emoji, posters, sorting/filters, detail API; then the apps |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–2 of 6 done (new tags, background images; §1.18); next: emoji, posters, sorting/filters, detail API; then the apps |
 
-Tests: 264 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
+Tests: 276 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
 192.168.64.6 not reachable on 2026-12-19; last green there with 252); 32 QuickAVKit tests; UI tests on iPhone (6) and
 Apple TV (5) simulators.
 
@@ -360,7 +360,17 @@ API with ready-made tag values.
       unescaping moved from DLNA to `quickav_core::xml` to be shared. Schema version 4:
       every file is read again on the first scan after the upgrade (same IDs and state).
       Not in the API yet (step 6). Not verified with real files carrying these tags yet.
-- [ ] Step 2 — background images (Q-MEDIA-2c, Q-IMP-6).
+- [x] Step 2 — background images (Q-MEDIA-2c, Q-IMP-6): looked up when asked for
+      (`quickav-library/src/background.rs`; no index, no rescan): for an item its own
+      `<name>.background.jpg|jpeg|webp`, then `background.*` in its folder and the folder
+      above; for a show/channel/album only the folder images; for an artist the folder above
+      the album. Never a shared `background.*` in a media root; symlinks only inside the
+      root; locked items have none. `GET /api/v1/items/{id}/background?for=item|show|
+      channel|album|artist` (OpenAPI updated). The importer moves images with their media
+      (own image takes the new name; folder image to the show/channel/album folder, or the
+      single movie's own image), lets them wait for their media, remembers moves for an
+      hour, deletes orphans, and renumbers library files' own images in name clashes.
+      Docs: `docs/configuration.md` (import table, "Background images"), README.
 - [ ] Step 3 — profile emoji (Q-STATE-3).
 - [ ] Step 4 — season and channel posters (Q-LIB-13).
 - [ ] Step 5 — sorting and filters (Q-API-8).

@@ -472,6 +472,20 @@ paths:
       responses:
         "200": {description: The image (image/jpeg, image/png or image/bmp)}
         "404": {$ref: "#/components/responses/Error"}
+  /items/{id}/background:
+    get:
+      summary: >-
+        A background image beside the media (JPEG or WebP): for the item (`<file name>.background.*`
+        beside it, then `background.*` in its folder and the folder above), for its show, channel or
+        album (`background.*` in its folder, then the folder above), or for its artist (the folder above
+        the album). Use a group's representative item for show, channel, album and artist pages.
+      parameters:
+        - {$ref: "#/components/parameters/ItemId"}
+        - {name: for, in: query, schema: {type: string, enum: [item, show, channel, album, artist], default: item}}
+      responses:
+        "200": {description: The image (image/jpeg or image/webp)}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /items/{id}/hidden:
     put:
       summary: Hide or show an item (for duplicates).

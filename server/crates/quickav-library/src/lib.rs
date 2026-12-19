@@ -10,6 +10,7 @@
 //! behaviour can be tested with [`MemoryFileSystem`] and a fixed clock.
 
 mod access;
+mod background;
 mod error;
 mod fs;
 mod import;
@@ -22,6 +23,7 @@ mod state;
 mod watch;
 
 pub use access::Access;
+pub use background::{Background, BackgroundFormat, BackgroundScope};
 pub use error::{LibraryError, Result};
 pub use fs::{DirEntry, EntryKind, FileMeta, FileSystem, MemoryFileSystem, OsFileSystem};
 pub use import::{ImportOptions, ImportOutcome, Importer};

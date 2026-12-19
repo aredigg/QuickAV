@@ -21,11 +21,20 @@
 //! Moves within one filesystem are renames; across filesystems the file is copied next to
 //! its target, synced, verified (same fingerprint) and renamed into place before the
 //! original is deleted. Emptied subfolders of the import folder are removed.
+//!
+//! Background images (decision Q-IMP-6) travel with their media, after the media of a run:
+//! `<name>.background.jpg|jpeg|webp` follows the media file `<name>.*` beside it and takes
+//! its new name; `background.*` in a subfolder goes to the show, channel or album folder of
+//! the media from that subfolder, or becomes the own image of a single movie or standalone
+//! file. An image waits while its media waits; the importer remembers where media went for
+//! an hour, so an image that settles later still finds it. Any other image is deleted like
+//! every file that is not MP4. Library files renumbered for a clash keep their own images.
 
 use std::cmp::Ordering;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use quickav_core::{Category, Fingerprint, MediaInfo, Metadata};
@@ -105,6 +114,61 @@ pub enum ImportOutcome {
     },
 }
 
+/// How long the importer remembers where a media file went (for images arriving later).
+const REMEMBER_MOVES: Duration = Duration::from_secs(3600);
+
+/// The image extensions that travel with media, lower case.
+const IMAGE_EXTENSIONS: [&str; 3] = ["jpg", "jpeg", "webp"];
+
+/// A media file moved (or found already in place) recently.
+#[derive(Clone, Debug)]
+struct Moved {
+    /// Where it was in the import folder.
+    from: PathBuf,
+    /// Where it is in the library.
+    to: PathBuf,
+    /// Its category.
+    category: Option<Category>,
+    /// When.
+    at: SystemTime,
+}
+
+/// A background image in the import folder.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Image {
+    /// `<stem>.background.<extension>`: the own image of the media file `<stem>.*`.
+    Own {
+        /// The media file's stem.
+        stem: String,
+        /// The image extension (lower case).
+        extension: String,
+    },
+    /// `background.<extension>`: the image of the folder's show, channel or album.
+    Folder {
+        /// The image extension (lower case).
+        extension: String,
+    },
+}
+
+impl Image {
+    /// Recognises a background image by its name.
+    fn of(path: &Path) -> Option<Self> {
+        let (stem, extension) = split_name(path);
+        let extension = extension.to_ascii_lowercase();
+        if !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+            return None;
+        }
+        if stem == "background" {
+            return Some(Self::Folder { extension });
+        }
+        let stem = stem.strip_suffix(".background")?;
+        (!stem.is_empty()).then(|| Self::Own {
+            stem: stem.to_owned(),
+            extension,
+        })
+    }
+}
+
 /// Moves files from the import folder into the library.
 pub struct Importer {
     /// The import folder.
@@ -115,6 +179,8 @@ pub struct Importer {
     options: ImportOptions,
     /// The prober (strict check and tags).
     probe: Probe,
+    /// Media moved recently, so images can follow them.
+    moved: Mutex<Vec<Moved>>,
 }
 
 impl Importer {
@@ -126,6 +192,7 @@ impl Importer {
             target,
             options,
             probe: Probe::default(),
+            moved: Mutex::new(Vec::new()),
         }
     }
 
@@ -159,9 +226,18 @@ impl Importer {
         let mut files = Vec::new();
         collect_files(&self.folder, &mut files);
         files.sort();
+        let (images, media): (Vec<PathBuf>, Vec<PathBuf>) = files
+            .into_iter()
+            .partition(|path| Image::of(path).is_some());
+        self.moved_lock().retain(|moved| {
+            now.duration_since(moved.at).unwrap_or(Duration::ZERO) < REMEMBER_MOVES
+        });
         let mut outcomes = Vec::new();
-        for path in files {
-            self.handle(library, &path, now, &mut outcomes)?;
+        for path in &media {
+            self.handle(library, path, now, &mut outcomes)?;
+        }
+        for path in images {
+            outcomes.push(self.handle_image(&path, &media, now));
         }
         remove_empty_folders(&self.folder, true);
         let next = outcomes
@@ -221,7 +297,15 @@ impl Importer {
             }
             Ok(probed) => {
                 match self.place(path, &probed.info, &probed.fingerprint, now, outcomes) {
-                    Ok(to) => ImportOutcome::Imported { from: path_buf, to },
+                    Ok(to) => {
+                        self.moved_lock().push(Moved {
+                            from: path_buf.clone(),
+                            to: to.clone(),
+                            category: probed.info.category(),
+                            at: now,
+                        });
+                        ImportOutcome::Imported { from: path_buf, to }
+                    }
                     Err(error) => ImportOutcome::Failed {
                         path: path_buf,
                         error: error.to_string(),
@@ -231,6 +315,102 @@ impl Importer {
         };
         outcomes.push(outcome);
         Ok(())
+    }
+
+    /// The list of recent moves (a poisoned lock still holds usable data).
+    fn moved_lock(&self) -> std::sync::MutexGuard<'_, Vec<Moved>> {
+        self.moved.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Handles one background image, after the run's media.
+    fn handle_image(&self, path: &Path, media: &[PathBuf], now: SystemTime) -> ImportOutcome {
+        let path_buf = path.to_path_buf();
+        let modified = fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .unwrap_or(now);
+        if now.duration_since(modified).unwrap_or(Duration::ZERO) < self.options.settle {
+            return ImportOutcome::Waiting {
+                path: path_buf,
+                until: modified + self.options.settle,
+            };
+        }
+        let Some(image) = Image::of(path) else {
+            return delete(path, ImportOutcome::NotMp4 { path: path_buf });
+        };
+        let folder = path.parent().unwrap_or(&self.folder);
+        // Media of this image still in the import folder (waiting or failed).
+        let belongs = |media: &Path| match &image {
+            Image::Own { stem, .. } => media
+                .file_stem()
+                .is_some_and(|s| s.to_string_lossy() == *stem),
+            Image::Folder { .. } => true,
+        };
+        let pending = media
+            .iter()
+            .any(|file| file.parent() == Some(folder) && belongs(file) && file.exists());
+        let target = self.image_target(&image, folder);
+        match target {
+            Some(target) => match move_image(path, &target) {
+                Ok(()) => ImportOutcome::Imported {
+                    from: path_buf,
+                    to: target,
+                },
+                Err(error) => ImportOutcome::Failed {
+                    path: path_buf,
+                    error: error.to_string(),
+                },
+            },
+            None if pending => ImportOutcome::Waiting {
+                path: path_buf,
+                until: now + self.options.settle,
+            },
+            None => delete(path, ImportOutcome::NotMp4 { path: path_buf }),
+        }
+    }
+
+    /// Where an image from `folder` goes, from the media that moved from there; `None`
+    /// when no media (or media going to different places) came from there.
+    fn image_target(&self, image: &Image, folder: &Path) -> Option<PathBuf> {
+        let moved = self.moved_lock();
+        let mut from_folder = moved.iter().filter(|m| m.from.parent() == Some(folder));
+        match image {
+            Image::Own { stem, extension } => {
+                // The latest move of that name wins.
+                let source = from_folder.rfind(|m| {
+                    m.from
+                        .file_stem()
+                        .is_some_and(|s| s.to_string_lossy() == *stem)
+                })?;
+                Some(own_image(&source.to, extension))
+            }
+            Image::Folder { extension } => {
+                if folder == self.folder {
+                    return None;
+                }
+                let mut targets: Vec<PathBuf> = from_folder
+                    .filter_map(|m| {
+                        let parent = m.to.parent()?;
+                        Some(match m.category {
+                            Some(Category::Shows) => {
+                                parent.parent()?.join(format!("background.{extension}"))
+                            }
+                            Some(Category::Channels | Category::Music) => {
+                                parent.join(format!("background.{extension}"))
+                            }
+                            Some(Category::Movies | Category::Standalone) | None => {
+                                own_image(&m.to, extension)
+                            }
+                        })
+                    })
+                    .collect();
+                targets.sort();
+                targets.dedup();
+                match &targets[..] {
+                    [single] => Some(single.clone()),
+                    _ => None,
+                }
+            }
+        }
     }
 
     /// Moves a verified file to its place, numbering clashing names. Renames of existing
@@ -273,7 +453,9 @@ impl Importer {
 
         // Existing files first move to temporary (hidden) names, so no rename overwrites
         // another file of the group.
+        // Their own background images move along the same way.
         let mut staged = Vec::new();
+        let mut staged_images = Vec::new();
         for (index, (path, target)) in numbered.iter().enumerate() {
             if let Some(path) = path
                 && path != target
@@ -281,6 +463,15 @@ impl Importer {
                 let temporary = folder.join(format!(".quickav-import-{index}.tmp"));
                 fs::rename(path, &temporary)?;
                 staged.push((path.clone(), temporary, target.clone()));
+                for extension in IMAGE_EXTENSIONS {
+                    let image = own_image(path, extension);
+                    if image.is_file() {
+                        let temporary =
+                            folder.join(format!(".quickav-import-{index}.{extension}.tmp"));
+                        fs::rename(&image, &temporary)?;
+                        staged_images.push((temporary, own_image(target, extension)));
+                    }
+                }
             }
         }
         for (old, temporary, target) in staged {
@@ -289,6 +480,9 @@ impl Importer {
                 from: old,
                 to: target,
             });
+        }
+        for (temporary, target) in staged_images {
+            fs::rename(&temporary, &target)?;
         }
         let new_target = numbered
             .iter()
@@ -434,6 +628,31 @@ fn split_name(path: &Path) -> (String, String) {
         .map(|extension| extension.to_string_lossy().into_owned())
         .unwrap_or_default();
     (stem, extension)
+}
+
+/// The own background image of a media file: `<stem>.background.<extension>` beside it.
+fn own_image(media: &Path, extension: &str) -> PathBuf {
+    let (stem, _) = split_name(media);
+    media.with_file_name(format!("{stem}.background.{extension}"))
+}
+
+/// Moves an image into place (replacing an older one): a rename, or across filesystems
+/// copy → sync → rename → delete.
+fn move_image(from: &Path, to: &Path) -> io::Result<()> {
+    if let Some(folder) = to.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+            let temporary = to.with_file_name(".quickav-import-image.tmp");
+            fs::copy(from, &temporary)?;
+            File::open(&temporary)?.sync_all()?;
+            fs::rename(&temporary, to)?;
+            fs::remove_file(from)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Moves a file: a rename, or across filesystems copy → sync → verify → rename → delete.

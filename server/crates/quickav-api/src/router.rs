@@ -6,7 +6,8 @@ use std::time::Duration;
 use quickav_core::{Category, ClientCapabilities, build_info};
 use quickav_http::{Body, Method, Request, Response, Status, percent_decode, range};
 use quickav_library::{
-    Access, ItemId, ItemSummary, Library, LibraryError, Page, ProfileId, StateUpdate,
+    Access, BackgroundScope, ItemId, ItemSummary, Library, LibraryError, Page, ProfileId,
+    StateUpdate,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -482,6 +483,10 @@ impl Api {
                 self.artwork(request, ItemId(number(id, "item")?), access)
                     .await
             }
+            (_, ["items", id, "background"]) if get => {
+                self.background(request, ItemId(number(id, "item")?), access)
+                    .await
+            }
             (Method::Put, ["items", id, "hidden"]) => {
                 let (id, change) = (ItemId(number(id, "item")?), body::<HiddenChange>(request)?);
                 if !self
@@ -916,6 +921,41 @@ impl Api {
         Ok(Response::new(Status::OK)
             .bytes(art.format.mime_type(), bytes)
             .header("Cache-Control", "max-age=86400"))
+    }
+
+    /// `GET /api/v1/items/{id}/background[?for=item|show|channel|album|artist]`: the
+    /// background image beside the media for the item, or for its show, channel, album or
+    /// artist (decision Q-MEDIA-2c).
+    async fn background(&self, request: &Request, id: ItemId, access: Access) -> ApiResult {
+        let scope = match request.query_param("for").unwrap_or("item") {
+            "item" => BackgroundScope::Item,
+            "show" | "channel" | "album" => BackgroundScope::Group,
+            "artist" => BackgroundScope::Artist,
+            _ => {
+                return Err(ApiError::bad_request(
+                    "for must be item, show, channel, album or artist",
+                ));
+            }
+        };
+        let background = self
+            .blocking(move |library| library.background(id, scope, access))
+            .await?
+            .ok_or_else(|| ApiError::not_found("background"))?;
+        if background.size > MAX_ARTWORK_BYTES {
+            return Err(ApiError::new(
+                Status::CONTENT_TOO_LARGE,
+                "too_large",
+                "background image is too large",
+            ));
+        }
+        let path = background.path.clone();
+        let bytes = tokio::task::spawn_blocking(move || std::fs::read(path))
+            .await
+            .map_err(|_| ApiError::new(Status::INTERNAL_ERROR, "internal", "read task failed"))?
+            .map_err(|_| ApiError::not_found("background"))?;
+        Ok(Response::new(Status::OK)
+            .bytes(background.format.mime_type(), bytes)
+            .header("Cache-Control", "max-age=3600"))
     }
 
     /// Publishes the current update ID after a change made through the API.

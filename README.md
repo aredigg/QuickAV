@@ -30,8 +30,9 @@ file once the copy has finished and moves it into the library, sorted by its tag
 (`Movies/Title (Year).mp4`, `Shows/Show/Season 02/…`, `Music/Artist/Album/…`, …). Details:
 [`docs/configuration.md`](docs/configuration.md#the-import-folder).
 
-**Files that are not MP4 are deleted without warning**, and so are files whose media data
-is already in the library. You are responsible for what you copy into the import folder:
+**Files that are not MP4 are deleted without warning** (except background images named
+for their media, which move along), and so are files whose media data is already in the
+library. You are responsible for what you copy into the import folder:
 keep your own copy until you have checked the result. Damaged MP4 files are deleted too, with
 a warning in the server log.
 

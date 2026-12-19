@@ -10,6 +10,7 @@ use quickav_media::{Probe, Probed};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::access::{Access, restrict};
+use crate::background::{self, Background, BackgroundScope};
 use crate::error::{LibraryError, Result};
 use crate::fs::FileSystem;
 use crate::index::{self, Fields, FileState, Known, SUMMARY_COLUMNS, summary_from_row};
@@ -741,6 +742,27 @@ impl Library {
             ),
             &[&needle, &limit],
         )
+    }
+
+    /// Returns the background image for an item (or its show, channel, album or artist),
+    /// when there is one. Locked items have none for a restricted client.
+    ///
+    /// # Errors
+    ///
+    /// Fails on database errors.
+    pub fn background(
+        &self,
+        id: ItemId,
+        scope: BackgroundScope,
+        access: Access,
+    ) -> Result<Option<Background>> {
+        let Some(item) = self.item(id, access)? else {
+            return Ok(None);
+        };
+        let Some(root) = self.roots.iter().find(|root| item.path.starts_with(root)) else {
+            return Ok(None);
+        };
+        Ok(background::find(self.fs.as_ref(), root, &item.path, scope))
     }
 
     /// Returns the full description of an item, when it exists and is present.

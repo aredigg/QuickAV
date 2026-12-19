@@ -62,8 +62,35 @@ file, all files of that name get a number, ` (1)`, ` (2)`, …, in date order (t
 tags, else the file date). Files and folders whose names start with a dot are never touched
 (copy programs use such names for unfinished files); emptied subfolders are removed.
 
+Background images (JPEG or WebP) are the one kind of other file kept, when they are named
+for what they belong to:
+
+| The image | Goes to |
+|---|---|
+| `Name.background.jpg` beside the media file `Name.mp4` | Beside the imported file, with its new name (`Movies/Title (Year).background.jpg`) |
+| `background.jpg` in a subfolder with episodes of a show | The show's folder (`Shows/Show/background.jpg`) |
+| `background.jpg` in a subfolder with a channel's episodes or an album's tracks | The channel's or album's folder |
+| `background.jpg` in a subfolder with one movie or standalone file | Beside it, as its own image |
+
+An image waits while its media waits, and still finds its media for an hour after the media
+was imported. An image that belongs to nothing (no matching media, or `background.jpg`
+directly in `Import`) is deleted like any other file that is not MP4.
+
 A folder called `Import` that already exists in the first media folder becomes the import
 folder: its files are imported and leave it.
+
+## Background images
+
+The apps show a background image behind a movie, show, channel, album or artist when there is
+one beside the media. They are plain files (the one exception to "everything comes from the
+MP4's own tags"), JPEG or WebP, found when asked for (no rescan needed):
+
+- `Name.background.jpg` (or `.jpeg`, `.webp`) beside `Name.mp4`: that file's own image.
+- `background.jpg` in a folder: for the show, channel or album in that folder; for an episode
+  in `Show/Season 01/`, the one in `Show/` is used. In an artist's folder (above the albums):
+  the artist's.
+- A `background.jpg` directly in a media folder (the root) is never used, and an image that
+  is a symlink must point inside the same media folder.
 
 ## Not configurable on purpose
 

@@ -358,6 +358,45 @@ async fn item_details() {
     fixture.server.stop().await;
 }
 
+/// Background images beside the media: the item's own, none for its group, and a clear
+/// error for an unknown scope (decision Q-MEDIA-2c).
+#[tokio::test]
+async fn backgrounds() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let movie = get(addr, "/api/v1/search?q=test%20movie", &[]).await.json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    let path = format!("/api/v1/items/{movie}/background");
+    assert_eq!(get(addr, &path, &[]).await.status, 404);
+
+    let image = b"\xFF\xD8\xFF\xE0 not really a jpeg".to_vec();
+    std::fs::write(fixture.media.join("movie_h264_aac.background.jpg"), &image).unwrap();
+    let found = get(addr, &path, &[]).await;
+    assert_eq!(found.status, 200);
+    assert_eq!(found.header("content-type").as_deref(), Some("image/jpeg"));
+    assert_eq!(found.body, image);
+    assert_eq!(
+        get(addr, &format!("{path}?for=item"), &[]).await.body,
+        image
+    );
+    assert_eq!(
+        get(addr, &format!("{path}?for=show"), &[]).await.status,
+        404
+    );
+    assert_eq!(
+        get(addr, &format!("{path}?for=nonsense"), &[]).await.status,
+        400
+    );
+    assert_eq!(
+        get(addr, "/api/v1/items/999999/background", &[])
+            .await
+            .status,
+        404
+    );
+    fixture.server.stop().await;
+}
+
 /// Streaming the original bytes, with ranges, and serving artwork.
 #[tokio::test]
 async fn streams_and_artwork() {

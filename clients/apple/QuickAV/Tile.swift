@@ -13,7 +13,7 @@ enum TileIcon: Equatable {
 /// line. Nothing else: no addresses, versions or counts.
 ///
 /// The whole tile is one button. `accessory` sits at the right of the name, outside the
-/// button, for the Mac's rename and delete icons (Q-UX-23).
+/// button, for the Mac's profile icons (Q-UX-23).
 struct Tile<Accessory: View>: View {
     /// The name below the rectangle.
     let name: String
@@ -30,16 +30,7 @@ struct Tile<Accessory: View>: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             Button(action: action) {
-                VStack(alignment: .leading, spacing: 8) {
-                    TileFace(icon: icon, selected: selected)
-                    Text(name)
-                        .font(.headline)
-                        .fontWeight(selected ? .bold : .regular)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .contentShape(Rectangle())
+                TileLabel(name: name, selected: selected) { TileIconView(icon: icon) }
             }
             .cardButtonStyle()
             .accessibilityLabel(name)
@@ -56,44 +47,90 @@ extension Tile where Accessory == EmptyView {
     }
 }
 
-/// A tile's 16:9 rectangle with its icon, sized to the rectangle (also used alone for the
-/// new profile's emoji).
-struct TileFace: View {
-    /// The icon in the middle.
-    let icon: TileIcon
+/// A tile's rectangle with the name below it, for use as a button's or link's label.
+struct TileLabel<Face: View>: View {
+    /// The name below the rectangle.
+    let name: String
+    /// Whether this is the current one: outlined, with the name in bold.
+    var selected = false
+    /// What fills the rectangle.
+    @ViewBuilder var face: () -> Face
+
+    /// The rectangle and the name.
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TileFace(selected: selected, content: face)
+            Text(name)
+                .font(.headline)
+                .fontWeight(selected ? .bold : .regular)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+extension TileLabel where Face == TileIconView {
+    /// A label with an icon on the rectangle.
+    init(name: String, icon: TileIcon, selected: Bool = false) {
+        self.init(name: name, selected: selected) { TileIconView(icon: icon) }
+    }
+}
+
+/// A tile's 16:9 rounded rectangle, filled with `content` (an icon, artwork, a frame or a
+/// playing video), clipped to its corners.
+struct TileFace<Content: View>: View {
     /// Whether the tile is the current one: outlined in the accent colour.
     var selected = false
+    /// What fills the rectangle.
+    @ViewBuilder var content: () -> Content
 
-    /// The rounded rectangle and its icon.
+    /// The rounded rectangle and its content.
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Platform.isTV ? 24 : 18, style: .continuous)
         shape
             .fill(.fill.tertiary)
             .aspectRatio(16 / 9, contentMode: .fit)
-            .overlay {
-                GeometryReader { geometry in
-                    iconView(height: geometry.size.height)
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                }
-            }
+            .overlay { content() }
+            .clipShape(shape)
             .overlay {
                 if selected { shape.strokeBorder(.tint, lineWidth: 3) }
             }
     }
+}
 
-    /// The symbol or emoji, scaled to the rectangle's height.
-    @ViewBuilder
-    private func iconView(height: CGFloat) -> some View {
-        switch icon {
-        case .symbol(let name):
-            Image(systemName: name)
-                .font(.system(size: height * 0.38))
-                .foregroundStyle(.secondary)
-        case .emoji(let emoji):
-            // Emoji fonts draw below their nominal size; a fixed line keeps them unclipped.
-            Text(emoji)
-                .font(.system(size: height * 0.45))
-                .fixedSize()
+extension TileFace where Content == TileIconView {
+    /// A rectangle with an icon (also used alone for the new profile's emoji).
+    init(icon: TileIcon, selected: Bool = false) {
+        self.init(selected: selected) { TileIconView(icon: icon) }
+    }
+}
+
+/// A symbol or emoji scaled to the rectangle it sits on.
+struct TileIconView: View {
+    /// The icon.
+    let icon: TileIcon
+
+    /// The icon, sized from the space it is given.
+    var body: some View {
+        GeometryReader { geometry in
+            let height = geometry.size.height
+            Group {
+                switch icon {
+                case .symbol(let name):
+                    Image(systemName: name)
+                        .font(.system(size: height * 0.38))
+                        .foregroundStyle(.secondary)
+                case .emoji(let emoji):
+                    // Emoji fonts draw below their nominal size; a fixed size keeps them
+                    // unclipped.
+                    Text(emoji)
+                        .font(.system(size: height * 0.45))
+                        .fixedSize()
+                }
+            }
+            .frame(width: geometry.size.width, height: height)
         }
     }
 }

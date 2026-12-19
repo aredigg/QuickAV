@@ -42,9 +42,9 @@ struct LibraryView: View {
     /// The tabs; Current/Last only once something has been played.
     var body: some View {
         TabView(selection: $tab) {
-            Tab("Home", systemImage: "house", value: LibraryTab.home) { stack { HomeView() } }
-            if music.current != nil || model.lastItem != nil {
-                Tab(music.current != nil ? "Current" : "Last", systemImage: "play.circle", value: LibraryTab.current) { stack { CurrentView() } }
+            Tab("Home", systemImage: "house", value: LibraryTab.home) { stack { HomeView(tab: $tab) } }
+            if isPlaying || model.lastItem != nil {
+                Tab(isPlaying ? "Current" : "Last", systemImage: "play.circle", value: LibraryTab.current) { stack { CurrentView() } }
             }
             Tab(value: LibraryTab.search, role: .search) { stack { SearchView(query: $searchText).navigationTitle("Search") } }
         }
@@ -61,6 +61,11 @@ struct LibraryView: View {
         #endif
         // Outermost, so the mini player (a safe-area inset) and presented screens see it.
         .environment(music)
+    }
+
+    /// Whether music or a video (in Home's tile) is going on.
+    private var isPlaying: Bool {
+        music.current != nil || NowPlaying.shared.video != nil
     }
 
     /// The mini player while music plays.

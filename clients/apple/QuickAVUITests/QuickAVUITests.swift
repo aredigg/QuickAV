@@ -257,6 +257,68 @@ final class QuickAVUITests: XCTestCase {
         snapshot("resume after relaunch", app)
     }
 
+    #if os(iOS)
+    // Touch only: the player is closed with its close button.
+
+    /// Home (Design.md §5.1): category tiles and no rows; Last plays the last item from its
+    /// position; closing the player while it plays keeps the video going in the Current
+    /// tile, which opens the player again; closing it paused ends playback, and Last shows.
+    @MainActor
+    func testHome() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        // Set once the profile exists; the server's state event refreshes Home.
+        try await setPosition(10, of: "Long Movie")
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
+        XCTAssertTrue(app.buttons["Movies"].exists)
+        XCTAssertFalse(app.staticTexts["Recently Added"].exists)
+        XCTAssertFalse(app.staticTexts["Continue Watching"].exists)
+        let last = app.buttons["home.last"]
+        try check(last.waitForExistence(timeout: 10), "Last tile")
+        sleep(2)  // The frame at 10 s.
+        snapshot("home last", app)
+
+        last.tap()
+        // The movie is a minute long: everything below happens well before its end.
+        _ = try await waitForPosition(of: "Long Movie", atLeast: 20, timeout: 30)
+        closePlayer(app)
+        let current = app.buttons["home.current"]
+        try check(current.waitForExistence(timeout: 10), "Current tile after closing while playing")
+        snapshot("home current", app)
+        // The video goes on in the tile.
+        _ = try await waitForPosition(of: "Long Movie", atLeast: 30, timeout: 20)
+
+        current.tap()
+        sleep(2)
+        showPlayerControls(app)
+        let toggle = app.buttons["Play/Pause"].firstMatch
+        toggle.tap()
+        let paused = expectation(for: NSPredicate(format: "label == %@", "Play"), evaluatedWith: toggle)
+        await fulfillment(of: [paused], timeout: 5)
+        closePlayer(app)
+        try check(last.waitForExistence(timeout: 10), "Last tile after closing paused")
+        XCTAssertFalse(current.exists)
+    }
+
+    /// Shows the player's controls with a tap above the centre (which is play/pause).
+    @MainActor
+    private func showPlayerControls(_ app: XCUIApplication) {
+        let close = app.buttons["Close Button"]
+        if !close.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        }
+        _ = close.waitForExistence(timeout: 5)
+    }
+
+    /// Closes the video player with its close button.
+    @MainActor
+    private func closePlayer(_ app: XCUIApplication) {
+        showPlayerControls(app)
+        app.buttons["Close Button"].tap()
+    }
+    #endif
+
     /// The app is in the background (or the device asleep) while another device watches:
     /// back in the foreground, the open screen shows the new state.
     @MainActor
@@ -451,6 +513,7 @@ final class QuickAVUITests: XCTestCase {
     }
 }
 
+#if os(iOS)
 extension XCUIElement {
     /// Replaces a text field's contents.
     func clearAndType(_ text: String) {
@@ -461,3 +524,4 @@ extension XCUIElement {
         typeText(text)
     }
 }
+#endif

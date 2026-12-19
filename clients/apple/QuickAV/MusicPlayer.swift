@@ -64,6 +64,8 @@ final class MusicPlayer {
     /// Plays `tracks` starting at `start`.
     func play(_ tracks: [Item], from start: Int, model: AppModel) {
         self.model = model
+        // One thing plays at a time: a video going on in Home's tile ends.
+        NowPlaying.shared.end()
         queue = tracks.filter { $0.playable != false }
         index = queue.firstIndex { $0.id == tracks[safe: start]?.id } ?? 0
         registerCommands()

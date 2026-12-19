@@ -124,13 +124,16 @@ struct PinUnlockView: View {
     }
 }
 
-/// The Current/Last tab (Design.md §5.3): while music plays, its track; otherwise the
+/// The Current/Last tab (Design.md §5.3): while music plays, its track; while a video goes
+/// on after its player closed, that video (tapped to open the player again); otherwise the
 /// last item, opened in its player.
 struct CurrentView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// The music player.
     @Environment(MusicPlayer.self) private var music
+    /// The player, opened again for the video going on.
+    @State private var playing: PlayerSource?
 
     /// The playing track or the last item.
     var body: some View {
@@ -145,6 +148,24 @@ struct CurrentView: View {
             }
             .padding()
             .navigationTitle("Current")
+        } else if let video = NowPlaying.shared.video {
+            VStack(alignment: .leading, spacing: 16) {
+                Button { playing = .resume(video) } label: {
+                    TileFace { VideoSurface(player: video.player) }
+                }
+                .cardButtonStyle()
+                .accessibilityLabel(video.item.title)
+                .accessibilityIdentifier("current.video")
+                Text(video.item.title).font(.headline)
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("Current")
+            #if os(macOS)
+            .sheet(item: $playing) { PlayerView(source: $0).frame(minWidth: SystemPlayer.initialSize.width, minHeight: SystemPlayer.initialSize.height) }
+            #else
+            .fullScreenCover(item: $playing) { PlayerView(source: $0) }
+            #endif
         } else if let last = model.lastItem {
             ItemDetailView(item: last, autoplay: true)
                 .id(last.id)

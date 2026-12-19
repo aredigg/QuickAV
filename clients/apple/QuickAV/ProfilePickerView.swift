@@ -18,6 +18,8 @@ struct ProfilePickerView: View {
     @State private var newEmoji = ProfileEmoji.random()
     /// Whether the emoji grid is open for the new profile.
     @State private var choosingEmoji = false
+    /// The profile getting another emoji.
+    @State private var changingEmoji: Profile?
     /// The profile being renamed.
     @State private var renaming: Profile?
     /// The name typed while renaming.
@@ -59,6 +61,11 @@ struct ProfilePickerView: View {
         .listStyle(.plain)
         .navigationTitle("Profiles")
         .sheet(isPresented: $choosingEmoji) { EmojiPickerView(selection: $newEmoji) }
+        .sheet(item: $changingEmoji) { profile in
+            EmojiPickerView(selection: Binding(get: { profile.emoji ?? "" }, set: { emoji in
+                run { try await model.setEmoji(emoji, for: profile) }
+            }))
+        }
         .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $renameText)
             Button("Cancel", role: .cancel) {}
@@ -73,6 +80,7 @@ struct ProfilePickerView: View {
         } accessory: {
             #if os(macOS)
             HStack(spacing: 12) {
+                Button("Change Emoji", systemImage: "face.smiling") { changingEmoji = profile }
                 Button("Rename", systemImage: "pencil") { startRenaming(profile) }
                 Button("Delete", systemImage: "trash") { delete(profile) }
             }
@@ -81,6 +89,7 @@ struct ProfilePickerView: View {
             #endif
         }
         .contextMenu {
+            Button("Change Emoji", systemImage: "face.smiling") { changingEmoji = profile }
             Button("Rename", systemImage: "pencil") { startRenaming(profile) }
             #if os(tvOS)
             Button("Delete", systemImage: "trash", role: .destructive) { delete(profile) }

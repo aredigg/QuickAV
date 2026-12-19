@@ -103,22 +103,21 @@ struct CategoryRootView: View {
     }
 }
 
-/// The categories on Home, until the category tiles replace them (Design.md §5.1).
-struct CategoryLinks: View {
+/// One tile per category with something in it, in the server's order (Design.md §5.1;
+/// empty categories are hidden, Q-UX-14).
+struct CategoryTiles: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
 
-    /// One link per category with items.
+    /// The category tiles.
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(model.categories.filter { $0.count > 0 }) { entry in
-                if let category = entry.category {
-                    NavigationLink(value: Route.category(category)) {
-                        Label(entry.title, systemImage: Self.symbol(category))
-                            .font(.title3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+        ForEach(model.categories.filter { $0.count > 0 }) { entry in
+            if let category = entry.category {
+                NavigationLink(value: Route.category(category)) {
+                    TileLabel(name: entry.title, icon: .symbol(Self.symbol(category)))
                 }
+                .cardButtonStyle()
+                .accessibilityLabel(entry.title)
             }
         }
     }

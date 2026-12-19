@@ -17,11 +17,11 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–3 of 7 done (QuickAVKit models, app shell, server and profile screens; §1.19); next: Home, on the iPhone first |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–4 of 7 done (QuickAVKit models, app shell, server and profile screens, Home; §1.19); next: category screens, on the iPhone first |
 
 Tests: 299 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 47
-QuickAVKit tests; UI tests on iPhone (9) and
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 52
+QuickAVKit tests; UI tests on iPhone (10) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -466,7 +466,18 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       device. The profile button shows the profile's emoji. Kit tests `managesProfiles`,
       `knownServerRestoresItsProfile`, `ProfileEmojiTests` (the first 32 are checked
       against the server's source); UI tests `testProfiles`, `testServers`.
-- [ ] Step 4 — Home.
+- [x] Step 4 — Home: the first tile, then one tile per category with something in it;
+      the rows (Continue Watching, Up Next, Recently Added) are gone from the screen.
+      Current: music shows its artwork (opens the Current tab); a video closed while
+      playing goes on in the tile (`NowPlaying`, `VideoSurface`) and the tile opens its
+      player again; closed while paused, playback ends with the position saved and Last
+      shows (decided 2026-12-20). One thing plays at a time. Last: a frame at the saved
+      position, taken from the stream by the app (`FrameGrabber`, AVFoundation) and kept
+      in the caches folder (`FrameStore`, one per item); music, or a stream without a
+      frame, shows the artwork. The Current tab shows the video going on too. Profiles
+      also get "Change Emoji" (long-press menu; Mac: a smiley icon). `Tile` split into
+      `TileLabel`, `TileFace` and `TileIconView` so links and live content can use it.
+      Kit tests `FrameStoreTests`, `FrameGrabberTests`; UI test `testHome` (iPhone).
 - [ ] Step 5 — category screens.
 - [ ] Step 6 — detail page.
 - [ ] Step 7 — music screen.

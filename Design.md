@@ -304,6 +304,9 @@ Shown after choosing a server, or from the profile button (§3.2).
   - iPhone and iPad: swipe the tile and tap the trash can; long press to rename.
   - Apple TV: long press opens a menu with Rename and Delete.
   - Mac: rename (`pencil`) and delete (`trash`) icons at the right of the name.
+- An existing profile's emoji is changed from the same places: "Change Emoji" in the
+  long-press menu (iPhone, iPad, Apple TV), a `face.smiling` icon on the Mac; it opens the
+  same grid (decided 2026-12-20). ✅
 - No greeting or question as the title. ✅
 - Choosing a tile goes to Home. ✅
 - The emoji is stored with the profile on the server, so every device shows the same one;
@@ -328,32 +331,36 @@ Movies
    Home        Current        Search          bottom bar
 ```
 
-- First tile (Q-UX-12): ❌ (today: rows "Continue Watching", "Up Next" and "Recently Added")
+- First tile (Q-UX-12): ✅
   - **Current** while something plays: the playback goes on in the tile, at full width,
     when the player is closed. Music shows its artwork while it plays. The mute button
-    (§3.2) silences it.
+    (§3.2) silences it. Closing the player while the video plays keeps it going in the
+    tile, and choosing the tile opens the player again; closing it while paused ends
+    playback with the position saved, and the tile becomes Last (decided 2026-12-20).
+    One thing plays at a time: starting a video ends music and the video in the tile;
+    starting music ends the video.
   - **Last** when nothing plays: a frame at the last position of the last item, or its
     artwork where a frame makes no sense (music, audio only). Choosing it plays from there.
   - Not shown when the profile has played nothing yet.
 - Then one tile per category: Movies, Shows, Channels, Standalone, Music, with the
-  category's icon (§3.3). Categories with nothing in them are hidden (Q-UX-14). ❌ (today:
-  categories are a separate "Library" tab on iPhone and a sidebar elsewhere)
+  category's icon (§3.3). Categories with nothing in them are hidden (Q-UX-14). ✅
 - No rows: Continue Watching, Up Next and Recently Added are dropped for now; some may
-  return later (Q-UX-14). ❌
-- No title greeting ("Hi, name"). ❌ (today: "Hi, name")
+  return later (Q-UX-14). ✅ (the app still loads them for the Apple TV Top Shelf)
+- No title greeting ("Hi, name"). ✅
 - The frame for "Last" is taken by the app from the stream at the saved position (no
-  server change, no transcoding) and kept on the device (Q-UX-33). ❌
+  server change, no transcoding) and kept on the device (Q-UX-33). ✅ (one frame per
+  item, in the caches folder; a new position replaces it)
 
 ### 5.2 Top-right buttons
 
-As in §3.2: mute/unmute, server, profile. ❌
+As in §3.2: mute/unmute, server, profile. ✅
 
 ### 5.3 Bottom bar
 
 | Item | Symbol | Shows | Status |
 |---|---|---|---|
-| Home | `house` | §5.1 | 🟡 (exists; content differs) |
-| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played; Current while music plays: artwork and the mini player until the music screen, §5.9) |
+| Home | `house` | §5.1 | ✅ |
+| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played; Current: the video going on after its player closed, tapped to open it again; while music plays, artwork and the mini player until the music screen, §5.9) |
 | Search | `magnifyingglass` | §5.6 | ✅ |
 
 - No "Library" tab (Home has the categories) and no "Settings" tab. ✅ (all devices; on

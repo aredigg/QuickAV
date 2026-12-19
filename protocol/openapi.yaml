@@ -51,7 +51,7 @@ components:
       name: playable
       in: query
       required: false
-      description: "`only` drops items the session's client cannot play."
+      description: "`only` drops items the session's client cannot play, before paging (pages stay full)."
       schema: {type: string, enum: [only]}
     Sort:
       name: sort
@@ -239,6 +239,9 @@ components:
         tracks: {type: integer}
         year: {type: integer}
         representative: {type: integer}
+        explicit: {type: boolean, description: Any track is explicit (absent when none is).}
+        durationSeconds: {type: number, description: Total length of the tracks.}
+        genre: {type: string}
     Track:
       type: object
       required: [id, kind, codec, enabled, alternateGroup]
@@ -261,6 +264,33 @@ components:
         atmos: {type: boolean}
         forced: {type: boolean}
         bitrate: {type: integer}
+        tags: {$ref: "#/components/schemas/TrackTags"}
+    TrackTags:
+      type: object
+      description: >-
+        The values behind a stream's tags (Design.md §5.5.3, Q-API-9), worked out by the
+        server's fixed rules; a tag the file does not support is absent. Video lines use
+        shape, resolution, frameRate, hdr and codec (plus the item's grouping and rating);
+        audio lines language, country, channels, sampleRate, bitDepth, special and codec;
+        subtitles language and country.
+      properties:
+        shape:
+          type: string
+          enum: [vertical, square, widescreen, cinema, wideCinema]
+          description: "Display aspect ratio: taller than wide; 1:1; 1.7–1.8; 1.8–2.0; 2.0 and wider (lower bounds included). Others (4:3) absent."
+        resolution:
+          type: string
+          enum: [8K, 6K, 5K, 4K, 2K, HD, SD]
+          description: By width (height when vertical); 7500–9000, 6000–7500, 4500–6000, 3500–4500, 2000–3500, 1500–2000, 500–1500.
+        frameRate: {type: integer, description: Rounded to a whole number.}
+        hdr: {type: string, enum: [hdr10, hlg, dolbyVision]}
+        language: {type: string, description: "The language subtag (`en`, or ISO 639-2 `eng`); the app spells it out."}
+        country: {type: string, description: "Two-letter region of the language (`US`), shown as a flag."}
+        channels: {type: integer}
+        sampleRate: {type: string, description: "kHz as shown: `32`, `44.1`, `48`, `88.2`, `96`, `192`; others whole."}
+        bitDepth: {type: integer, enum: [12, 16, 20, 24, 32]}
+        special: {type: string, enum: [dolbyAtmos]}
+        codec: {type: string, enum: [AVC, HEVC, AV1, AAC, ALAC, AC3, EAC3]}
     Unplayable:
       type: object
       required: [reason]
@@ -289,7 +319,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/Item"
         - type: object
-          required: [size, tracks, chapters, metadata, artwork]
+          required: [size, tracks, chapters, metadata, artwork, tags]
           properties:
             size: {type: integer}
             tracks: {type: array, items: {$ref: "#/components/schemas/Track"}}
@@ -315,6 +345,37 @@ components:
                 composer: {type: string}
                 copyright: {type: string}
                 extra: {type: object, additionalProperties: {type: string}}
+                rating: {type: string, description: "Content rating (`iTunEXTC`), e.g. `PG-13`."}
+                work: {type: string}
+                movement: {type: string}
+                movementNumber: {type: integer}
+                movementCount: {type: integer}
+                showMovement: {type: boolean, description: Show work and movement instead of the title.}
+                people:
+                  type: array
+                  description: Cast and crew (`iTunMOVI`) in the tag's order; the role shown is the character when given, otherwise the job.
+                  items:
+                    type: object
+                    required: [job, name]
+                    properties:
+                      job: {type: string, enum: [cast, director, codirector, producer, screenwriter]}
+                      name: {type: string}
+                      character: {type: string}
+                credits:
+                  type: array
+                  description: Music credits (`involvedpeople`, then `performer`).
+                  items:
+                    type: object
+                    required: [name]
+                    properties:
+                      role: {type: string}
+                      name: {type: string}
+            tags:
+              type: object
+              description: "The item's own tags on the video line: grp, and Rt (the rating when given, otherwise `Explicit` for explicit items)."
+              properties:
+                grouping: {type: string}
+                rating: {type: string}
             artwork:
               type: array
               items:

@@ -18,6 +18,7 @@ pub mod language;
 pub mod media;
 pub mod metadata;
 pub mod subtitle;
+pub mod tags;
 pub mod track;
 pub mod video;
 pub mod xml;

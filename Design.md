@@ -488,6 +488,9 @@ tag appears only when the file says it; missing values are left out. ❌
 | **Spec** | special encoding, such as `Dolby Atmos` |
 
 - Numbers stand without units (`6`, `48`, `24`) (Q-UX-42).
+- Rt when a file is both explicit and rated: the rating is shown (`R`).
+- The server works all of these out (`tags` in `GET /items/{id}`, Q-API-9); the apps
+  spell out the language and map the codes to their texts. ✅ (server)
 - From the server (Q-MEDIA-7, Q-API-9 in `Implementation.md`): the country from the
   stream's extended language (`elng`, e.g. `en-US`); audio bit depth (ALAC; AAC has none,
   so BIT is left out); the content rating (`iTunEXTC`); `Dolby Atmos` for E-AC-3 with

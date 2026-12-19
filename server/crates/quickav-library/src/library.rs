@@ -603,7 +603,8 @@ impl Library {
     pub fn albums(&self, page: Page, access: Access) -> Result<Vec<Album>> {
         let conn = self.conn()?;
         let mut statement = conn.prepare(&restrict(
-            "SELECT album_artist, album, COUNT(*), MAX(year), MIN(id) FROM items
+            "SELECT album_artist, album, COUNT(*), MAX(year), MIN(id), MAX(explicit),
+                 SUM(duration_ms), MIN(genre) FROM items
              WHERE path IS NOT NULL AND hidden = 0 AND category = 'music' AND album IS NOT NULL
              GROUP BY album_artist, album ORDER BY lower(album_artist), lower(album)
              LIMIT ?1 OFFSET ?2",
@@ -616,6 +617,11 @@ impl Library {
                 tracks: row.get(2)?,
                 year: row.get(3)?,
                 representative: ItemId(row.get(4)?),
+                explicit: row.get(5)?,
+                duration: row
+                    .get::<_, Option<i64>>(6)?
+                    .map(|ms| std::time::Duration::from_millis(u64::try_from(ms).unwrap_or(0))),
+                genre: row.get(7)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

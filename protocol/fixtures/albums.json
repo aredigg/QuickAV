@@ -1,6 +1,8 @@
 [
   {
     "artist": "Test Artist",
+    "durationSeconds": 0.5,
+    "genre": "Rock",
     "representative": 3,
     "title": "Test Album",
     "tracks": 1,

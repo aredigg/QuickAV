@@ -17,9 +17,9 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–5 of 6 done (new tags, background images, profile emoji, posters, sorting and filters; §1.18); next: detail API; then the apps |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (new tags, background images, profile emoji, posters, sorting and filters, detail API; §1.18); next: the apps |
 
-Tests: 291 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
+Tests: 298 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
 192.168.64.6 not reachable on 2026-12-19; last green there with 252); 32 QuickAVKit tests; UI tests on iPhone (6) and
 Apple TV (5) simulators.
 
@@ -399,9 +399,20 @@ API with ready-made tag values.
       `decade`, `unwatched`, `favorites` on category items, `/shows`, season episodes,
       `/channels` and channel episodes; `GET /categories/{id}/filters` gives a category's
       genres, decades, people and whether it has 4K/HDR (golden `filters.json`). OpenAPI
-      updated. Still open: `playable=only` drops unplayable items after paging, so such a
-      page can be short (with step 6).
-- [ ] Step 6 — detail API with tag values (Q-API-9).
+      updated.
+- [x] Step 6 — detail API with tag values (Q-API-9): the tag rules of Design.md §5.5.3
+      live in `quickav_core::tags` (unit-tested): shape from the display aspect ratio
+      (pixel aspect applied), resolution class by width or height when vertical, whole
+      frame rate, HDR kind (Dolby Vision first; HDR10+ shows as HDR10), codec names, sample
+      rate as shown in kHz, bit depth (12/16/20/24/32 only), Dolby Atmos, and language plus
+      a two-letter country from the language tag. `GET /items/{id}` gives each track a
+      `tags` object with these values, the item `tags` (grouping; rating, or `Explicit`),
+      and in `metadata` the rating, work, movement (number, count, show), people (job,
+      name, character) and music credits. Albums carry `explicit` (any track), total
+      `durationSeconds` and `genre`. `playable=only` now drops unplayable items before
+      paging (category items, channel episodes, recent, search), so pages are full. Golden
+      fixtures and OpenAPI updated. The apps spell out languages and map the codes to
+      their texts.
 
 ## 2. Dependencies admitted
 

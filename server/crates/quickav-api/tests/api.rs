@@ -288,6 +288,29 @@ async fn sessions_and_playability() {
     .await
     .json();
     assert_eq!(filtered, json!([]));
+    // Unplayable items are dropped before paging, so pages stay full.
+    for limit in [1, 2] {
+        let recent = get(
+            addr,
+            &format!("/api/v1/recent?playable=only&limit={limit}"),
+            &session,
+        )
+        .await
+        .json();
+        let recent = recent.as_array().unwrap();
+        assert_eq!(recent.len(), limit, "limit {limit}");
+        assert!(recent.iter().all(|item| item["playable"] == true));
+    }
+    let second = get(addr, "/api/v1/search?q=t&playable=only&limit=5", &session)
+        .await
+        .json();
+    assert!(
+        second
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["playable"] == true)
+    );
     let without = get(addr, "/api/v1/categories/standalone/items", &[])
         .await
         .json();
@@ -336,6 +359,15 @@ async fn item_details() {
     assert_eq!(detail["tracks"][0]["width"], 7680);
     assert_eq!(detail["tracks"][0]["dynamicRange"], "hdr10");
     assert_eq!(detail["tracks"][1]["language"], "eng");
+    // Ready-made tag values (Q-API-9).
+    assert_eq!(
+        detail["tracks"][0]["tags"],
+        json!({"shape": "widescreen", "resolution": "8K", "frameRate": 24, "hdr": "hdr10", "codec": "HEVC"})
+    );
+    assert_eq!(
+        detail["tracks"][1]["tags"],
+        json!({"language": "eng", "channels": 6, "sampleRate": "48", "codec": "EAC3"})
+    );
     let reasons = &detail["playability"]["tracks"][0]["reasons"];
     assert_eq!(
         reasons[0],
@@ -355,6 +387,16 @@ async fn item_details() {
     assert_eq!(detail["chapters"][1]["title"], "Ending");
     assert_eq!(detail["artwork"][0]["mimeType"], "image/png");
     assert_eq!(detail["metadata"]["genre"], "Drama");
+    // A tiny picture: no resolution tag.
+    assert_eq!(
+        detail["tracks"][0]["tags"],
+        json!({"shape": "widescreen", "frameRate": 24, "codec": "AVC"})
+    );
+    assert_eq!(
+        detail["tracks"][1]["tags"],
+        json!({"channels": 2, "sampleRate": "48", "codec": "AAC"})
+    );
+    assert_eq!(detail["tags"], json!({}));
     fixture.server.stop().await;
 }
 

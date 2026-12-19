@@ -199,6 +199,17 @@ fn list_options(request: &Request) -> Result<ListOptions, ApiError> {
     })
 }
 
+/// The page to ask the library for. With `?playable=only` the unplayable items are dropped
+/// by the API after the query, so the whole list is fetched and paged afterwards (see
+/// [`Api::items_window`]); otherwise the library pages.
+fn fetch_page(request: &Request, page: Page) -> Page {
+    if request.query_param("playable") == Some("only") {
+        Page::ALL
+    } else {
+        page
+    }
+}
+
 /// Parses a numeric path segment.
 fn number<T: std::str::FromStr>(segment: &str, what: &str) -> Result<T, ApiError> {
     segment.parse().map_err(|_| ApiError::not_found(what))
@@ -391,10 +402,11 @@ impl Api {
                 let category =
                     Category::from_id(category).ok_or_else(|| ApiError::not_found("category"))?;
                 let (page, options) = (page(request)?, list_options(request)?);
+                let fetch = fetch_page(request, page);
                 let items = self
-                    .blocking(move |library| library.list_items(category, &options, page, access))
+                    .blocking(move |library| library.list_items(category, &options, fetch, access))
                     .await?;
-                self.items(request, items).await
+                self.items_window(request, items, page).await
             }
             (_, ["categories", category, "filters"]) if get => {
                 let category =
@@ -436,18 +448,19 @@ impl Api {
                 let channel = (*channel).to_owned();
                 let grouping = request.query_param("grouping").map(str::to_owned);
                 let (page, options) = (page(request)?, list_options(request)?);
+                let fetch = fetch_page(request, page);
                 let items = self
                     .blocking(move |library| {
                         library.list_channel_episodes(
                             &channel,
                             grouping.as_deref(),
                             &options,
-                            page,
+                            fetch,
                             access,
                         )
                     })
                     .await?;
-                self.items(request, items).await
+                self.items_window(request, items, page).await
             }
             (_, [..]) if get => Err(ApiError::not_found("endpoint")),
             _ => Err(ApiError::new(
@@ -504,20 +517,22 @@ impl Api {
                 let limit = query_number(request, "limit")?
                     .unwrap_or(DEFAULT_LIMIT)
                     .min(MAX_LIMIT);
+                let fetch = fetch_page(request, Page::new(0, limit)).limit;
                 let items = self
-                    .blocking(move |library| library.recently_added(category, limit, access))
+                    .blocking(move |library| library.recently_added(category, fetch, access))
                     .await?;
-                self.items(request, items).await
+                self.items_window(request, items, Page::new(0, limit)).await
             }
             (_, ["search"]) if get => {
                 let query = request.query_param("q").unwrap_or("").to_owned();
                 let limit = query_number(request, "limit")?
                     .unwrap_or(DEFAULT_LIMIT)
                     .min(MAX_LIMIT);
+                let fetch = fetch_page(request, Page::new(0, limit)).limit;
                 let items = self
-                    .blocking(move |library| library.search(&query, limit, access))
+                    .blocking(move |library| library.search(&query, fetch, access))
                     .await?;
-                self.items(request, items).await
+                self.items_window(request, items, Page::new(0, limit)).await
             }
             (_, [..]) if get => Err(ApiError::not_found("endpoint")),
             _ => Err(ApiError::new(
@@ -837,6 +852,18 @@ impl Api {
     /// Answers a list of items, adding playability (with a session), the profile's state
     /// (with `?profile=`), and dropping unplayable items with `?playable=only`.
     async fn items(&self, request: &Request, items: Vec<ItemSummary>) -> ApiResult {
+        self.items_window(request, items, Page::ALL).await
+    }
+
+    /// Like [`items`](Self::items) for a list fetched with [`fetch_page`]: with
+    /// `?playable=only` the whole list was fetched, so `page` is taken after the unplayable
+    /// items are dropped and pages stay full.
+    async fn items_window(
+        &self,
+        request: &Request,
+        items: Vec<ItemSummary>,
+        page: Page,
+    ) -> ApiResult {
         let mut entries: Vec<ItemEntry> = items.iter().map(ItemEntry::from).collect();
         if let Some(capabilities) = self.capabilities(request)? {
             let ids: Vec<ItemId> = items.iter().map(|item| item.id).collect();
@@ -853,6 +880,13 @@ impl Api {
             if request.query_param("playable") == Some("only") {
                 entries.retain(|entry| entry.playable == Some(true));
             }
+        }
+        if request.query_param("playable") == Some("only") {
+            entries = entries
+                .into_iter()
+                .skip(usize::try_from(page.offset).unwrap_or(usize::MAX))
+                .take(usize::try_from(page.limit).unwrap_or(usize::MAX))
+                .collect();
         }
         if let Some(profile) = query_number::<i64>(request, "profile")? {
             let ids: Vec<ItemId> = entries.iter().map(|entry| ItemId(entry.id)).collect();

@@ -98,6 +98,9 @@ fn populated() -> Library {
                 Tag::Text(*b"\xA9alb", "Debut"),
                 Tag::Pair(*b"trkn", track, 2),
                 Tag::Text(*b"\xA9day", "1999"),
+                Tag::Text(*b"\xA9gen", "Rock"),
+                // One explicit track makes the album explicit.
+                Tag::Byte(*b"rtng", u8::from(track == 2)),
             ],
             true,
         );
@@ -258,6 +261,21 @@ fn music_albums_artists_and_videos() {
             ("Unknown Artist".to_owned(), "Unknown Album".to_owned(), 1),
         ]
     );
+    let all = library.albums(Page::ALL, Access::Full).unwrap();
+    let (debut, live) = (&all[0], &all[1]);
+    assert!(debut.explicit && !live.explicit);
+    assert_eq!(
+        (debut.genre.as_deref(), live.genre.as_deref()),
+        (Some("Rock"), None)
+    );
+    let length: std::time::Duration = library
+        .album_tracks("Band", "Debut", Access::Full)
+        .unwrap()
+        .iter()
+        .filter_map(|track| track.duration)
+        .sum();
+    assert!(length > std::time::Duration::ZERO);
+    assert_eq!(debut.duration, Some(length));
     let tracks: Vec<_> = library
         .album_tracks("Band", "Debut", Access::Full)
         .unwrap()

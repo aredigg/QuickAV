@@ -38,6 +38,7 @@
   },
   "playable": false,
   "size": 18869,
+  "tags": {},
   "title": "hdr10_8k_hevc_eac3",
   "tracks": [
     {
@@ -51,6 +52,13 @@
       "height": 4320,
       "id": 1,
       "kind": "video",
+      "tags": {
+        "codec": "HEVC",
+        "frameRate": 24,
+        "hdr": "hdr10",
+        "resolution": "8K",
+        "shape": "widescreen"
+      },
       "width": 7680
     },
     {
@@ -62,7 +70,13 @@
       "id": 2,
       "kind": "audio",
       "language": "eng",
-      "sampleRate": 48000
+      "sampleRate": 48000,
+      "tags": {
+        "channels": 6,
+        "codec": "EAC3",
+        "language": "eng",
+        "sampleRate": "48"
+      }
     }
   ]
 }

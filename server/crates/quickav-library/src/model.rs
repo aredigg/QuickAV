@@ -102,6 +102,12 @@ pub struct Album {
     pub year: Option<u16>,
     /// A representative track (for artwork).
     pub representative: ItemId,
+    /// Whether any track is explicit (Design.md Q-UX-45).
+    pub explicit: bool,
+    /// The total length of the tracks with a known length.
+    pub duration: Option<Duration>,
+    /// The genre (the first in sort order when the tracks differ).
+    pub genre: Option<String>,
 }
 
 /// A window into a long list.

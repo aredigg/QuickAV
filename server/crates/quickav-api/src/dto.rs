@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use quickav_core::tags::{self, AudioTags, HdrKind, Shape, Special, VideoTags};
 use quickav_core::{
-    Advisory, AudioCodec, ClientCapabilities, DynamicRange, MediaInfo, Playability, TrackKind,
+    Advisory, AudioCodec, ClientCapabilities, DynamicRange, Job, MediaInfo, Playability, TrackKind,
 };
 use quickav_library::{Album, Change, Group, ItemState, ItemSummary, LibraryItem, Profile};
 use serde::{Deserialize, Serialize};
@@ -282,6 +283,15 @@ pub struct AlbumEntry {
     pub year: Option<u16>,
     /// A track whose artwork represents the album.
     pub representative: i64,
+    /// Whether any track is explicit.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub explicit: bool,
+    /// The total length in seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<f64>,
+    /// Genre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
 }
 
 impl From<&Album> for AlbumEntry {
@@ -293,6 +303,9 @@ impl From<&Album> for AlbumEntry {
             tracks: album.tracks,
             year: album.year,
             representative: album.representative.0,
+            explicit: album.explicit,
+            duration_seconds: album.duration.map(|d| d.as_secs_f64()),
+            genre: album.genre.clone(),
         }
     }
 }
@@ -404,6 +417,86 @@ pub struct TrackEntry {
     /// Average bitrate in bits per second.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bitrate: Option<u32>,
+    /// The values of the stream's tags (Design.md §5.5.3).
+    pub tags: TrackTags,
+}
+
+/// The values behind a stream's tags, worked out by the server's fixed rules (decision
+/// Q-API-9, Design.md §5.5.3). A tag the file does not support is left out. The apps map
+/// the codes to their texts.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackTags {
+    /// AR (video): `vertical`, `square`, `widescreen`, `cinema` or `wideCinema`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Shape>,
+    /// Res (video): `8K`, `6K`, `5K`, `4K`, `2K`, `HD` or `SD`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<&'static str>,
+    /// FR (video): whole frames per second.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame_rate: Option<u32>,
+    /// HDR (video): `hdr10`, `hlg` or `dolbyVision`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hdr: Option<HdrKind>,
+    /// Lang (audio, subtitles): the language code (`en`, `eng`), spelled out by the app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The country of the language (`US`), shown as a flag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    /// Ch (audio): the number of channels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channels: Option<u16>,
+    /// SR (audio): kHz as shown (`44.1`, `48`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<String>,
+    /// BIT (audio): bits per sample (12, 16, 20, 24 or 32).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bit_depth: Option<u8>,
+    /// Spec (audio): `dolbyAtmos`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub special: Option<Special>,
+    /// Codec: `AVC`, `HEVC`, `AV1`, `AAC`, `ALAC`, `AC3` or `EAC3`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codec: Option<&'static str>,
+}
+
+/// The item's own tags on the video line (Design.md §5.5.3): grp and Rt.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemTags {
+    /// grp: the grouping tag (`©grp`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grouping: Option<String>,
+    /// Rt: the content rating (`PG-13`) when the file gives one, otherwise `Explicit` when
+    /// the item is explicit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<String>,
+}
+
+/// A person in the cast and crew (`iTunMOVI`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonEntry {
+    /// `cast`, `director`, `codirector`, `producer` or `screenwriter`.
+    pub job: Job,
+    /// The name.
+    pub name: String,
+    /// The character played, when given; the app shows it as the role, otherwise the job.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub character: Option<String>,
+}
+
+/// A music credit (`involvedpeople`, `performer`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreditEntry {
+    /// The role or instrument, when given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// The name.
+    pub name: String,
 }
 
 /// A chapter.
@@ -456,6 +549,30 @@ pub struct MetadataEntry {
     /// Freeform tags (e.g. ViDL's `VIDEO_URL`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, String>,
+    /// Content rating (`iTunEXTC`), such as `PG-13`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<String>,
+    /// Work (`©wrk`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<String>,
+    /// Movement name (`©mvn`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub movement: Option<String>,
+    /// Movement number (`©mvi`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub movement_number: Option<u32>,
+    /// Number of movements (`©mvc`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub movement_count: Option<u32>,
+    /// Show work and movement instead of the title (`shwm`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub show_movement: bool,
+    /// Cast and crew, in the tag's order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<PersonEntry>,
+    /// Music credits, in the tags' order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub credits: Vec<CreditEntry>,
 }
 
 /// An embedded cover image.
@@ -485,6 +602,8 @@ pub struct ItemDetail {
     pub metadata: MetadataEntry,
     /// Cover images.
     pub artwork: Vec<ArtworkEntry>,
+    /// The item's own tags (grp, Rt).
+    pub tags: ItemTags,
     /// Per-track playability for the session's client (only with a session).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playability: Option<Playability>,
@@ -514,7 +633,13 @@ fn tracks(info: &MediaInfo) -> Vec<TrackEntry> {
                 atmos: false,
                 forced: false,
                 bitrate: None,
+                tags: TrackTags::default(),
             };
+            if let Some(language) = &track.language {
+                let (code, country) = tags::language_and_country(language);
+                entry.tags.language = Some(code);
+                entry.tags.country = country;
+            }
             match &track.kind {
                 TrackKind::Video(video) => {
                     entry.dolby_vision_codec = video
@@ -530,6 +655,16 @@ fn tracks(info: &MediaInfo) -> Vec<TrackEntry> {
                         DynamicRange::Hlg => "hlg",
                     });
                     entry.bitrate = video.average_bitrate;
+                    let found = VideoTags::of(video);
+                    // Video lines carry no language tag.
+                    entry.tags = TrackTags {
+                        shape: found.shape,
+                        resolution: found.resolution,
+                        frame_rate: found.frame_rate,
+                        hdr: found.hdr,
+                        codec: found.codec,
+                        ..TrackTags::default()
+                    };
                 }
                 TrackKind::Audio(audio) => {
                     entry.kind = "audio";
@@ -538,6 +673,12 @@ fn tracks(info: &MediaInfo) -> Vec<TrackEntry> {
                     entry.bit_depth = audio.bit_depth;
                     entry.atmos = matches!(audio.codec, AudioCodec::Eac3 { atmos: true });
                     entry.bitrate = audio.average_bitrate;
+                    let found = AudioTags::of(audio);
+                    entry.tags.channels = found.channels;
+                    entry.tags.sample_rate = found.sample_rate;
+                    entry.tags.bit_depth = found.bit_depth;
+                    entry.tags.special = found.special;
+                    entry.tags.codec = found.codec;
                 }
                 TrackKind::Subtitle(subtitle) => {
                     entry.kind = "subtitle";
@@ -585,6 +726,35 @@ impl ItemDetail {
                 composer: metadata.composer.clone(),
                 copyright: metadata.copyright.clone(),
                 extra: metadata.freeform.clone(),
+                rating: metadata.rating.clone(),
+                work: metadata.work.clone(),
+                movement: metadata.movement.clone(),
+                movement_number: metadata.movement_number.map(|n| n.number),
+                movement_count: metadata.movement_number.and_then(|n| n.total),
+                show_movement: metadata.show_movement,
+                people: metadata
+                    .people
+                    .iter()
+                    .map(|person| PersonEntry {
+                        job: person.job,
+                        name: person.name.clone(),
+                        character: person.character.clone(),
+                    })
+                    .collect(),
+                credits: metadata
+                    .credits
+                    .iter()
+                    .map(|credit| CreditEntry {
+                        role: credit.role.clone(),
+                        name: credit.name.clone(),
+                    })
+                    .collect(),
+            },
+            tags: ItemTags {
+                grouping: metadata.grouping.clone().filter(|text| !text.is_empty()),
+                rating: metadata.rating.clone().or_else(|| {
+                    (metadata.advisory == Some(Advisory::Explicit)).then(|| "Explicit".to_owned())
+                }),
             },
             artwork: metadata
                 .artwork
@@ -629,4 +799,128 @@ pub struct ErrorBody {
     pub error: &'static str,
     /// Explanation for people.
     pub message: String,
+}
+
+/// Unit tests for the detail view.
+#[cfg(test)]
+mod tests {
+    use super::ItemDetail;
+    use quickav_core::{
+        Advisory, Category, Credit, Fingerprint, Job, MediaInfo, NumberOfTotal, Person,
+    };
+    use quickav_library::{ItemId, ItemSummary, LibraryItem};
+
+    /// A library item with the given metadata changes.
+    fn item(change: impl FnOnce(&mut quickav_core::Metadata)) -> LibraryItem {
+        let mut info = MediaInfo::default();
+        change(&mut info.metadata);
+        LibraryItem {
+            summary: ItemSummary {
+                id: ItemId(1),
+                category: Category::Movies,
+                title: "A".to_owned(),
+                year: None,
+                duration: None,
+                show: None,
+                season: None,
+                episode: None,
+                grouping: None,
+                artist: None,
+                album_artist: None,
+                album: None,
+                disc: None,
+                track: None,
+                added_at: 0,
+                hidden: false,
+            },
+            path: "/a.mp4".into(),
+            size: 1,
+            fingerprint: Fingerprint([0; 32]),
+            info,
+        }
+    }
+
+    /// The Rt tag is the rating when given, otherwise `Explicit` for explicit items; grp
+    /// is the grouping.
+    #[test]
+    fn item_tags() {
+        let tags = |change: fn(&mut quickav_core::Metadata)| {
+            serde_json::to_value(ItemDetail::new(&item(change)).tags).unwrap()
+        };
+        assert_eq!(tags(|_| {}), serde_json::json!({}));
+        assert_eq!(
+            tags(|m| m.advisory = Some(Advisory::Explicit)),
+            serde_json::json!({"rating": "Explicit"})
+        );
+        assert_eq!(
+            tags(|m| {
+                m.advisory = Some(Advisory::Explicit);
+                m.rating = Some("R".to_owned());
+                m.grouping = Some("Director's Cut".to_owned());
+            }),
+            serde_json::json!({"rating": "R", "grouping": "Director's Cut"})
+        );
+        assert_eq!(
+            tags(|m| m.advisory = Some(Advisory::Clean)),
+            serde_json::json!({})
+        );
+    }
+
+    /// People, credits, work and movement are passed on.
+    #[test]
+    fn people_and_music() {
+        let detail = ItemDetail::new(&item(|m| {
+            m.people = vec![
+                Person {
+                    job: Job::Cast,
+                    name: "Ingrid Bergman".to_owned(),
+                    character: Some("Ilsa".to_owned()),
+                },
+                Person {
+                    job: Job::Director,
+                    name: "Michael Curtiz".to_owned(),
+                    character: None,
+                },
+            ];
+            m.credits = vec![Credit {
+                role: Some("piano".to_owned()),
+                name: "Glenn Gould".to_owned(),
+            }];
+            m.work = Some("Goldberg Variations".to_owned());
+            m.movement = Some("Aria".to_owned());
+            m.movement_number = Some(NumberOfTotal {
+                number: 1,
+                total: Some(32),
+            });
+            m.show_movement = true;
+        }));
+        let metadata = serde_json::to_value(detail.metadata).unwrap();
+        assert_eq!(
+            metadata["people"],
+            serde_json::json!([
+                {"job": "cast", "name": "Ingrid Bergman", "character": "Ilsa"},
+                {"job": "director", "name": "Michael Curtiz"}
+            ])
+        );
+        assert_eq!(
+            metadata["credits"],
+            serde_json::json!([{"role": "piano", "name": "Glenn Gould"}])
+        );
+        assert_eq!(
+            (
+                &metadata["work"],
+                &metadata["movement"],
+                &metadata["movementNumber"],
+                &metadata["movementCount"],
+                &metadata["showMovement"]
+            ),
+            (
+                &serde_json::json!("Goldberg Variations"),
+                &serde_json::json!("Aria"),
+                &serde_json::json!(1),
+                &serde_json::json!(32),
+                &serde_json::json!(true)
+            )
+        );
+    }
 }

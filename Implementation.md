@@ -105,6 +105,8 @@ words) is in [`Design.md`](Design.md), with its own decisions (Q-UX-…).
 | 2026-12-17 | Q-LIB-13 | Season and channel posters are the embedded artwork of their first episode (episode number, then release date); the API exposes them so the apps need no extra requests. |
 | 2026-12-17 | Q-API-8 | List sorting and filters (release date, genre, 4K, HDR incl. Dolby Vision, people, unwatched, favourites, decade, reverse) are done by the server as query parameters, so paging stays correct. |
 | 2026-12-17 | Q-IMP-6 | The import folder keeps background images (Q-MEDIA-2c) named for what they belong to: `<media name>.background.jpg`/`.webp` moves with that media file; `background.jpg`/`.webp` in a folder inside `Import` moves to the folder its media is sorted into (show, channel, album). Other non-MP4 files are still deleted (Q-IMP-3). |
+| 2026-12-19 | Q-MEDIA-7 | The server reads more for the detail and music screens (`Design.md` Q-UX-36…45): audio bit depth (ALAC), the content rating (`iTunEXTC`), work and movement (`©wrk`, `©mvn`, `©mvi`, `©mvc`, `shwm`), the freeform `involvedpeople` and `performer` tags, and character names in `iTunMOVI` cast entries when present (with Q-MEDIA-6). |
+| 2026-12-19 | Q-API-9 | The item detail API carries what the apps' tags need, already worked out by the server: per stream the display aspect ratio, resolution, whole-number frame rate, HDR kind, codec name (`AVC`, `HEVC`, `AV1`, `AAC`, `ALAC`, `AC3`, `EAC3`), language with country, channels, sample rate, bit depth and Atmos; per item the rating, people (role, name), work/movement and credits. The apps only map them to tag texts. |
 
 ---
 

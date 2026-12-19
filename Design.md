@@ -6,7 +6,7 @@ This document covers how the QuickAV apps look and behave: screens, layouts, nav
 icons and words. How they are built (QuickAVKit, the API, models, tests) is in
 [`Implementation.md`](Implementation.md); progress is logged in [`TODO.md`](TODO.md).
 
-Status: **v5 — flow, detail page and music screen described 2026-12-19.** Next: answers to the open questions, then implementation. The first pass of the apps (Phase 3) works,
+Status: **v6 — flow, detail page and music screen answered 2026-12-19.** Next: the server work they need (`Implementation.md` Q-MEDIA-7, Q-API-9), then the apps. The first pass of the apps (Phase 3) works,
 but it does not follow this design yet. Each item says how far it has come:
 
 | Mark | Meaning |
@@ -68,6 +68,11 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-19 | Q-UX-38 | Cast and crew: one horizontal table, each cell the role with the name below (§5.5.4). |
 | 2026-12-19 | Q-UX-39 | Layout A detail page: artwork on top, then the same as B without description, tags, network and cast; an `i` button next to Play opens those in a view of their own (§5.5.2). |
 | 2026-12-19 | Q-UX-40 | Music screen: artwork (or the track list) and the album and track information; play, pause, stop, previous/next, volume, position, `i` for the stream tags, and a button switching the artwork to the track list, which ends with the extra credits and copyright (§5.9). |
+| 2026-12-19 | Q-UX-41 | The flow stays as drawn: the profile screen is always shown when no profile was chosen before, even with one profile; opening an album does not start playing it (§1.1). |
+| 2026-12-19 | Q-UX-42 | Stream tags: aspect ratios outside the named ranges and widths outside the resolution ranges get no tag; numbers without units; audio codecs also `AC3` and `EAC3` (§5.5.3). |
+| 2026-12-19 | Q-UX-43 | Cast: the character name as the role when the file gives one, otherwise the job (§5.5.4). |
+| 2026-12-19 | Q-UX-44 | Detail page: start over, watched and favourite as icon buttons in the Play line, and the chapter list on the page (and in the player). Show, season and channel pages use the same layout for the next episode, with the show's, season's or channel's description instead of the episode's (§5.5.5). |
+| 2026-12-19 | Q-UX-45 | Music: extra credits from the `involvedpeople` and `performer` tags; an album is explicit when at least one track is; shuffle and repeat stay; while music plays, Current opens the music screen (§5.9). |
 
 ---
 
@@ -138,14 +143,12 @@ Taps from Home to playing:
 | A show's next episode | 3 | Shows → show → Play (or the first in the row) |
 | A particular episode | 3–4 | Shows → show → episode in the row, or → season → episode |
 | A channel's next episode | 3 | Channels → channel → Play |
-| An album | 3 | Music → album → a track (❓ Q-UX-F2) |
+| An album | 3 | Music → album → a track |
 
 On the first start: server → profile (choose, or create: emoji and name) → Home.
 
-- ❓ Q-UX-F1: Skip the profile screen when the server has only one profile (the server
-  button still leads there)?
-- ❓ Q-UX-F2: Should opening an album start playing it right away, which saves a tap, or
-  wait for a track to be chosen?
+- The profile screen always shows when no profile was chosen before, also with a single
+  profile, and opening an album does not start playing it (Q-UX-41).
 
 ## 2. Layouts
 
@@ -470,30 +473,24 @@ tag appears only when the file says it; missing values are left out. ❌
 
 | Tag | Text |
 |---|---|
-| **AR** (aspect ratio; display shape, width ÷ height) | taller than wide `Vertical`; 1:1 `Square`; 1.7–1.8 `Widescreen`; 1.8–2.0 `Cinema`; 2.0 and wider `Wide Cinema` (each range includes its lower bound) |
-| **Res** (by width; by height when vertical; lower bound included) | 7500–9000 `8K`; 6000–7500 `6K`; 4500–6000 `5K`; 3500–4500 `4K`; 2000–3500 `2K`; 1500–2000 `HD`; 500–1500 `SD` |
+| **AR** (aspect ratio; display shape, width ÷ height) | taller than wide `Vertical`; 1:1 `Square`; 1.7–1.8 `Widescreen`; 1.8–2.0 `Cinema`; 2.0 and wider `Wide Cinema` (each range includes its lower bound); anything else (e.g. 4:3) no tag |
+| **Res** (by width; by height when vertical; lower bound included) | 7500–9000 `8K`; 6000–7500 `6K`; 4500–6000 `5K`; 3500–4500 `4K`; 2000–3500 `2K`; 1500–2000 `HD`; 500–1500 `SD`; outside these no tag |
 | **FR** | frame rate rounded to a whole number (`24`, `25`, `30`, `60`) |
 | **HDR** | the kind spelled out: `HDR10`, `HDR10+`, `HLG`, `Dolby Vision` |
 | **grp** | the text of the grouping tag (`©grp`) |
-| **Codec** | video `AVC`, `HEVC`, `AV1`; audio `AAC`, `ALAC` |
-| **Rt** | `Explicit` when the item is explicit, or the specific advisory/rating when the file gives one |
+| **Codec** | video `AVC`, `HEVC`, `AV1`; audio `AAC`, `ALAC`, `AC3`, `EAC3` |
+| **Rt** | `Explicit` when the item is explicit, or the specific advisory/rating when the file gives one (`PG-13`) |
 | **Lang** | the language name spelled out in the device's language (`English`), with the country's flag at the end when the file gives a country (`English 🇺🇸`) |
 | **Ch** | the number of channels |
 | **SR** | sample rate in kHz: `32`, `44.1`, `48`, `88.2`, `96`, `192`; others as a whole number |
 | **BIT** | bits per sample per channel: `12`, `16`, `20`, `24`, `32` |
 | **Spec** | special encoding, such as `Dolby Atmos` |
 
-- ❓ Q-UX-D1: Aspect ratios between 1:1 and 1.7:1 (4:3 is 1.33, 3:2 is 1.5) have no
-  name. Proposal: `Standard`.
-- ❓ Q-UX-D2: Widths below 500 and above 9000: leave the tag out, or `SD` and `8K`?
-- ❓ Q-UX-D3: Bare numbers (`6`, `48`, `24`) or with a short unit (`6 ch`, `48 kHz`,
-  `24 bit`, `24 fps`)? The units make them clear at a glance; proposed.
-- ❓ Q-UX-D4: Other audio codecs QuickAV may meet in MP4: E-AC-3 and AC-3 (they carry
-  Dolby Atmos). Proposal: `Dolby Digital Plus` and `Dolby Digital`, or `E-AC-3`/`AC-3`.
-- Technical (for `Implementation.md` when built): the country comes from the stream's
-  extended language (`elng`, e.g. `en-US`), already read; the bit depth of audio (ALAC)
-  and the content rating (`iTunEXTC`, e.g. `PG-13`) are not read yet; AAC has no bit
-  depth, so BIT is left out for it.
+- Numbers stand without units (`6`, `48`, `24`) (Q-UX-42).
+- From the server (Q-MEDIA-7, Q-API-9 in `Implementation.md`): the country from the
+  stream's extended language (`elng`, e.g. `en-US`); audio bit depth (ALAC; AAC has none,
+  so BIT is left out); the content rating (`iTunEXTC`); `Dolby Atmos` for E-AC-3 with
+  Atmos (already detected).
 
 #### 5.5.4 Cast and crew (Q-UX-38)
 
@@ -501,22 +498,22 @@ tag appears only when the file says it; missing values are left out. ❌
   per person: the role on top, the name below. ❌
 - From the `iTunMOVI` tag (Q-MEDIA-6): cast, directors, co-directors, producers and
   screenwriters.
-- ❓ Q-UX-D5: `iTunMOVI` gives jobs, not character names, so "role" is the job
-  (`Director`, `Cast`, `Producer`, `Screenwriter`). Is that what you mean, or do you have
-  character names in your files somewhere?
+- The role is the character name when the file gives one, otherwise the job (`Director`,
+  `Producer`, `Screenwriter`, `Cast`) (Q-UX-43).
 
-#### 5.5.5 Other actions
+#### 5.5.5 Actions, chapters, show pages (Q-UX-44)
 
-The first pass also has these on the detail page. ✅ Their place in the new design is open:
-
-- Start over (when resumed), watched/unwatched, favourite; chapters (also in the player).
-- "Can't play" with the reason (rare once unplayable items are hidden, Q-UX-15; kept for
-  links and Top Shelf).
-- ❓ Q-UX-D6: Proposal: small icon buttons in the Play line: start over
-  (`arrow.counterclockwise`), watched (`checkmark.circle`), favourite (`heart`); chapters
-  only in the player.
-- ❓ Q-UX-D7: On a show or channel page (§5.4.2), is the top part this same layout for the
-  next episode (artwork, tags, Play `S2 E4`), with the unplayed row and seasons below it?
+- In the Play line, after Play and the episode number: start over
+  (`arrow.counterclockwise`, when started), watched (`checkmark.circle` /
+  `checkmark.circle.fill`) and favourite (`heart` / `heart.fill`). ❌ (today: buttons
+  with text) 
+- The chapter list on the page (a row of chapter titles with their start times; choosing
+  one plays from there), and in the player as today. ❌ (today: a list) 
+- "Can't play" with the reason, rare once unplayable items are hidden (Q-UX-15); kept for
+  links and Top Shelf. ✅
+- Show, season and channel pages (§5.4.2, §5.4.3) use this same layout for the next
+  episode at the top, with the show's, season's or channel's description instead of the
+  episode's; the unplayed row and the seasons (or All episodes) follow below. ❌
 
 ### 5.6 Search
 
@@ -580,14 +577,14 @@ Artwork on top; below it lines 5–9 (no album information).
   marked (`speaker.wave.2.fill`). ❌
 - Headings where they apply: disc number, then grouping or work. ❌
 - At the end: the extra credits and the copyright, when the files have them. ❌
-- ❓ Q-UX-M2: The "extra credits" (additional staff): which tags hold them in your files?
-  Candidates: the `iTunMOVI` lists, freeform `----` tags (producer, engineer, performers,
-  conductor), or the comment.
-- ❓ Q-UX-M3: The album's `Explicit` tag: shown when any track is explicit?
-- ❓ Q-UX-M4: Shuffle and repeat (today in the app): keep them, as icons by the controls?
-- ❓ Q-UX-M5: Is this screen also what the Current tile and bar item open while music plays
-  (instead of the video player)?
-- Technical: work and movement (`©wrk`, `©mvn`, `©mvi`, `©mvc`, `shwm`) are not read yet.
+- The extra credits come from the `involvedpeople` and `performer` tags (Q-UX-45).
+- The album is `Explicit` when at least one track is.
+- Shuffle (`shuffle`) and repeat (`repeat` / `repeat.1`) stay, by the controls. ✅ (today
+  in the mini player)
+- While music plays, the Current tile and bar item open this screen instead of the video
+  player.
+- From the server (Q-MEDIA-7): work and movement (`©wrk`, `©mvn`, `©mvi`, `©mvc`, `shwm`),
+  `involvedpeople`, `performer`, audio bit depth.
 
 ## 6. Live behaviour
 

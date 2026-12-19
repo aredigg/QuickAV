@@ -17,7 +17,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…40) | **Started** 2026-12-17 — flow, layouts A and B, category screens, detail page and music screen described; next: open questions, then implementation |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **Started** 2026-12-17 — design written and answered; next: server work (Q-MEDIA-6/7, Q-API-8/9, Q-STATE-3, Q-MEDIA-2c, Q-IMP-6), then the apps |
 
 Tests: 252 server tests green on macOS (arm64), Alpine (aarch64, musl; VM at
 192.168.64.6) and FreeBSD 15.1 (amd64); 32 QuickAVKit tests; UI tests on iPhone (6) and

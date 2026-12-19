@@ -506,9 +506,9 @@ tag appears only when the file says it; missing values are left out. ❌
 - In the Play line, after Play and the episode number: start over
   (`arrow.counterclockwise`, when started), watched (`checkmark.circle` /
   `checkmark.circle.fill`) and favourite (`heart` / `heart.fill`). ❌ (today: buttons
-  with text) 
+  with text)
 - The chapter list on the page (a row of chapter titles with their start times; choosing
-  one plays from there), and in the player as today. ❌ (today: a list) 
+  one plays from there), and in the player as today. ❌ (today: a list)
 - "Can't play" with the reason, rare once unplayable items are hidden (Q-UX-15); kept for
   links and Top Shelf. ✅
 - Show, season and channel pages (§5.4.2, §5.4.3) use this same layout for the next

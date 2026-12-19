@@ -19,8 +19,9 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (new tags, background images, profile emoji, posters, sorting and filters, detail API; §1.18); next: the apps |
 
-Tests: 298 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
-192.168.64.6 not reachable on 2026-12-19; last green there with 252); 32 QuickAVKit tests; UI tests on iPhone (6) and
+Tests: 298 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 32
+QuickAVKit tests; UI tests on iPhone (6) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)

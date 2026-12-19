@@ -4,7 +4,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # SSH logins of the test machines: the Alpine VM (UTM) and the FreeBSD machine "blackduck" (override in the environment or ~/.ssh/config).
-alpine_vm := env("QUICKAV_ALPINE_VM", "dev@192.168.64.6")
+alpine_vm := env("QUICKAV_ALPINE_VM", "dev@192.168.64.19")
 freebsd_vm := env("QUICKAV_FREEBSD_VM", "quickav@blackduck")
 
 # List the available recipes.

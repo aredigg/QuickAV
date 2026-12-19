@@ -52,7 +52,13 @@ struct LibraryButtons: ViewModifier {
                     }
                     .accessibilityIdentifier("library.server")
                     NavigationLink(value: Route.profiles) {
-                        Label("Profile", systemImage: "person.crop.circle.fill")
+                        // The profile's own emoji, like its tile (Design.md §4.2).
+                        if let emoji = model.profile?.emoji {
+                            // A toolbar shows a label's title unless its icon is an image.
+                            Text(emoji).accessibilityLabel("Profile")
+                        } else {
+                            Label("Profile", systemImage: "person.crop.circle.fill")
+                        }
                     }
                     .accessibilityIdentifier("library.profile")
                 }

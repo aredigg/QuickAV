@@ -127,3 +127,14 @@ func activatePlaybackAudio(for kind: PlaybackKind) async {
     _ = try? await session.activate(options: [])
     #endif
 }
+
+extension View {
+    /// Hides a list row's separator where lists have them (tvOS lists have none).
+    func hiddenRowSeparator() -> some View {
+        #if os(tvOS)
+        self
+        #else
+        listRowSeparator(.hidden)
+        #endif
+    }
+}

@@ -17,11 +17,11 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–2 of 7 done (QuickAVKit models, app shell; §1.19); next: server and profile screens, on the iPhone first |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–3 of 7 done (QuickAVKit models, app shell, server and profile screens; §1.19); next: Home, on the iPhone first |
 
 Tests: 299 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 42
-QuickAVKit tests; UI tests on iPhone (7) and
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 47
+QuickAVKit tests; UI tests on iPhone (9) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -448,7 +448,24 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       so everything was hidden as unplayable); the server attaches profile state to list
       entries by item ID (with `playable=only` a dropped item shifted the states onto the
       wrong items). UI test `testShell`.
-- [ ] Step 3 — server and profile screens.
+- [x] Step 3 — server and profile screens: `Tile` (Design.md §3.1: a 16:9 rounded
+      rectangle with a large symbol or emoji, the name below, left-aligned; the current
+      one outlined in the accent colour). Servers: only the ones found by Bonjour, no
+      address field; while none is found, the server symbol and an activity indicator;
+      the current server marked, and choosing it goes back without changing. A server
+      used before brings back the profile chosen on it (`connect(to:profileID:)` looks it
+      up by server ID). The profile screen of the first start has a server button that
+      opens the server screen without forgetting the server. Profiles: emoji tiles; the
+      last tile has a random emoji, tapped to open the emoji grid (`ProfileEmoji`: the
+      server's 32 defaults first, then 64 more; our own grid on every platform, since
+      apps cannot open a system emoji picker on iPhone, iPad or Apple TV — decided
+      2026-12-19), and a name field. iPhone/iPad: swipe to delete, long press for Rename;
+      Apple TV: long-press menu with Rename and Delete; Mac: pencil and trash icons at the
+      right of the name. Rename is a system alert with a field (decided 2026-12-19).
+      Deleting the current profile goes to the profile screen and forgets it on this
+      device. The profile button shows the profile's emoji. Kit tests `managesProfiles`,
+      `knownServerRestoresItsProfile`, `ProfileEmojiTests` (the first 32 are checked
+      against the server's source); UI tests `testProfiles`, `testServers`.
 - [ ] Step 4 — Home.
 - [ ] Step 5 — category screens.
 - [ ] Step 6 — detail page.

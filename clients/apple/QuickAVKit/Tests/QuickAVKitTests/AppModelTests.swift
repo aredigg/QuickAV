@@ -117,6 +117,59 @@ struct MovedServerTests {
         #expect(store.current?.url == server.url)
     }
 
+    /// Profiles from the profile screen (Design.md §4.2): created with a chosen emoji,
+    /// renamed, given another emoji and deleted. Deleting the current profile leads back to
+    /// choosing one, and the next connection does not restore it.
+    @Test func managesProfiles() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
+        let suite = "quickav.tests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let store = ServerStore(suite: suite)
+        let model = AppModel(clientInfo: ClientInfo(name: "Test", platform: "iOS", appVersion: "test"), store: store,
+                             defaults: UserDefaults(suiteName: suite)!)
+        await model.connect(address: "127.0.0.1:\(server.url.port!)")
+
+        try await model.createProfile(named: "Fox", emoji: "🦊")
+        #expect(model.profile?.emoji == "🦊")
+        try await model.createProfile(named: "Panda", emoji: "🐼")
+        let fox = try #require(model.profiles.first { $0.name == "Fox" })
+
+        try await model.renameProfile(fox, to: "Vixen")
+        #expect(model.profiles.map(\.name).sorted() == ["Panda", "Vixen"])
+        try await model.setEmoji("🦉", for: fox)
+        #expect(model.profiles.first { $0.id == fox.id }?.emoji == "🦉")
+        #expect(model.profile?.name == "Panda")
+
+        // Another profile goes without touching the current one.
+        try await model.deleteProfile(fox)
+        #expect(model.profiles.map(\.name) == ["Panda"])
+        #expect(model.phase == .ready)
+
+        // The current one leads back to the profile screen.
+        let panda = try #require(model.profile)
+        try await model.deleteProfile(panda)
+        #expect(model.profiles.isEmpty)
+        #expect(model.profile == nil)
+        #expect(model.phase == .choosingProfile)
+        #expect(store.current?.profileID == nil)
+    }
+
+    /// Choosing a server already used on this device brings back the profile chosen on it
+    /// (Design.md §4.1), also when it is reached by a new connection rather than a relaunch.
+    @Test func knownServerRestoresItsProfile() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
+        let suite = "quickav.tests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let model = AppModel(clientInfo: ClientInfo(name: "Test", platform: "iOS", appVersion: "test"),
+                             store: ServerStore(suite: suite), defaults: UserDefaults(suiteName: suite)!)
+        await model.connect(address: "127.0.0.1:\(server.url.port!)")
+        try await model.createProfile(named: "Owl", emoji: "🦉")
+
+        await model.connect(to: server.url, profileID: nil)
+        #expect(model.phase == .ready)
+        #expect(model.profile?.name == "Owl")
+    }
+
     /// A saved server that cannot be found anywhere: back to choosing a server, quickly.
     @Test func goneServerLeadsToThePicker() async throws {
         let suite = "quickav.tests.\(UUID().uuidString)"

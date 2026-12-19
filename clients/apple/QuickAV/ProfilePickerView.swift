@@ -1,85 +1,216 @@
 import QuickAVKit
 import SwiftUI
 
-/// Lets the user pick (or create) a profile on the connected server.
+/// The profile screen (Design.md §4.2): one tile per profile with its emoji, the current one
+/// marked, and a last tile to create one. Swipe to delete and long press to rename on
+/// iPhone and iPad; a long-press menu on Apple TV; icons beside the name on the Mac (Q-UX-23).
 struct ProfilePickerView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
-    /// The name of a new profile.
-    @State private var newName = ""
-    /// An error from creating a profile.
-    @State private var error: String?
+    /// Goes back to the library after choosing (embedded).
+    @Environment(\.dismiss) private var dismiss
     /// Shown inside the library's navigation (from the top-right button) rather than on its
     /// own.
     var embedded = false
-    /// Goes back to the library after choosing (embedded).
-    @Environment(\.dismiss) private var dismiss
+    /// The new profile's name.
+    @State private var newName = ""
+    /// The new profile's emoji: random until another is chosen.
+    @State private var newEmoji = ProfileEmoji.random()
+    /// Whether the emoji grid is open for the new profile.
+    @State private var choosingEmoji = false
+    /// The profile being renamed.
+    @State private var renaming: Profile?
+    /// The name typed while renaming.
+    @State private var renameText = ""
+    /// An error from the server (a taken name, say).
+    @State private var error: String?
 
-    /// The profiles as large buttons, plus a field to add one.
+    /// The tiles, in their own navigation stack with a server button unless embedded.
     var body: some View {
         if embedded {
             content
         } else {
             NavigationStack {
                 content.toolbar {
-                    Button("Servers", systemImage: "server.rack") { model.forgetServer() }
+                    NavigationLink {
+                        ServerPickerView(embedded: true)
+                    } label: {
+                        Label("Server", systemImage: "server.rack")
+                    }
+                    .accessibilityIdentifier("profiles.server")
                 }
             }
         }
     }
 
-    /// The profiles and the new-profile field.
+    /// The profile tiles, the new-profile tile and any error.
     private var content: some View {
-        ScrollView {
-            VStack(spacing: 32) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: Platform.isTV ? 240 : 140))], spacing: 24) {
-                    ForEach(model.profiles) { profile in
-                        Button {
-                            Task {
-                                await model.choose(profile)
-                                if embedded { dismiss() }
-                            }
-                        } label: {
-                            VStack {
-                                Text(profile.emoji ?? "🙂")
-                                    .font(.system(size: Platform.isTV ? 120 : 64))
-                                Text(profile.name)
-                                    .font(.headline)
-                                    .fontWeight(profile.id == model.profile?.id ? .bold : .regular)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-                VStack {
-                    TextField("New profile", text: $newName)
-                        .platformTextFieldStyle()
-                        .frame(maxWidth: 400)
-                        .onSubmit(create)
-                    Button("Add Profile", action: create)
-                        .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
-                    if let error {
-                        Text(error).foregroundStyle(.red)
-                    }
-                }
+        List {
+            ForEach(model.profiles) { profile in
+                row(profile)
             }
-            .padding()
+            newProfile
+            if let error {
+                Text(error)
+                    .foregroundStyle(.red)
+                    .hiddenRowSeparator()
+            }
         }
+        .listStyle(.plain)
         .navigationTitle("Profiles")
+        .sheet(isPresented: $choosingEmoji) { EmojiPickerView(selection: $newEmoji) }
+        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") { rename() }
+        }
     }
 
-    /// Creates the typed profile and chooses it.
+    /// One profile's tile, with its gestures.
+    private func row(_ profile: Profile) -> some View {
+        Tile(name: profile.name, icon: .emoji(profile.emoji ?? "🙂"), selected: profile.id == model.profile?.id) {
+            choose(profile)
+        } accessory: {
+            #if os(macOS)
+            HStack(spacing: 12) {
+                Button("Rename", systemImage: "pencil") { startRenaming(profile) }
+                Button("Delete", systemImage: "trash") { delete(profile) }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            #endif
+        }
+        .contextMenu {
+            Button("Rename", systemImage: "pencil") { startRenaming(profile) }
+            #if os(tvOS)
+            Button("Delete", systemImage: "trash", role: .destructive) { delete(profile) }
+            #endif
+        }
+        #if os(iOS)
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button("Delete", systemImage: "trash", role: .destructive) { delete(profile) }
+        }
+        #endif
+        .hiddenRowSeparator()
+        .accessibilityIdentifier("profiles.tile")
+    }
+
+    /// The last tile: a random emoji (tapped to choose another) and a field for the name.
+    private var newProfile: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                choosingEmoji = true
+            } label: {
+                TileFace(icon: .emoji(newEmoji))
+            }
+            .cardButtonStyle()
+            .accessibilityLabel("Emoji \(newEmoji)")
+            .accessibilityIdentifier("profiles.newEmoji")
+            TextField("New profile", text: $newName)
+                .platformTextFieldStyle()
+                .onSubmit(create)
+                .accessibilityIdentifier("profiles.newName")
+        }
+        .hiddenRowSeparator()
+    }
+
+    /// Chooses a profile; embedded, goes back to the library.
+    private func choose(_ profile: Profile) {
+        Task {
+            await model.choose(profile)
+            if embedded { dismiss() }
+        }
+    }
+
+    /// Opens the rename alert with the current name.
+    private func startRenaming(_ profile: Profile) {
+        renameText = profile.name
+        renaming = profile
+    }
+
+    /// Renames the profile being renamed to the typed name.
+    private func rename() {
+        guard let profile = renaming else { return }
+        let name = renameText
+        renaming = nil
+        run { try await model.renameProfile(profile, to: name) }
+    }
+
+    /// Deletes a profile, without asking (Q-UX-23).
+    private func delete(_ profile: Profile) {
+        run { try await model.deleteProfile(profile) }
+    }
+
+    /// Creates the new profile with its name and emoji, and chooses it.
     private func create() {
-        let name = newName
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        let emoji = newEmoji
+        run {
+            try await model.createProfile(named: name, emoji: emoji)
+            newName = ""
+            newEmoji = ProfileEmoji.random()
+            if embedded { dismiss() }
+        }
+    }
+
+    /// Runs a change on the server, showing its error.
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
         Task {
             do {
-                try await model.createProfile(named: name)
-                newName = ""
+                try await work()
+                error = nil
             } catch {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+/// The emoji grid for a profile (Design.md §4.2). Apps cannot open a system emoji picker on
+/// iPhone, iPad or Apple TV, so every platform shows this one.
+struct EmojiPickerView: View {
+    /// The chosen emoji.
+    @Binding var selection: String
+    /// Closes the grid.
+    @Environment(\.dismiss) private var dismiss
+
+    /// The emoji, in a grid that fits the screen.
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Platform.isTV ? 140 : 60))], spacing: Platform.isTV ? 40 : 12) {
+                    ForEach(ProfileEmoji.choices, id: \.self) { emoji in
+                        Button {
+                            selection = emoji
+                            dismiss()
+                        } label: {
+                            Text(emoji)
+                                .font(.system(size: Platform.isTV ? 80 : 40))
+                                .fixedSize()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                                .background {
+                                    if emoji == selection {
+                                        RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.25))
+                                    }
+                                }
+                        }
+                        .cardButtonStyle()
+                        .accessibilityIdentifier("emoji.\(emoji)")
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Emoji")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 420)
+        #endif
     }
 }

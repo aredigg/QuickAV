@@ -203,10 +203,10 @@ The building block for servers, profiles and categories.
 Name                                        left-aligned, below the rectangle
 ```
 
-- Layout A: full width, with a small margin on each side; one tile per row. ❌
-- The icon is a large SF Symbol, centered on the rectangle. ❌
-- The name sits below the rectangle, left-aligned, on one line (truncated if needed). ❌
-- Nothing else on the tile: no addresses, versions or counts. ❌
+- Layout A: full width, with a small margin on each side; one tile per row. ✅
+- The icon is a large SF Symbol, centered on the rectangle. ✅
+- The name sits below the rectangle, left-aligned, on one line (truncated if needed). ✅
+- Nothing else on the tile: no addresses, versions or counts. ✅
 - The look is the system's own in OS 27, like its current apps (on Apple TV, the Computers
   app): its materials, corners, focus and hover effects. All kinds of tile look the same
   (Q-UX-20). ❌
@@ -219,8 +219,8 @@ Shown on every screen of the library (Q-UX-21). From left to right:
 |---|---|---|---|
 | PIN unlock | `lock.fill` / `lock.open.fill` | Asks for the PIN (number pad), unlocking protected media for 24 h on this device. Shown only when the server has a PIN (Q-UX-15) | ✅ |
 | Mute / unmute | `speaker.wave.2.fill` / `speaker.slash.fill` | Mutes or unmutes all sound in the app, mainly the Current tile (Q-UX-13) | ✅ (music and video players) |
-| Server | `server.rack` | Opens the server screen (§4.1) | ✅ (the screen itself is restyled with §4.1) |
-| Profile | `person.crop.circle.fill` | Opens the profile screen (§4.2) | ✅ (the screen itself is restyled with §4.2) |
+| Server | `server.rack` | Opens the server screen (§4.1) | ✅ |
+| Profile | `person.crop.circle.fill` | Opens the profile screen (§4.2); shows the profile's emoji once one is chosen | ✅ |
 
 ### 3.3 Words and icons
 
@@ -279,33 +279,35 @@ server is gone, the server screen shows. ✅
 Shown when no server is saved, when the saved one is gone, or from the server button (§3.2).
 
 - Only the servers available now (found by Bonjour), each as a tile (§3.1) with the
-  `server.rack` icon and the server's name. ❌ (today: a list with labels)
-- No manual address entry, no IP addresses, no versions. ❌ (today: an address field)
-- While nothing is found: an icon with an activity indicator, no sentence. ❌
-- Choosing a tile connects and goes to the profile screen. ✅ (today from a list)
+  `server.rack` icon and the server's name. ✅
+- No manual address entry, no IP addresses, no versions. ✅
+- While nothing is found: an icon with an activity indicator, no sentence. ✅
+- Choosing a tile connects and goes to the profile screen; a server used before brings
+  back the profile chosen on it. ✅
 - The app connects by itself only to the server chosen last; a single server found is
   still shown for choosing (Q-UX-17). ✅
 - Opened from the server button, the current server's tile is highlighted, and Back
-  returns without changing (Q-UX-22). ❌
+  returns without changing (Q-UX-22). ✅
 
 ### 4.2 Profile screen
 
 Shown after choosing a server, or from the profile button (§3.2).
 
 - One tile per profile (same style as the server tiles), with the profile's emoji as the
-  icon and the name below (Q-UX-16). 🟡 (today: a grid of person icons with names, and
-  the title "Who is watching?")
+  icon and the name below (Q-UX-16). ✅
 - A last tile to create a profile: a random emoji on the tile, tapped to choose another
-  with the emoji picker, and a text field for the name below it. ❌ (today: a text field
-  and an "Add Profile" button)
-- Delete without confirmation, rename by long press (Q-UX-23): ❌
+  with the emoji picker, and a text field for the name below it. ✅ The picker is the
+  app's own grid on every platform (the server's 32 random emoji first, then more), since
+  apps cannot open a system emoji picker on iPhone, iPad or Apple TV (decided 2026-12-19).
+- Delete without confirmation, rename by long press (Q-UX-23); renaming is a system alert
+  with a text field (decided 2026-12-19): ✅ (Apple TV and Mac built, not yet tried)
   - iPhone and iPad: swipe the tile and tap the trash can; long press to rename.
   - Apple TV: long press opens a menu with Rename and Delete.
   - Mac: rename (`pencil`) and delete (`trash`) icons at the right of the name.
-- No greeting or question as the title. ❌
+- No greeting or question as the title. ✅
 - Choosing a tile goes to Home. ✅
 - The emoji is stored with the profile on the server, so every device shows the same one;
-  existing profiles get a random one (Q-UX-33, Q-STATE-3 in `Implementation.md`). ❌
+  existing profiles get a random one (Q-UX-33, Q-STATE-3 in `Implementation.md`). ✅
 
 ## 5. Library
 
@@ -620,7 +622,7 @@ Artwork on top; below it lines 5–9 (no album information).
 
 ## 8. Feature list v1 (Q-APPLE-4, moved from `Implementation.md`)
 
-1. Discovery; several servers remembered. ✅ (manual entry is removed by Q-UX-4 ❌)
+1. Discovery; several servers remembered. Manual entry is removed (Q-UX-4). ✅
 2. Home: Continue watching, Recently added, per category. 🟡 (replaced by §5.1; the rows
    are dropped for now, Q-UX-14)
 3. Category views: Movies, Shows (Show → Season → Episode), Channels (Channel → episodes,

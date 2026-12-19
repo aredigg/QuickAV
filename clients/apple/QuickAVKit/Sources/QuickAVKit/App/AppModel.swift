@@ -11,7 +11,7 @@ import Observation
 public final class AppModel {
     /// Where the app is in its connection flow.
     public enum Phase: Equatable, Sendable {
-        /// No server chosen yet: show discovery and manual entry.
+        /// No server chosen yet: show the servers found by discovery.
         case choosingServer
         /// Connecting to a server.
         case connecting
@@ -122,7 +122,8 @@ public final class AppModel {
     /// launch arguments.
     public func startAutomatically(address: String, profileName: String?) async {
         await connect(address: address)
-        guard phase == .choosingProfile, let profileName else { return }
+        guard phase == .choosingProfile || phase == .ready, let profileName,
+              profile?.name.caseInsensitiveCompare(profileName) != .orderedSame else { return }
         if let existing = profiles.first(where: { $0.name.caseInsensitiveCompare(profileName) == .orderedSame }) {
             await choose(existing)
         } else {
@@ -197,6 +198,8 @@ public final class AppModel {
                 await client.setUnlockToken(nil)
             }
             self.client = client
+            // A server used before on this device brings back the profile chosen on it.
+            let profileID = profileID ?? store.servers.first { $0.id == info.id }?.profileID
             let saved = SavedServer(id: info.id, name: info.name, url: url, profileID: profileID)
             server = saved
             store.save(saved)
@@ -284,12 +287,52 @@ public final class AppModel {
         phase = .choosingProfile
     }
 
-    /// Creates a profile and chooses it.
-    public func createProfile(named name: String) async throws {
+    /// Creates a profile and chooses it. Without an emoji the server picks one at random.
+    public func createProfile(named name: String, emoji: String? = nil) async throws {
         guard let client else { return }
-        let created = try await client.createProfile(named: name)
+        let created = try await client.createProfile(named: name, emoji: emoji)
         profiles = try await client.profiles()
         await choose(created)
+    }
+
+    /// Renames a profile (Design.md §4.2).
+    public func renameProfile(_ profile: Profile, to name: String) async throws {
+        guard let client else { return }
+        try await client.updateProfile(profile.id, name: name)
+        await reloadProfiles()
+    }
+
+    /// Gives a profile another emoji (Design.md §4.2).
+    public func setEmoji(_ emoji: String, for profile: Profile) async throws {
+        guard let client else { return }
+        try await client.updateProfile(profile.id, emoji: emoji)
+        await reloadProfiles()
+    }
+
+    /// Deletes a profile and its state on the server, without asking (Q-UX-23). When it is
+    /// the current one, this device forgets it and the profile screen shows.
+    public func deleteProfile(_ profile: Profile) async throws {
+        guard let client else { return }
+        try await client.deleteProfile(profile.id)
+        await reloadProfiles()
+    }
+
+    /// Fetches the profiles again and keeps the current one up to date: renamed, or gone
+    /// (back to choosing a profile, forgotten on this device).
+    private func reloadProfiles() async {
+        profiles = (try? await client?.profiles()) ?? profiles
+        guard let current = profile else { return }
+        if let updated = profiles.first(where: { $0.id == current.id }) {
+            profile = updated
+        } else {
+            profile = nil
+            if var server {
+                server.profileID = nil
+                self.server = server
+                store.save(server)
+            }
+            phase = .choosingProfile
+        }
     }
 
     /// Unlocks PIN-protected media for 24 hours and remembers the token for this server.
@@ -360,11 +403,7 @@ public final class AppModel {
             try? await client?.registerSession()
             libraryVersion += 1
         case .profiles:
-            profiles = (try? await client?.profiles()) ?? profiles
-            if let current = profile, !profiles.contains(where: { $0.id == current.id }) {
-                profile = nil
-                phase = .choosingProfile
-            }
+            await reloadProfiles()
         case .state(let profileID, _):
             if profileID == profile?.id { await refreshHome() }
         }

@@ -93,6 +93,85 @@ final class QuickAVUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 5))
     }
 
+    #if os(iOS)
+    /// The profile screen (Design.md §4.2): emoji tiles with the current one marked; a new
+    /// profile from the last tile with an emoji chosen from the grid; long press to rename;
+    /// swipe to delete, without asking.
+    @MainActor
+    func testProfiles() throws {
+        let app = try launch()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
+        app.buttons["library.profile"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Profiles"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["UITest"].isSelected)
+
+        // A new profile: choose the owl, type a name, and it becomes the current one.
+        app.buttons["profiles.newEmoji"].tap()
+        XCTAssertTrue(app.navigationBars["Emoji"].waitForExistence(timeout: 5))
+        snapshot("emoji", app)
+        app.buttons["emoji.🦉"].tap()
+        XCTAssertEqual(app.buttons["profiles.newEmoji"].label, "Emoji 🦉")
+        let field = app.textFields["profiles.newName"]
+        field.tap()
+        field.typeText("Owl UI\n")
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 5))
+
+        app.buttons["library.profile"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Owl UI"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Owl UI"].isSelected)
+        snapshot("profiles-new", app)
+
+        // Long press to rename.
+        app.buttons["Owl UI"].press(forDuration: 1.2)
+        app.buttons["Rename"].firstMatch.tap()
+        // The alert's field keeps no identifier of its own.
+        let rename = app.alerts["Rename"].textFields.firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        rename.clearAndType("Night Owl")
+        app.alerts.buttons["Rename"].tap()
+        XCTAssertTrue(app.buttons["Night Owl"].waitForExistence(timeout: 5))
+
+        // Swipe to delete the other profile: the current one stays.
+        app.buttons["UITest"].swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["UITest"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Night Owl"].isSelected)
+
+        // Back to UITest for the other tests: delete this one, which leads to the profile
+        // screen; the next launch creates UITest again.
+        app.buttons["Night Owl"].swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Night Owl"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Profiles"].exists)
+        XCTAssertNil(app.buttons.matching(identifier: "profiles.tile").allElementsBoundByIndex.first { $0.isSelected })
+    }
+
+    #endif
+
+    /// The server screen (Design.md §4.1): tiles only, no address field; the current server
+    /// is marked and choosing it goes back without changing.
+    @MainActor
+    func testServers() throws {
+        let app = try launch()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
+        app.buttons["library.server"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Servers"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields.count, 0)
+        let tiles = app.buttons.matching(identifier: "servers.tile")
+        guard tiles.firstMatch.waitForExistence(timeout: 10) else {
+            // Bonjour may not reach the simulator: then the searching indicator shows.
+            XCTAssertTrue(app.otherElements["servers.searching"].exists || app.images["servers.searching"].exists)
+            snapshot("servers-searching", app)
+            return
+        }
+        snapshot("servers", app)
+        // Other servers on the network may be listed too; exactly one is the current one.
+        let current = tiles.allElementsBoundByIndex.filter(\.isSelected)
+        XCTAssertEqual(current.count, 1)
+        current[0].tap()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 5))
+    }
+
     /// Search finds the music track by artist.
     @MainActor
     func testSearch() throws {
@@ -369,5 +448,16 @@ final class QuickAVUITests: XCTestCase {
         }
         let (data, _) = try await URLSession.shared.data(from: try await stateURL(title))
         return try JSONDecoder().decode(State.self, from: data).positionSeconds
+    }
+}
+
+extension XCUIElement {
+    /// Replaces a text field's contents.
+    func clearAndType(_ text: String) {
+        tap()
+        if let current = value as? String, !current.isEmpty {
+            typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        typeText(text)
     }
 }

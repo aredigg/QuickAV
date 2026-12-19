@@ -217,10 +217,10 @@ Shown on every screen of the library (Q-UX-21). From left to right:
 
 | Button | Symbol (proposal) | Action | Status |
 |---|---|---|---|
-| PIN unlock | `lock.fill` / `lock.open.fill` | Asks for the PIN (number pad), unlocking protected media for 24 h on this device. Shown only when the server has a PIN (Q-UX-15) | ❌ (today: in Settings) |
-| Mute / unmute | `speaker.wave.2.fill` / `speaker.slash.fill` | Mutes or unmutes all sound in the app, mainly the Current tile (Q-UX-13) | ❌ |
-| Server | `server.rack` | Opens the server screen (§4.1) | ❌ (today: "Change Server" in Settings) |
-| Profile | `person.crop.circle.fill` | Opens the profile screen (§4.2) | ❌ (today: "Switch Profile" in Settings) |
+| PIN unlock | `lock.fill` / `lock.open.fill` | Asks for the PIN (number pad), unlocking protected media for 24 h on this device. Shown only when the server has a PIN (Q-UX-15) | ✅ |
+| Mute / unmute | `speaker.wave.2.fill` / `speaker.slash.fill` | Mutes or unmutes all sound in the app, mainly the Current tile (Q-UX-13) | ✅ (music and video players) |
+| Server | `server.rack` | Opens the server screen (§4.1) | ✅ (the screen itself is restyled with §4.1) |
+| Profile | `person.crop.circle.fill` | Opens the profile screen (§4.2) | ✅ (the screen itself is restyled with §4.2) |
 
 ### 3.3 Words and icons
 
@@ -351,12 +351,12 @@ As in §3.2: mute/unmute, server, profile. ❌
 | Item | Symbol | Shows | Status |
 |---|---|---|---|
 | Home | `house` | §5.1 | 🟡 (exists; content differs) |
-| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | ❌ |
+| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played; Current while music plays: artwork and the mini player until the music screen, §5.9) |
 | Search | `magnifyingglass` | §5.6 | ✅ |
 
-- No "Library" tab (Home has the categories) and no "Settings" tab. ❌ (today: Home,
-  Library, Settings, Search on iPhone)
-- Like the Current tile, the item is hidden while nothing has been played (Q-UX-21). ❌
+- No "Library" tab (Home has the categories) and no "Settings" tab. ✅ (all devices; on
+  iPad and Apple TV the system shows the same tabs at the top)
+- Like the Current tile, the item is hidden while nothing has been played (Q-UX-21). ✅
 
 ### 5.4 Category screens
 
@@ -536,14 +536,13 @@ tag appears only when the file says it; missing values are left out. ❌
 
 ### 5.8 Settings (removed)
 
-There is no Settings screen (Q-UX-15). ❌ (today: a Settings tab)
+There is no Settings screen (Q-UX-15). ✅
 
-- PIN unlock: a top-right button (§3.2). The unlock itself works today. 🟡
-- What this device can't play: always hidden, no setting. ❌ (today: shown and marked,
-  with a setting to hide it)
-- Duplicates: handled on the server with `quickav-admin`; not in the apps. ❌ (today: a
-  list in Settings)
-- Server and profile: the top-right buttons (§3.2). ❌
+- PIN unlock: a top-right button (§3.2) with a PIN pad. ✅
+- What this device can't play: always hidden, no setting. ✅ (shows and channels whose
+  episodes are all unplayable are still listed; their episode lists are empty)
+- Duplicates: handled on the server with `quickav-admin`; not in the apps. ✅
+- Server and profile: the top-right buttons (§3.2). ✅
 
 ### 5.9 Music screen (Q-UX-40)
 

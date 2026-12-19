@@ -439,6 +439,49 @@ async fn backgrounds() {
     fixture.server.stop().await;
 }
 
+/// Lists carrying state keep each item's own state when unplayable items are dropped.
+#[tokio::test]
+async fn state_follows_items_when_filtered() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let token = register(addr).await;
+    let session = [("X-QuickAV-Session", token.as_str())];
+    let profile = request(
+        addr,
+        "POST",
+        "/api/v1/profiles",
+        &[],
+        Some(&json!({"name": "S"})),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .unwrap();
+    let movie = get(addr, "/api/v1/categories/movies/items", &[])
+        .await
+        .json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    let hdr = get(addr, "/api/v1/categories/standalone/items", &[])
+        .await
+        .json()[0]["id"]
+        .as_i64()
+        .unwrap();
+    // The unplayable 8K file is saved last, so it comes first in Continue Watching.
+    for (item, seconds) in [(movie, 1.0), (hdr, 0.05)] {
+        let path = format!("/api/v1/profiles/{profile}/items/{item}/state");
+        let body = json!({"positionSeconds": seconds});
+        request(addr, "PUT", &path, &[], Some(&body)).await;
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+    }
+    let path = format!("/api/v1/profiles/{profile}/continue?playable=only");
+    let list = get(addr, &path, &session).await.json();
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["id"], movie);
+    assert_eq!(list[0]["state"]["positionSeconds"], 1.0);
+    fixture.server.stop().await;
+}
+
 /// Sorting and filtering lists, and a category's filter choices (decision Q-API-8).
 #[tokio::test]
 async fn list_options() {

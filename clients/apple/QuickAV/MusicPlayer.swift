@@ -49,6 +49,11 @@ final class MusicPlayer {
         }
     }
 
+    /// Mutes or unmutes the music (the app's mute button).
+    func setMuted(_ muted: Bool) {
+        player.isMuted = muted
+    }
+
     /// Takes over the player's state.
     private func playbackChanged(playing: Bool) {
         guard isPlaying != playing else { return }

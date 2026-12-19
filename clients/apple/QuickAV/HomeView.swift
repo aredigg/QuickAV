@@ -13,13 +13,15 @@ struct HomeView: View {
                 ItemRow(title: "Continue Watching", items: model.continueWatching)
                 ItemRow(title: "Up Next", items: model.upNext)
                 ItemRow(title: "Recently Added", items: model.recent)
-                if model.continueWatching.isEmpty && model.upNext.isEmpty && model.recent.isEmpty {
-                    ContentUnavailableView("Nothing here yet", systemImage: "tray", description: Text("Add MP4 files to the server's media folders."))
+                CategoryLinks()
+                if model.categories.allSatisfy({ $0.count == 0 }) {
+                    ContentUnavailableView("No media", systemImage: "tray")
                 }
             }
             .padding()
         }
-        .navigationTitle(model.profile.map { "Hi, \($0.name)" } ?? "Home")
+        .accessibilityIdentifier("home")
+        .navigationTitle("Home")
         .refreshable { await model.refreshHome() }
         .task(id: model.libraryVersion) { await model.refreshHome() }
     }

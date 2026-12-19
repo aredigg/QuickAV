@@ -107,4 +107,27 @@ struct ListOptionsTests {
         #expect(urls[2].hasSuffix("/shows/S/seasons/1/episodes?sort=title&unwatched=1&profile=3"))
         #expect(urls[3].hasSuffix("/categories/standalone/filters"))
     }
+
+    /// A client that hides unplayable items asks for `playable=only` on every item list.
+    @Test func hidesUnplayable() async throws {
+        let host = "hiding.test"
+        let seen = Mutex<[String]>([])
+        StubProtocol.register(host: host) { request in
+            seen.withLock { $0.append(request.url?.absoluteString ?? "") }
+            return StubResponse(status: 200, body: Data("[]".utf8))
+        }
+        let client = APIClient(baseURL: URL(string: "http://\(host)")!, urlSession: stubSession(), hidesUnplayable: true)
+        _ = try await client.items(in: .movies)
+        _ = try await client.episodes(show: "S", season: 1)
+        _ = try await client.channelEpisodes(channel: "C")
+        _ = try await client.recent()
+        _ = try await client.search("x")
+        _ = try await client.continueWatching(profile: 1)
+        _ = try await client.upNext(profile: 1)
+        _ = try await client.favorites(profile: 1)
+        _ = try await client.tracks(artist: "A", album: "B")
+        let urls = seen.withLock { $0 }
+        #expect(urls.count == 9)
+        for url in urls { #expect(url.contains("playable=only"), "\(url)") }
+    }
 }

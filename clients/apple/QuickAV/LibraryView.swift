@@ -14,8 +14,19 @@ struct OpenedItem: Identifiable {
     var id: Int { item.id }
 }
 
-/// The library: home and one tab per category, plus search and settings. Each tab has its
-/// own navigation stack with the shared routes.
+/// The tabs of the library (Design.md §5.3).
+enum LibraryTab: Hashable {
+    /// Home.
+    case home
+    /// Current or Last.
+    case current
+    /// Search.
+    case search
+}
+
+/// The library: the Home, Current/Last and Search tabs (Design.md §5.3) on every device:
+/// a bottom bar on the iPhone, a top bar on iPad and Apple TV, the toolbar on the Mac. Each
+/// tab has its own navigation stack with the shared routes and the top-right buttons.
 struct LibraryView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
@@ -25,20 +36,20 @@ struct LibraryView: View {
     @State private var searchText = ""
     /// The item opened from a link, if any.
     @State private var opened: OpenedItem?
+    /// The selected tab.
+    @State private var tab = LibraryTab.home
 
-    /// The horizontal size class: compact on iPhone (and narrow iPad windows).
-    @Environment(\.horizontalSizeClass) private var sizeClass
-
-    /// Four tabs on iPhone; a sidebar with a tab per category elsewhere.
+    /// The tabs; Current/Last only once something has been played.
     var body: some View {
-        Group {
-            if sizeClass == .compact {
-                compactTabs
-            } else {
-                fullTabs
+        TabView(selection: $tab) {
+            Tab("Home", systemImage: "house", value: LibraryTab.home) { stack { HomeView() } }
+            if music.current != nil || model.lastItem != nil {
+                Tab(music.current != nil ? "Current" : "Last", systemImage: "play.circle", value: LibraryTab.current) { stack { CurrentView() } }
             }
+            Tab(value: LibraryTab.search, role: .search) { stack { SearchView(query: $searchText).navigationTitle("Search") } }
         }
         .safeAreaInset(edge: .bottom) { miniPlayer }
+        .onAppear { AppAudio.shared.music = music }
         .task(id: model.pendingLink?.url) { await openPendingLink() }
         #if os(tvOS)
         .fullScreenCover(item: $opened) { linked($0) }
@@ -89,46 +100,22 @@ struct LibraryView: View {
         .environment(music)
     }
 
-    /// iPhone: Home, Library (a category list), Search and Settings.
-    private var compactTabs: some View {
-        TabView {
-            Tab("Home", systemImage: "house") { stack { HomeView() } }
-            Tab("Library", systemImage: "square.stack") { stack { LibraryIndexView() } }
-            Tab("Settings", systemImage: "gear") { stack { SettingsView() } }
-            Tab(role: .search) { stack { SearchView(query: $searchText).navigationTitle("Search") } }
-        }
-    }
-
-    /// iPad, Mac and Apple TV: a sidebar (or top tabs) with a tab per category.
-    private var fullTabs: some View {
-        TabView {
-            Tab("Home", systemImage: "house") { stack { HomeView() } }
-            TabSection("Library") {
-                Tab("Movies", systemImage: "film") { stack { CategoryGridView(category: .movies).navigationTitle("Movies") } }
-                Tab("Shows", systemImage: "tv") { stack { ShowsView().navigationTitle("Shows") } }
-                Tab("Channels", systemImage: "play.rectangle.on.rectangle") { stack { ChannelsView().navigationTitle("Channels") } }
-                Tab("Standalone", systemImage: "video") { stack { CategoryGridView(category: .standalone).navigationTitle("Standalone") } }
-                Tab("Music", systemImage: "music.note") { stack { MusicView().navigationTitle("Music") } }
-            }
-            Tab("Settings", systemImage: "gear") { stack { SettingsView() } }
-            Tab(role: .search) { stack { SearchView(query: $searchText).navigationTitle("Search") } }
-        }
-        .tabViewStyle(.sidebarAdaptable)
-    }
-
     /// Wraps a tab's root view in a navigation stack with the library's destinations.
     private func stack<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
             content()
-                .navigationDestination(for: Item.self) { ItemDetailView(item: $0) }
+                .libraryButtons()
+                .navigationDestination(for: Item.self) { ItemDetailView(item: $0).libraryButtons() }
                 .navigationDestination(for: Route.self) { route in
                     switch route {
-                    case .show(let show): SeasonsView(show: show)
-                    case .season(let show, let season, let title): EpisodesView(show: show, season: season, title: title)
-                    case .channel(let channel): ChannelView(channel: channel)
-                    case .album(let album): AlbumView(album: album)
-                    case .artist(let artist): ArtistView(artist: artist)
-                    case .category(let category): CategoryRootView(category: category).navigationTitle(category.rawValue.capitalized)
+                    case .show(let show): SeasonsView(show: show).libraryButtons()
+                    case .season(let show, let season, let title): EpisodesView(show: show, season: season, title: title).libraryButtons()
+                    case .channel(let channel): ChannelView(channel: channel).libraryButtons()
+                    case .album(let album): AlbumView(album: album).libraryButtons()
+                    case .artist(let artist): ArtistView(artist: artist).libraryButtons()
+                    case .category(let category): CategoryRootView(category: category).navigationTitle(category.rawValue.capitalized).libraryButtons()
+                    case .servers: ServerPickerView(embedded: true)
+                    case .profiles: ProfilePickerView(embedded: true)
                     }
                 }
         }

@@ -38,16 +38,11 @@ final class QuickAVUITests: XCTestCase {
     @MainActor
     func testBrowseToDetailAndPlay() throws {
         let app = try launch()
-        XCTAssertTrue(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
         snapshot("home", app)
 
-        // iPhone: Library → Movies; iPad, Mac, Apple TV: the Movies tab.
-        if app.tabBars.buttons["Library"].exists {
-            app.tabBars.buttons["Library"].tap()
-            app.buttons.containing(.staticText, identifier: "Movies").firstMatch.tap()
-        } else {
-            app.buttons["Movies"].firstMatch.tap()
-        }
+        // Home lists the categories on every device.
+        app.buttons["Movies"].firstMatch.tap()
         let movie = app.buttons.containing(.staticText, identifier: "Test Movie").firstMatch
         XCTAssertTrue(movie.waitForExistence(timeout: 10))
         snapshot("movies", app)
@@ -64,11 +59,45 @@ final class QuickAVUITests: XCTestCase {
         snapshot("player", app)
     }
 
+    /// The shell (Design.md §3.2, §5.3): Home and Search tabs and no Settings or Library;
+    /// the top-right mute, server and profile buttons; server and profile screens open
+    /// inside the library and go back.
+    @MainActor
+    func testShell() throws {
+        let app = try launch()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.tabBars.buttons["Home"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Search"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Library"].exists)
+
+        let mute = app.buttons["library.mute"].firstMatch
+        XCTAssertTrue(mute.exists)
+        XCTAssertEqual(mute.label, "Mute")
+        mute.tap()
+        XCTAssertEqual(app.buttons["library.mute"].firstMatch.label, "Unmute")
+        app.buttons["library.mute"].firstMatch.tap()
+        snapshot("shell", app)
+
+        app.buttons["library.profile"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Profiles"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["UITest"].exists)
+        snapshot("profiles", app)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 5))
+
+        app.buttons["library.server"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Servers"].waitForExistence(timeout: 5))
+        snapshot("servers", app)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 5))
+    }
+
     /// Search finds the music track by artist.
     @MainActor
     func testSearch() throws {
         let app = try launch()
-        XCTAssertTrue(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
         app.tabBars.buttons["Search"].firstMatch.tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -86,7 +115,7 @@ final class QuickAVUITests: XCTestCase {
     @MainActor
     func testTopShelf() async throws {
         let app = try launch()
-        XCTAssertTrue(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
         try await setPosition(1, of: "Test Movie")
         // Leave the shared server as it was, so other tests see "Play" again.
         addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Test Movie") }
@@ -124,7 +153,7 @@ final class QuickAVUITests: XCTestCase {
     func testClosingSavesPosition() async throws {
         continueAfterFailure = true  // Async tests stop by throwing instead.
         let app = try launch()
-        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
         try await setPosition(0, of: "Long Movie")
         addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
         let item = try await itemID("Long Movie")
@@ -143,7 +172,7 @@ final class QuickAVUITests: XCTestCase {
 
         // Started again, the item offers to resume.
         app.launch()
-        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home after relaunch")
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home after relaunch")
         app.open(URL(string: "quickav://item/\(item)")!)
         try check(app.buttons["Resume"].waitForExistence(timeout: 15), "Resume after relaunch")
         snapshot("resume after relaunch", app)
@@ -155,7 +184,7 @@ final class QuickAVUITests: XCTestCase {
     func testReturningFromBackgroundCatchesUp() async throws {
         continueAfterFailure = true  // Async tests stop by throwing instead.
         let app = try launch()
-        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
         try await setPosition(0, of: "Long Movie")
         addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
         let item = try await itemID("Long Movie")
@@ -175,7 +204,7 @@ final class QuickAVUITests: XCTestCase {
     func testPlayMusic() async throws {
         continueAfterFailure = true  // Async tests stop by throwing instead.
         let app = try launch()
-        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
         let item = try await itemID("Track Three")
         app.open(URL(string: "quickav://item/\(item)?play=1")!)
         let toggle = app.buttons["miniPlayer.playPause"].firstMatch  // Library and linked screen each have one.
@@ -193,7 +222,7 @@ final class QuickAVUITests: XCTestCase {
     func testPlaybackContinuesAfterReturning() async throws {
         continueAfterFailure = true  // Async tests stop by throwing instead.
         let app = try launch()
-        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
         try await setPosition(0, of: "Long Movie")
         addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
         let item = try await itemID("Long Movie")
@@ -229,7 +258,7 @@ final class QuickAVUITests: XCTestCase {
     func testQuittingSavesPosition() async throws {
         continueAfterFailure = true  // Async tests stop by throwing instead.
         let app = try launch()
-        try check(app.staticTexts["Hi, UITest"].waitForExistence(timeout: 15), "home")
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
         try await setPosition(0, of: "Long Movie")
         addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
         let item = try await itemID("Long Movie")

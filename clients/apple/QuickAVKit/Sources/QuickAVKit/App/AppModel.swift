@@ -49,13 +49,11 @@ public final class AppModel {
     public private(set) var libraryVersion = 0
     /// A `quickav://` link (from the Top Shelf) waiting to be shown by the library.
     public var pendingLink: DeepLink?
+    /// The item to resume when nothing plays: the most recent in Continue Watching
+    /// (the "Last" of the bar and the Home tile, Design.md §5.1, §5.3).
+    public var lastItem: Item? { continueWatching.first }
     /// Whether this client has unlocked PIN-protected media.
     public var isUnlocked: Bool { info?.pinRequired == false || unlocked }
-
-    /// Hide items this device cannot play (remembered on the device).
-    public var playableOnly: Bool {
-        didSet { defaults.set(playableOnly, forKey: Self.playableOnlyKey) }
-    }
 
     /// Whether the unlock token is currently accepted.
     @ObservationIgnored private var unlocked = false
@@ -79,8 +77,6 @@ public final class AppModel {
     @ObservationIgnored private var eventCursor: Int?
     /// Whether the event feed has said `hello` since connecting (later ones are reconnects).
     @ObservationIgnored private var greeted = false
-    /// The key of the playable-only preference.
-    private static let playableOnlyKey = "quickav.playableOnly"
 
     /// Creates the model. Tests inject stores, a stub URL session and a fixed provider.
     public init(
@@ -99,7 +95,6 @@ public final class AppModel {
         self.provider = provider ?? ProbingSessionProvider(client: clientInfo)
         self.defaults = defaults
         self.urlSession = urlSession
-        self.playableOnly = defaults.bool(forKey: Self.playableOnlyKey)
     }
 
     /// Reconnects to the last server, or starts discovery.
@@ -192,7 +187,8 @@ public final class AppModel {
         do {
             let info = try await probe.serverInfo()
             let token = keychain.value(for: info.id)
-            let client = APIClient(baseURL: url, provider: provider, unlockToken: token, urlSession: urlSession)
+            // What this device cannot play is always hidden (Design.md Q-UX-15).
+            let client = APIClient(baseURL: url, provider: provider, unlockToken: token, urlSession: urlSession, hidesUnplayable: true)
             let confirmed = try await client.serverInfo()
             self.info = confirmed
             self.unlocked = confirmed.unlocked

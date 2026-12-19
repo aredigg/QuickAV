@@ -17,11 +17,11 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps step 1 of 7 done (QuickAVKit models; §1.19); next: the app shell, on the iPhone first |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–2 of 7 done (QuickAVKit models, app shell; §1.19); next: server and profile screens, on the iPhone first |
 
-Tests: 298 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 41
-QuickAVKit tests; UI tests on iPhone (6) and
+Tests: 299 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 42
+QuickAVKit tests; UI tests on iPhone (7) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -433,7 +433,21 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       Tests decode the updated golden fixtures. The end-to-end test helpers wait on the
       process termination handler instead of `waitUntilExit()`, which sometimes hung the
       run after the server had exited.
-- [ ] Step 2 — app shell.
+- [x] Step 2 — app shell: the tabs Home, Current/Last (only once something has been
+      played) and Search on every device; no Library or Settings tab (Settings and the
+      duplicates list are gone). The top-right buttons on every library screen: PIN unlock
+      (only with a server PIN; a PIN pad sheet), mute (`AppAudio`, applied to the music and
+      video players), server and profile (their screens open inside the library and go
+      back; the current server and profile are marked). Home is titled "Home" and lists
+      the categories until its tiles come (step 4). Unplayable items are always hidden:
+      `APIClient(hidesUnplayable:)` asks for `playable=only` on every item list, and the
+      app's preference is gone. Last = the most recent in Continue Watching, opened and
+      played; Current while music plays shows the artwork and mini player until the music
+      screen (step 7). Fixed on the way: after a PIN unlock the client registers a new
+      capability session (one registered while everything was locked claimed no codecs,
+      so everything was hidden as unplayable); the server attaches profile state to list
+      entries by item ID (with `playable=only` a dropped item shifted the states onto the
+      wrong items). UI test `testShell`.
 - [ ] Step 3 — server and profile screens.
 - [ ] Step 4 — Home.
 - [ ] Step 5 — category screens.

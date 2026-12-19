@@ -54,6 +54,7 @@ final class PlaybackController {
         item.externalMetadata = Self.infoPanel(for: request)
         #endif
         player = AVPlayer(playerItem: item)
+        player.isMuted = AppAudio.shared.muted
         if request.start > 0 {
             player.seek(to: CMTime(seconds: request.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .positiveInfinity)
         }

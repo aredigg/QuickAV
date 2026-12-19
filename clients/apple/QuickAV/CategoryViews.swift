@@ -22,7 +22,7 @@ struct CategoryGridView: View {
                 ItemGrid(items: pager.items) { Task { await pager.loadMore() } }
             }
         }
-        .task(id: "\(model.libraryVersion)-\(model.playableOnly)") {
+        .task(id: model.libraryVersion) {
             let pager = self.pager ?? makePager()
             self.pager = pager
             await pager.reload()
@@ -33,7 +33,7 @@ struct CategoryGridView: View {
     private func makePager() -> ItemPager {
         ItemPager(pageSize: pageSize) { [model, category] offset, limit in
             guard let client = model.client else { return [] }
-            return (try? await client.items(in: category, offset: offset, limit: limit, profile: model.profile?.id, playableOnly: model.playableOnly)) ?? []
+            return (try? await client.items(in: category, offset: offset, limit: limit, profile: model.profile?.id)) ?? []
         }
     }
 }
@@ -79,8 +79,12 @@ enum Route: Hashable {
     case album(QuickAVKit.Album)
     /// An artist's albums and videos.
     case artist(String)
-    /// A whole category (the iPhone's Library list).
+    /// A whole category (from Home).
     case category(QuickAVKit.Category)
+    /// The server screen (top-right button).
+    case servers
+    /// The profile screen (top-right button).
+    case profiles
 }
 
 /// The root view of a category, shared by the sidebar tabs and the iPhone's Library list.
@@ -99,29 +103,28 @@ struct CategoryRootView: View {
     }
 }
 
-/// The iPhone's Library tab: the categories with their counts.
-struct LibraryIndexView: View {
+/// The categories on Home, until the category tiles replace them (Design.md §5.1).
+struct CategoryLinks: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
 
-    /// One row per category.
+    /// One link per category with items.
     var body: some View {
-        List(model.categories) { entry in
-            if let category = entry.category {
-                NavigationLink(value: Route.category(category)) {
-                    LabeledContent {
-                        Text("\(entry.count)")
-                    } label: {
-                        Label(entry.title, systemImage: symbol(category))
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(model.categories.filter { $0.count > 0 }) { entry in
+                if let category = entry.category {
+                    NavigationLink(value: Route.category(category)) {
+                        Label(entry.title, systemImage: Self.symbol(category))
+                            .font(.title3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
         }
-        .navigationTitle("Library")
     }
 
-    /// The symbol of a category.
-    private func symbol(_ category: QuickAVKit.Category) -> String {
+    /// The symbol of a category (Design.md §3.3).
+    static func symbol(_ category: QuickAVKit.Category) -> String {
         switch category {
         case .movies: "film"
         case .shows: "tv"

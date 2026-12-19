@@ -910,7 +910,12 @@ impl Api {
         request: &Request,
         rows: Vec<(ItemSummary, quickav_library::ItemState)>,
     ) -> ApiResult {
-        let (items, states): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+        // Unplayable items may be dropped from the answer, so states go by item ID.
+        let states: std::collections::HashMap<i64, quickav_library::ItemState> = rows
+            .iter()
+            .map(|(item, state)| (item.id.0, *state))
+            .collect();
+        let items = rows.into_iter().map(|(item, _)| item).collect();
         let response = self.items(request, items).await?;
         // Re-serialize with state attached (cheap: lists are short).
         let Body::Bytes(bytes) = response.body else {
@@ -920,11 +925,11 @@ impl Api {
             serde_json::from_slice(&bytes).map_err(|error| {
                 ApiError::new(Status::INTERNAL_ERROR, "internal", error.to_string())
             })?;
-        for (entry, state) in entries.iter_mut().zip(states) {
-            if let (Some(object), Ok(state)) = (
-                entry.as_object_mut(),
-                serde_json::to_value(StateEntry::from(state)),
-            ) {
+        for entry in &mut entries {
+            let state = entry["id"].as_i64().and_then(|id| states.get(&id));
+            if let (Some(state), Some(object)) = (state, entry.as_object_mut())
+                && let Ok(state) = serde_json::to_value(StateEntry::from(*state))
+            {
                 object.insert("state".to_owned(), state);
             }
         }

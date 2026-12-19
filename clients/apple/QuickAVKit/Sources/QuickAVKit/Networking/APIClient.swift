@@ -26,20 +26,25 @@ public actor APIClient {
     private var unlockToken: String?
     /// How long a request may take (the URL session's default is 60 s).
     private let timeout: TimeInterval
+    /// Whether every item list leaves out what this client cannot play (Design.md
+    /// Q-UX-15: unplayable items are always hidden in the app).
+    private let hidesUnplayable: Bool
     /// JSON decoder.
     private let decoder = JSONDecoder()
     /// JSON encoder.
     private let encoder = JSONEncoder()
 
     /// Creates a client. Without a `provider`, no session is registered and lists carry no
-    /// playability.
+    /// playability. With `hidesUnplayable`, every item list asks for `playable=only`.
     public init(
         baseURL: URL,
         provider: (any SessionProvider)? = nil,
         unlockToken: String? = nil,
         urlSession: URLSession = .shared,
-        timeout: TimeInterval = 30
+        timeout: TimeInterval = 30,
+        hidesUnplayable: Bool = false
     ) {
+        self.hidesUnplayable = hidesUnplayable
         self.baseURL = baseURL
         self.provider = provider
         self.unlockToken = unlockToken
@@ -163,6 +168,9 @@ public actor APIClient {
         struct PIN: Encodable { let pin: String }
         let granted: UnlockGranted = try await write(Endpoint("unlock"), method: "POST", body: PIN(pin: pin))
         unlockToken = granted.token
+        // The server offers only the codecs of media this client may see, so a session
+        // registered while locked may claim too few; the next request registers a new one.
+        sessionToken = nil
         return granted
     }
 
@@ -172,7 +180,7 @@ public actor APIClient {
     private func listQuery(profile: Int?, playableOnly: Bool, extra: [(String, String)] = []) -> [(String, String)] {
         var query = extra
         if let profile { query.append(("profile", String(profile))) }
-        if playableOnly { query.append(("playable", "only")) }
+        if playableOnly || hidesUnplayable { query.append(("playable", "only")) }
         return query
     }
 
@@ -243,7 +251,7 @@ public actor APIClient {
 
     /// `GET /search`.
     public func search(_ text: String, limit: Int = 100) async throws -> [Item] {
-        try await get(Endpoint(segments: ["search"], query: [("q", text), ("limit", String(limit))]))
+        try await get(Endpoint(segments: ["search"], query: listQuery(profile: nil, playableOnly: false, extra: [("q", text), ("limit", String(limit))])))
     }
 
     /// `GET /items/{id}`.
@@ -295,16 +303,18 @@ public actor APIClient {
 
     /// `GET /profiles/{id}/continue`.
     public func continueWatching(profile: Int, limit: Int = 20) async throws -> [Item] {
-        try await get(Endpoint(segments: ["profiles", String(profile), "continue"], query: [("limit", String(limit))]))
+        try await get(Endpoint(segments: ["profiles", String(profile), "continue"], query: listQuery(profile: nil, playableOnly: false, extra: [("limit", String(limit))])))
     }
 
     /// `GET /profiles/{id}/up-next`.
     public func upNext(profile: Int, limit: Int = 20) async throws -> [Item] {
-        try await get(Endpoint(segments: ["profiles", String(profile), "up-next"], query: [("limit", String(limit)), ("profile", String(profile))]))
+        try await get(Endpoint(segments: ["profiles", String(profile), "up-next"], query: listQuery(profile: profile, playableOnly: false, extra: [("limit", String(limit))])))
     }
 
     /// `GET /profiles/{id}/favorites`.
-    public func favorites(profile: Int) async throws -> [Item] { try await get(Endpoint("profiles", String(profile), "favorites")) }
+    public func favorites(profile: Int) async throws -> [Item] {
+        try await get(Endpoint(segments: ["profiles", String(profile), "favorites"], query: listQuery(profile: nil, playableOnly: false)))
+    }
 
     /// `GET /profiles/{id}/items/{item}/state`.
     public func state(profile: Int, item: Int) async throws -> ItemState {

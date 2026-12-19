@@ -88,6 +88,94 @@ fn profile_lifecycle() {
     assert_eq!(library.profile(kids.id).unwrap(), None);
 }
 
+/// Profile emoji (decision Q-STATE-3): a random one from the default set when none is
+/// given, a chosen one kept, invalid ones refused, and changes saved.
+#[test]
+fn profile_emoji() {
+    let (library, _) = setup();
+    let kids = library.create_profile("Kids").unwrap();
+    assert!(
+        quickav_library::DEFAULT_PROFILE_EMOJI.contains(&kids.emoji.as_str()),
+        "{}",
+        kids.emoji
+    );
+    let fox = library
+        .create_profile_with_emoji("Are", Some("🦊"))
+        .unwrap();
+    assert_eq!(fox.emoji, "🦊");
+    let family = "👨‍👩‍👧‍👦";
+    assert_eq!(
+        library
+            .create_profile_with_emoji("Family", Some(family))
+            .unwrap()
+            .emoji,
+        family
+    );
+    for good in ["❤️", "🏳️‍🌈", "🇳🇴", "👍🏽", "🧑🏽‍🚀"] {
+        let name = format!("Good {good}");
+        assert_eq!(
+            library
+                .create_profile_with_emoji(&name, Some(good))
+                .unwrap()
+                .emoji,
+            good
+        );
+    }
+    for bad in [
+        "",
+        "A",
+        "🦊 ",
+        "ab🦊",
+        "\u{7}",
+        "🦊🦊",
+        "🇳🇴🇸🇪",
+        "\u{200D}",
+        "\u{FE0F}",
+    ] {
+        assert!(
+            matches!(
+                library.create_profile_with_emoji("Bad", Some(bad)),
+                Err(LibraryError::InvalidProfileEmoji)
+            ),
+            "{bad:?}"
+        );
+    }
+    assert!(library.set_profile_emoji(kids.id, "🐼").unwrap());
+    assert!(!library.set_profile_emoji(ProfileId(999), "🐼").unwrap());
+    assert!(matches!(
+        library.set_profile_emoji(kids.id, "x"),
+        Err(LibraryError::InvalidProfileEmoji)
+    ));
+    assert_eq!(library.profile(kids.id).unwrap().unwrap().emoji, "🐼");
+    // Both at once, or nothing: a taken name leaves the emoji alone too.
+    assert!(matches!(
+        library.update_profile(kids.id, Some("are"), Some("🐯")),
+        Err(LibraryError::ProfileExists(_))
+    ));
+    assert_eq!(library.profile(kids.id).unwrap().unwrap().emoji, "🐼");
+    assert!(library.update_profile(kids.id, Some("Kids"), None).unwrap());
+    assert!(
+        !library
+            .update_profile(ProfileId(999), None, Some("🐯"))
+            .unwrap()
+    );
+    let listed: Vec<_> = library
+        .profiles()
+        .unwrap()
+        .into_iter()
+        .filter(|p| !p.name.starts_with("Good"))
+        .map(|p| (p.name, p.emoji))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("Are".to_owned(), "🦊".to_owned()),
+            ("Family".to_owned(), family.to_owned()),
+            ("Kids".to_owned(), "🐼".to_owned())
+        ]
+    );
+}
+
 /// Position, watched and favourite rules.
 #[test]
 fn state_rules() {

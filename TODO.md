@@ -17,7 +17,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–2 of 6 done (new tags, background images; §1.18); next: emoji, posters, sorting/filters, detail API; then the apps |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–3 of 6 done (new tags, background images, profile emoji; §1.18); next: posters, sorting/filters, detail API; then the apps |
 
 Tests: 276 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64) (Alpine VM at
 192.168.64.6 not reachable on 2026-12-19; last green there with 252); 32 QuickAVKit tests; UI tests on iPhone (6) and
@@ -371,7 +371,13 @@ API with ready-made tag values.
       single movie's own image), lets them wait for their media, remembers moves for an
       hour, deletes orphans, and renumbers library files' own images in name clashes.
       Docs: `docs/configuration.md` (import table, "Background images"), README.
-- [ ] Step 3 — profile emoji (Q-STATE-3).
+- [x] Step 3 — profile emoji (Q-STATE-3): schema version 5 adds `profiles.emoji`; existing
+      profiles get a random one from a set of 32 (animals and things); a new profile gets the
+      chosen emoji or a random one. Exactly one emoji is accepted (ZWJ sequences, skin tones,
+      flags; no text, no two emoji). `POST /profiles` takes an optional `emoji`; `PATCH
+      /profiles/{id}` changes name, emoji or both, all or nothing (`update_profile`);
+      `invalid_emoji` (422). Golden `profile.json` and OpenAPI updated. The Swift model
+      follows with the apps.
 - [ ] Step 4 — season and channel posters (Q-LIB-13).
 - [ ] Step 5 — sorting and filters (Q-API-8).
 - [ ] Step 6 — detail API with tag values (Q-API-9).

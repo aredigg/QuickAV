@@ -15,8 +15,8 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::dto::{
     AlbumEntry, CategoryEntry, ChangeEntry, CodecList, ErrorBody, GroupEntry, HiddenChange,
-    ItemDetail, ItemEntry, PinEntry, ProfileEntry, ProfileName, ServerInfo, SessionCreated,
-    SessionRequest, StateChange, StateEntry, Unlocked,
+    ItemDetail, ItemEntry, NewProfile, PinEntry, ProfileChange, ProfileEntry, ServerInfo,
+    SessionCreated, SessionRequest, StateChange, StateEntry, Unlocked,
 };
 use crate::events::{Event, EventHub, sse_message};
 use crate::guard::{HostPolicy, is_json_write};
@@ -103,6 +103,9 @@ impl From<LibraryError> for ApiError {
             }
             LibraryError::InvalidProfileName => {
                 Self::new(Status::UNPROCESSABLE, "invalid_name", error.to_string())
+            }
+            LibraryError::InvalidProfileEmoji => {
+                Self::new(Status::UNPROCESSABLE, "invalid_emoji", error.to_string())
             }
             other => Self::new(Status::INTERNAL_ERROR, "internal", other.to_string()),
         }
@@ -520,22 +523,29 @@ impl Api {
                 ))
             }
             (Method::Post, ["profiles"]) => {
-                let name = body::<ProfileName>(request)?.name;
+                let new = body::<NewProfile>(request)?;
                 let profile = self
-                    .blocking(move |library| library.create_profile(&name))
+                    .blocking(move |library| {
+                        library.create_profile_with_emoji(&new.name, new.emoji.as_deref())
+                    })
                     .await?;
                 self.events.publish(Event::Profiles);
                 Ok(json(Status::CREATED, &ProfileEntry::from(&profile)))
             }
             (Method::Patch, ["profiles", id]) => {
-                let (id, name) = (
+                let (id, change) = (
                     ProfileId(number(id, "profile")?),
-                    body::<ProfileName>(request)?.name,
+                    body::<ProfileChange>(request)?,
                 );
-                if !self
-                    .blocking(move |library| library.rename_profile(id, &name))
-                    .await?
-                {
+                if change.name.is_none() && change.emoji.is_none() {
+                    return Err(ApiError::bad_request("give a name, an emoji or both"));
+                }
+                let found = self
+                    .blocking(move |library| {
+                        library.update_profile(id, change.name.as_deref(), change.emoji.as_deref())
+                    })
+                    .await?;
+                if !found {
                     return Err(ApiError::not_found("profile"));
                 }
                 self.events.publish(Event::Profiles);

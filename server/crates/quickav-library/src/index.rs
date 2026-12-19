@@ -17,7 +17,7 @@ const MIN_SQLITE_NUMBER: i32 = 3_035_000;
 /// [`MIN_SQLITE_NUMBER`] as text, for the error message.
 const MIN_SQLITE_TEXT: &str = "3.35.0";
 /// The schema version this build creates and understands.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 /// The version-1 schema.
 const SCHEMA_V1: &str = include_str!("schema.sql");
 /// The changes from version 1 to version 2.
@@ -26,6 +26,8 @@ const SCHEMA_V2: &str = include_str!("schema_v2.sql");
 const SCHEMA_V3: &str = include_str!("schema_v3.sql");
 /// The changes from version 3 to version 4.
 const SCHEMA_V4: &str = include_str!("schema_v4.sql");
+/// The changes from version 4 to version 5.
+const SCHEMA_V5: &str = include_str!("schema_v5.sql");
 
 /// Fallback album artist for music without artist tags.
 pub(crate) const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -111,6 +113,16 @@ fn migrate(conn: &Connection) -> Result<()> {
             "BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"
         ))?;
     }
+    if version < 5 {
+        conn.execute_batch("BEGIN;")?;
+        let migrated = migrate_to_v5(conn);
+        conn.execute_batch(if migrated.is_ok() {
+            "COMMIT;"
+        } else {
+            "ROLLBACK;"
+        })?;
+        migrated?;
+    }
     Ok(())
 }
 
@@ -131,6 +143,25 @@ fn migrate_to_v3(conn: &Connection) -> Result<()> {
         )?;
     }
     conn.execute_batch("PRAGMA user_version = 3;")?;
+    Ok(())
+}
+
+/// Applies schema version 5 inside the caller's transaction and gives every existing
+/// profile a random emoji.
+fn migrate_to_v5(conn: &Connection) -> Result<()> {
+    conn.execute_batch(SCHEMA_V5)?;
+    let ids: Vec<i64> = {
+        let mut statement = conn.prepare("SELECT id FROM profiles")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for id in ids {
+        conn.execute(
+            "UPDATE profiles SET emoji = ?2 WHERE id = ?1",
+            params![id, crate::state::random_emoji()],
+        )?;
+    }
+    conn.execute_batch("PRAGMA user_version = 5;")?;
     Ok(())
 }
 
@@ -788,6 +819,9 @@ mod tests {
             [],
         )
         .unwrap();
+        // A version-3 database has no profile emoji yet.
+        conn.execute_batch("ALTER TABLE profiles DROP COLUMN emoji;")
+            .unwrap();
         conn.pragma_update(None, "user_version", 3).unwrap();
         drop(conn);
 
@@ -809,6 +843,30 @@ mod tests {
             .query_row("SELECT modified_ns FROM items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(modified, 5);
+    }
+
+    /// Version 5 gives existing profiles an emoji from the default set.
+    #[test]
+    fn migration_to_v5_gives_profiles_emoji() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let conn = open(Some(&path)).unwrap();
+        // A version-4 database: profiles without the emoji column.
+        conn.execute_batch(
+            "INSERT INTO profiles (name, created_at) VALUES ('Are', 1);
+             ALTER TABLE profiles DROP COLUMN emoji;
+             PRAGMA user_version = 4;",
+        )
+        .unwrap();
+        drop(conn);
+        let conn = open(Some(&path)).unwrap();
+        let emoji: String = conn
+            .query_row("SELECT emoji FROM profiles", [], |row| row.get(0))
+            .unwrap();
+        assert!(
+            crate::state::DEFAULT_PROFILE_EMOJI.contains(&emoji.as_str()),
+            "{emoji}"
+        );
     }
 
     /// Paths round-trip as raw bytes, including non-UTF-8 names.

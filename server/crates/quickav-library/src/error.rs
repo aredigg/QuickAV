@@ -42,6 +42,10 @@ pub enum LibraryError {
     /// A profile name is empty or too long.
     #[error("profile names must be 1 to 64 characters")]
     InvalidProfileName,
+    /// A profile emoji is empty, too long, or contains letters, digits, spaces or control
+    /// characters.
+    #[error("a profile emoji must be one emoji")]
+    InvalidProfileEmoji,
     /// A PIN must be 4 to 8 digits.
     #[error("a PIN must be 4 to 8 digits")]
     InvalidPin,

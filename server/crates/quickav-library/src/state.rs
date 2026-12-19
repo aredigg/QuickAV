@@ -24,6 +24,8 @@ pub struct Profile {
     pub id: ProfileId,
     /// The display name (unique, compared case-insensitively).
     pub name: String,
+    /// The profile's picture: one emoji.
+    pub emoji: String,
     /// When it was created, in seconds since the Unix epoch.
     pub created_at: i64,
 }
@@ -58,6 +60,64 @@ const WATCHED_FRACTION: f64 = 0.95;
 /// Longest profile name, in characters.
 const MAX_PROFILE_NAME: usize = 64;
 
+/// The emoji a new profile gets at random when none is chosen: friendly animals and things,
+/// distinct at a glance.
+pub const DEFAULT_PROFILE_EMOJI: [&str; 32] = [
+    "🦊", "🐼", "🐨", "🐯", "🦁", "🐸", "🐵", "🐧", "🦉", "🐢", "🐙", "🦋", "🐝", "🐳", "🦄", "🐶",
+    "🐱", "🐰", "🐻", "🦒", "🦓", "🐘", "🦔", "🦜", "🌻", "🌵", "🍄", "🌈", "⭐", "🍉", "🚀", "🎈",
+];
+
+/// The longest emoji accepted, in bytes (a family with skin tones is about 40).
+const MAX_EMOJI_BYTES: usize = 48;
+
+/// Picks a random emoji from [`DEFAULT_PROFILE_EMOJI`].
+pub(crate) fn random_emoji() -> &'static str {
+    use std::hash::{BuildHasher, Hasher};
+    // The standard library's hasher is seeded randomly per process; mixing in the time
+    // varies it between calls.
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| time.as_nanos()),
+    );
+    let index = usize::try_from(hasher.finish() % DEFAULT_PROFILE_EMOJI.len() as u64).unwrap_or(0);
+    DEFAULT_PROFILE_EMOJI[index]
+}
+
+/// Checks that a profile emoji is exactly one emoji: no ASCII, spaces or control
+/// characters, and either one base character per joined part (`👨‍👩‍👧` has three parts and
+/// two joiners; skin tones, variation selectors, keycaps and tags do not count) or a flag of
+/// two regional letters.
+fn profile_emoji(emoji: &str) -> Result<String> {
+    /// Characters that modify the one before them.
+    fn modifier(c: char) -> bool {
+        matches!(c, '\u{FE0E}' | '\u{FE0F}' | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}')
+    }
+    let plain = emoji
+        .chars()
+        .all(|c| !c.is_ascii() && !c.is_whitespace() && !c.is_control() && !c.is_alphanumeric());
+    let joiners = emoji.chars().filter(|&c| c == '\u{200D}').count();
+    let bases = emoji
+        .chars()
+        .filter(|&c| c != '\u{200D}' && !modifier(c))
+        .count();
+    let regional = emoji
+        .chars()
+        .filter(|c| ('\u{1F1E6}'..='\u{1F1FF}').contains(c))
+        .count();
+    let one = if regional > 0 {
+        regional == 2 && bases == 2 && joiners == 0
+    } else {
+        bases == joiners + 1
+    };
+    if plain && one && emoji.len() <= MAX_EMOJI_BYTES {
+        Ok(emoji.to_owned())
+    } else {
+        Err(LibraryError::InvalidProfileEmoji)
+    }
+}
+
 /// Validates and trims a profile name.
 fn profile_name(name: &str) -> Result<String> {
     let name = name.trim();
@@ -79,6 +139,16 @@ fn name_conflict(error: rusqlite::Error, name: &str) -> LibraryError {
     }
 }
 
+/// Builds a [`Profile`] from `id, name, emoji, created_at` columns.
+fn profile_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Profile> {
+    Ok(Profile {
+        id: ProfileId(row.get(0)?),
+        name: row.get(1)?,
+        emoji: row.get(2)?,
+        created_at: row.get(3)?,
+    })
+}
+
 /// Builds an [`ItemState`] from `position_ms, watched, favorite, updated_at` columns
 /// starting at `first`.
 fn state_from_row(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<ItemState> {
@@ -98,38 +168,63 @@ impl Library {
     /// Fails on database errors.
     pub fn profiles(&self) -> Result<Vec<Profile>> {
         let conn = self.conn()?;
-        let mut statement =
-            conn.prepare("SELECT id, name, created_at FROM profiles ORDER BY name COLLATE NOCASE")?;
-        let rows = statement.query_map([], |row| {
-            Ok(Profile {
-                id: ProfileId(row.get(0)?),
-                name: row.get(1)?,
-                created_at: row.get(2)?,
-            })
-        })?;
+        let mut statement = conn.prepare(
+            "SELECT id, name, emoji, created_at FROM profiles ORDER BY name COLLATE NOCASE",
+        )?;
+        let rows = statement.query_map([], profile_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Creates a profile.
+    /// Creates a profile with a random emoji.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`create_profile_with_emoji`](Self::create_profile_with_emoji).
+    pub fn create_profile(&self, name: &str) -> Result<Profile> {
+        self.create_profile_with_emoji(name, None)
+    }
+
+    /// Creates a profile with the given emoji, or a random one from
+    /// [`DEFAULT_PROFILE_EMOJI`].
     ///
     /// # Errors
     ///
     /// [`LibraryError::InvalidProfileName`] for an empty or over-long name,
+    /// [`LibraryError::InvalidProfileEmoji`] for an invalid emoji,
     /// [`LibraryError::ProfileExists`] when the name is taken, or database errors.
-    pub fn create_profile(&self, name: &str) -> Result<Profile> {
+    pub fn create_profile_with_emoji(&self, name: &str, emoji: Option<&str>) -> Result<Profile> {
         let name = profile_name(name)?;
+        let emoji = match emoji {
+            Some(emoji) => profile_emoji(emoji)?,
+            None => random_emoji().to_owned(),
+        };
         let now = self.clock.now();
         let conn = self.conn()?;
         conn.execute(
-            "INSERT INTO profiles (name, created_at) VALUES (?1, ?2)",
-            params![name, now],
+            "INSERT INTO profiles (name, emoji, created_at) VALUES (?1, ?2, ?3)",
+            params![name, emoji, now],
         )
         .map_err(|error| name_conflict(error, &name))?;
         Ok(Profile {
             id: ProfileId(conn.last_insert_rowid()),
             name,
+            emoji,
             created_at: now,
         })
+    }
+
+    /// Changes a profile's emoji; returns whether the profile exists.
+    ///
+    /// # Errors
+    ///
+    /// [`LibraryError::InvalidProfileEmoji`] for an invalid emoji, or database errors.
+    pub fn set_profile_emoji(&self, id: ProfileId, emoji: &str) -> Result<bool> {
+        let emoji = profile_emoji(emoji)?;
+        let conn = self.conn()?;
+        Ok(conn.execute(
+            "UPDATE profiles SET emoji = ?2 WHERE id = ?1",
+            params![id.0, emoji],
+        )? > 0)
     }
 
     /// Renames a profile; returns whether it exists.
@@ -146,6 +241,31 @@ impl Library {
                 params![id.0, name],
             )
             .map_err(|error| name_conflict(error, &name))?;
+        Ok(updated > 0)
+    }
+
+    /// Changes a profile's name, emoji or both at once (nothing changes when either is
+    /// invalid or the name is taken); returns whether the profile exists.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`create_profile_with_emoji`](Self::create_profile_with_emoji).
+    pub fn update_profile(
+        &self,
+        id: ProfileId,
+        name: Option<&str>,
+        emoji: Option<&str>,
+    ) -> Result<bool> {
+        let name = name.map(profile_name).transpose()?;
+        let emoji = emoji.map(profile_emoji).transpose()?;
+        let conn = self.conn()?;
+        let updated = conn
+            .execute(
+                "UPDATE profiles SET name = coalesce(?2, name), emoji = coalesce(?3, emoji)
+                 WHERE id = ?1",
+                params![id.0, name, emoji],
+            )
+            .map_err(|error| name_conflict(error, name.as_deref().unwrap_or_default()))?;
         Ok(updated > 0)
     }
 
@@ -168,15 +288,9 @@ impl Library {
         let conn = self.conn()?;
         Ok(conn
             .query_row(
-                "SELECT id, name, created_at FROM profiles WHERE id = ?1",
+                "SELECT id, name, emoji, created_at FROM profiles WHERE id = ?1",
                 params![id.0],
-                |row| {
-                    Ok(Profile {
-                        id: ProfileId(row.get(0)?),
-                        name: row.get(1)?,
-                        created_at: row.get(2)?,
-                    })
-                },
+                profile_from_row,
             )
             .optional()?)
     }

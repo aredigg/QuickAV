@@ -449,6 +449,55 @@ async fn streams_and_artwork() {
     fixture.server.stop().await;
 }
 
+/// Profile emoji: random when not given, chosen when given, changed with PATCH (alone or
+/// with the name), invalid ones refused (decision Q-STATE-3).
+#[tokio::test]
+async fn profile_emoji() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let post = |body: Value| async move {
+        request(addr, "POST", "/api/v1/profiles", &[], Some(&body)).await
+    };
+    let random = post(json!({"name": "Kids"})).await.json();
+    assert_ne!(random["emoji"].as_str().unwrap(), "");
+    let fox = post(json!({"name": "Are", "emoji": "🦊"})).await;
+    assert_eq!(
+        (fox.status, fox.json()["emoji"].as_str()),
+        (201, Some("🦊"))
+    );
+    let bad = post(json!({"name": "Bad", "emoji": "no"})).await;
+    assert_eq!(
+        (bad.status, bad.json()["error"].as_str()),
+        (422, Some("invalid_emoji"))
+    );
+
+    let id = fox.json()["id"].as_i64().unwrap();
+    let path = format!("/api/v1/profiles/{id}");
+    let patch = |body: Value| {
+        let path = path.clone();
+        async move { request(addr, "PATCH", &path, &[], Some(&body)).await }
+    };
+    assert_eq!(patch(json!({"emoji": "🐼"})).await.status, 204);
+    assert_eq!(
+        patch(json!({"name": "Are D", "emoji": "🐯"})).await.status,
+        204
+    );
+    assert_eq!(patch(json!({})).await.status, 400);
+    assert_eq!(patch(json!({"emoji": "x"})).await.status, 422);
+    let listed = get(addr, "/api/v1/profiles", &[]).await.json();
+    let are = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == id)
+        .unwrap();
+    assert_eq!(
+        (are["name"].as_str(), are["emoji"].as_str()),
+        (Some("Are D"), Some("🐯"))
+    );
+    fixture.server.stop().await;
+}
+
 /// Profiles, state and the continue-watching list.
 #[tokio::test]
 async fn profiles_and_state() {
@@ -812,7 +861,7 @@ async fn golden_fixtures() {
         "POST",
         "/api/v1/profiles",
         &[],
-        Some(&json!({"name": "Are"})),
+        Some(&json!({"name": "Are", "emoji": "🦊"})),
     )
     .await
     .json();

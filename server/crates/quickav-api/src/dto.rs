@@ -276,6 +276,8 @@ pub struct ProfileEntry {
     pub id: i64,
     /// The name.
     pub name: String,
+    /// The profile's picture: one emoji.
+    pub emoji: String,
     /// Creation time, seconds since the Unix epoch.
     pub created_at: i64,
 }
@@ -286,17 +288,30 @@ impl From<&Profile> for ProfileEntry {
         Self {
             id: profile.id.0,
             name: profile.name.clone(),
+            emoji: profile.emoji.clone(),
             created_at: profile.created_at,
         }
     }
 }
 
-/// Body with a profile name (create, rename).
+/// Body of `POST /api/v1/profiles`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProfileName {
+pub struct NewProfile {
     /// The name.
     pub name: String,
+    /// The emoji; a random one when absent.
+    pub emoji: Option<String>,
+}
+
+/// Body of `PATCH /api/v1/profiles/{id}`: the name, the emoji, or both.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileChange {
+    /// A new name.
+    pub name: Option<String>,
+    /// A new emoji.
+    pub emoji: Option<String>,
 }
 
 /// Body of `PUT /api/v1/items/{id}/hidden`.

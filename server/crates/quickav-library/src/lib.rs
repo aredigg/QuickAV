@@ -33,5 +33,5 @@ pub use model::{
     ScanReport,
 };
 pub use scan::{IMPORT_FOLDER, MEDIA_EXTENSIONS, ScanResult, ScannedFile, Scanner};
-pub use state::{ItemState, Profile, ProfileId, StateUpdate};
+pub use state::{DEFAULT_PROFILE_EMOJI, ItemState, Profile, ProfileId, StateUpdate};
 pub use watch::{ChangeBatch, Watch, WatchMode, WatchOptions, collect_batch};

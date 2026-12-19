@@ -280,10 +280,11 @@ components:
             playability: {$ref: "#/components/schemas/Playability"}
     Profile:
       type: object
-      required: [id, name, createdAt]
+      required: [id, name, emoji, createdAt]
       properties:
         id: {type: integer}
         name: {type: string}
+        emoji: {type: string, description: "The profile's picture: exactly one emoji."}
         createdAt: {type: integer}
 
 paths:
@@ -498,18 +499,18 @@ paths:
       responses:
         "200": {description: OK, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Profile"}}}}}
     post:
-      summary: Create a profile (any client may).
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 64}}}}}}
+      summary: Create a profile (any client may). Without `emoji`, the server picks one at random.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 64}, emoji: {type: string}}}}}}
       responses:
         "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Profile"}}}}
         "409": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
   /profiles/{profile}:
     patch:
-      summary: Rename a profile.
+      summary: Change a profile's name, emoji or both (all or nothing; at least one is required).
       parameters: [{$ref: "#/components/parameters/ProfileId"}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
-      responses: {"204": {description: Renamed}, "404": {$ref: "#/components/responses/Error"}, "409": {$ref: "#/components/responses/Error"}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string}, emoji: {type: string}}}}}}
+      responses: {"204": {description: Changed}, "400": {$ref: "#/components/responses/Error"}, "404": {$ref: "#/components/responses/Error"}, "409": {$ref: "#/components/responses/Error"}, "422": {$ref: "#/components/responses/Error"}}
     delete:
       summary: Delete a profile and all its state.
       parameters: [{$ref: "#/components/parameters/ProfileId"}]

@@ -541,13 +541,18 @@ impl Library {
 
     /// Groups a category by its `show` column.
     fn show_like_groups(&self, category: Category, access: Access) -> Result<Vec<Group>> {
+        // The first episode: regular seasons before specials (season 0), then episode order.
         self.groups(
             access,
-            "SELECT show, show, COUNT(*), MAX(year),
-                 (SELECT id FROM items i2 WHERE i2.category = items.category AND i2.show = items.show
-                  AND i2.path IS NOT NULL AND i2.hidden = 0 ORDER BY season, episode, sort_key LIMIT 1)
-             FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = ?1
-             GROUP BY show ORDER BY lower(show)",
+            &format!(
+                "SELECT show, show, COUNT(*), MAX(year),
+                     (SELECT id FROM items i2 WHERE i2.category = items.category
+                      AND i2.show = items.show AND i2.path IS NOT NULL AND i2.hidden = 0
+                      ORDER BY coalesce(i2.season, 0) = 0, i2.season, {} LIMIT 1)
+                 FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = ?1
+                 GROUP BY show ORDER BY lower(show)",
+                index::episode_order("i2.")
+            ),
             &[&category.id()],
         )
     }
@@ -560,9 +565,15 @@ impl Library {
     pub fn seasons(&self, show: &str, access: Access) -> Result<Vec<Group>> {
         self.groups(
             access,
-            "SELECT CAST(season AS TEXT), 'Season ' || season, COUNT(*), MAX(year), MIN(id)
-             FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = 'shows' AND show = ?1
-             GROUP BY season ORDER BY season",
+            &format!(
+                "SELECT CAST(season AS TEXT), 'Season ' || season, COUNT(*), MAX(year),
+                     (SELECT id FROM items i2 WHERE i2.category = 'shows' AND i2.show = items.show
+                      AND i2.season IS items.season AND i2.path IS NOT NULL AND i2.hidden = 0
+                      ORDER BY {} LIMIT 1)
+                 FROM items WHERE path IS NOT NULL AND hidden = 0 AND category = 'shows' AND show = ?1
+                 GROUP BY season ORDER BY season",
+                index::episode_order("i2.")
+            ),
             &[&show],
         )
     }
@@ -577,7 +588,8 @@ impl Library {
             access,
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
-                 AND category = 'shows' AND show = ?1 AND season = ?2 ORDER BY episode, sort_key, id"
+                 AND category = 'shows' AND show = ?1 AND season = ?2 ORDER BY {}",
+                index::episode_order("")
             ),
             &[&show, &season],
         )
@@ -617,7 +629,8 @@ impl Library {
             &format!(
                 "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
                  AND category = 'channels' AND show = ?1 AND (?2 IS NULL OR grouping = ?2)
-                 ORDER BY episode IS NULL, episode, year, sort_key, id LIMIT ?3 OFFSET ?4"
+                 ORDER BY {} LIMIT ?3 OFFSET ?4",
+                index::episode_order("")
             ),
             &[&channel, &grouping, &page.limit, &page.offset],
         )

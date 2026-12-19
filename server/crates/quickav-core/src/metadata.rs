@@ -314,6 +314,32 @@ impl Metadata {
             || self.freeform.contains_key(freeform::CHANNEL_ID)
     }
 
+    /// Returns the release date for sorting: [`date`](Self::date) reduced to `YYYY`,
+    /// `YYYY-MM` or `YYYY-MM-DD` (as much as it gives, ignoring any time), or `None` when it
+    /// does not start with a year. Such strings sort in date order.
+    #[must_use]
+    pub fn release_date(&self) -> Option<String> {
+        let date = self.date.as_deref()?.trim();
+        let digits = |part: &str, len: usize| {
+            (part.len() == len && part.bytes().all(|b| b.is_ascii_digit())).then(|| part.to_owned())
+        };
+        let mut out = digits(date.get(..4)?, 4)?;
+        for start in [5, 8] {
+            let separator = date.get(start - 1..start);
+            match (
+                separator,
+                date.get(start..start + 2).and_then(|part| digits(part, 2)),
+            ) {
+                (Some("-"), Some(part)) if part != "00" => {
+                    out.push('-');
+                    out.push_str(&part);
+                }
+                _ => break,
+            }
+        }
+        Some(out)
+    }
+
     /// Returns the year: the first four characters of [`date`](Self::date), when they are
     /// digits.
     #[must_use]
@@ -331,6 +357,28 @@ impl Metadata {
 #[cfg(test)]
 mod tests {
     use super::{Advisory, MediaKind, Metadata, ResolutionClass, freeform};
+
+    /// Release dates are normalised to as much of `YYYY-MM-DD` as the tag gives.
+    #[test]
+    fn release_dates() {
+        let date = |text: &str| {
+            Metadata {
+                date: Some(text.to_owned()),
+                ..Metadata::default()
+            }
+            .release_date()
+        };
+        assert_eq!(date("2019-12-24T08:00:00Z").as_deref(), Some("2019-12-24"));
+        assert_eq!(date("2019-12-24").as_deref(), Some("2019-12-24"));
+        assert_eq!(date("2019-12").as_deref(), Some("2019-12"));
+        assert_eq!(date("2019").as_deref(), Some("2019"));
+        assert_eq!(date(" 2019-1-5").as_deref(), Some("2019"));
+        assert_eq!(date("2019-00-00").as_deref(), Some("2019"));
+        assert_eq!(date("20191224").as_deref(), Some("2019"));
+        assert_eq!(date("May 2019"), None);
+        assert_eq!(date(""), None);
+        assert_eq!(Metadata::default().release_date(), None);
+    }
 
     /// Metadata stored by earlier versions (without the newer fields) still loads; the
     /// new fields are empty.

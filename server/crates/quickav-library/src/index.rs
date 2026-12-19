@@ -17,7 +17,7 @@ const MIN_SQLITE_NUMBER: i32 = 3_035_000;
 /// [`MIN_SQLITE_NUMBER`] as text, for the error message.
 const MIN_SQLITE_TEXT: &str = "3.35.0";
 /// The schema version this build creates and understands.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 /// The version-1 schema.
 const SCHEMA_V1: &str = include_str!("schema.sql");
 /// The changes from version 1 to version 2.
@@ -28,6 +28,8 @@ const SCHEMA_V3: &str = include_str!("schema_v3.sql");
 const SCHEMA_V4: &str = include_str!("schema_v4.sql");
 /// The changes from version 4 to version 5.
 const SCHEMA_V5: &str = include_str!("schema_v5.sql");
+/// The changes from version 5 to version 6.
+const SCHEMA_V6: &str = include_str!("schema_v6.sql");
 
 /// Fallback album artist for music without artist tags.
 pub(crate) const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -123,6 +125,16 @@ fn migrate(conn: &Connection) -> Result<()> {
         })?;
         migrated?;
     }
+    if version < 6 {
+        conn.execute_batch("BEGIN;")?;
+        let migrated = migrate_to_v6(conn);
+        conn.execute_batch(if migrated.is_ok() {
+            "COMMIT;"
+        } else {
+            "ROLLBACK;"
+        })?;
+        migrated?;
+    }
     Ok(())
 }
 
@@ -163,6 +175,39 @@ fn migrate_to_v5(conn: &Connection) -> Result<()> {
     }
     conn.execute_batch("PRAGMA user_version = 5;")?;
     Ok(())
+}
+
+/// Applies schema version 6 inside the caller's transaction and fills the new `released`
+/// column of existing items from their stored descriptions.
+fn migrate_to_v6(conn: &Connection) -> Result<()> {
+    conn.execute_batch(SCHEMA_V6)?;
+    let rows: Vec<(i64, String)> = {
+        let mut statement = conn.prepare("SELECT id, info FROM items")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, info) in rows {
+        // A description that no longer decodes is re-read from its file by the next scan.
+        let released = serde_json::from_str::<MediaInfo>(&info)
+            .ok()
+            .and_then(|info| info.metadata.release_date());
+        conn.execute(
+            "UPDATE items SET released = ?2 WHERE id = ?1",
+            params![id, released],
+        )?;
+    }
+    conn.execute_batch("PRAGMA user_version = 6;")?;
+    Ok(())
+}
+
+/// The order of episodes within a show's season or a channel: episode number, then release
+/// date (when the number is missing or equal), then title. `alias` prefixes the columns
+/// (`"i2."`, or `""`).
+pub(crate) fn episode_order(alias: &str) -> String {
+    format!(
+        "{alias}episode IS NULL, {alias}episode, {alias}released IS NULL, {alias}released, \
+         {alias}sort_key, {alias}id"
+    )
 }
 
 /// Whether a file is tagged explicit (`rtng`).
@@ -394,6 +439,8 @@ pub(crate) struct Fields {
     pub(crate) track: Option<u32>,
     /// Year.
     pub(crate) year: Option<u16>,
+    /// Release date (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`).
+    pub(crate) released: Option<String>,
     /// Duration in milliseconds.
     pub(crate) duration_ms: Option<i64>,
     /// Lower-cased text searched by [`crate::Library::search`].
@@ -480,6 +527,7 @@ impl Fields {
             disc: metadata.disc_number.map(|n| n.number),
             track: metadata.track_number.map(|n| n.number),
             year: metadata.year(),
+            released: metadata.release_date(),
             duration_ms: info
                 .duration
                 .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)),
@@ -516,9 +564,9 @@ pub(crate) fn insert_item(
     conn.execute(
         "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key,
              show, season, episode, grouping, artist, album_artist, album, disc, track, year,
-             duration_ms, search_text, added_at, changed_at, codecs, explicit)
+             duration_ms, search_text, added_at, changed_at, codecs, explicit, released)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-             ?19, ?20, ?21, ?21, ?22, ?23)",
+             ?19, ?20, ?21, ?21, ?22, ?23, ?24)",
         params![
             path_bytes(file.path),
             to_i64(file.size),
@@ -543,6 +591,7 @@ pub(crate) fn insert_item(
             now,
             codec_column(info),
             is_explicit(info),
+            fields.released,
         ],
     )?;
     let id = ItemId(conn.last_insert_rowid());
@@ -568,7 +617,7 @@ pub(crate) fn update_item(
              info = ?7, title = ?8, sort_key = ?9, show = ?10, season = ?11, episode = ?12,
              grouping = ?13, artist = ?14, album_artist = ?15, album = ?16, disc = ?17,
              track = ?18, year = ?19, duration_ms = ?20, search_text = ?21, changed_at = ?22,
-             codecs = ?23, explicit = ?24, missing_since = NULL
+             codecs = ?23, explicit = ?24, released = ?25, missing_since = NULL
          WHERE id = ?1",
         params![
             id.0,
@@ -595,6 +644,7 @@ pub(crate) fn update_item(
             now,
             codec_column(info),
             is_explicit(info),
+            fields.released,
         ],
     )?;
     refresh_lock(conn, id)
@@ -806,6 +856,50 @@ mod tests {
         assert_eq!(version, SCHEMA_VERSION);
     }
 
+    /// Turns a current database back into an older schema version (undoing the later
+    /// changes that a migration would otherwise apply twice).
+    fn downgrade(conn: &rusqlite::Connection, version: i64) {
+        if version < 6 {
+            conn.execute_batch(
+                "DROP INDEX items_released; ALTER TABLE items DROP COLUMN released;",
+            )
+            .unwrap();
+        }
+        if version < 5 {
+            conn.execute_batch("ALTER TABLE profiles DROP COLUMN emoji;")
+                .unwrap();
+        }
+        conn.pragma_update(None, "user_version", version).unwrap();
+    }
+
+    /// Version 6 fills in the release date of existing items from their descriptions.
+    #[test]
+    fn migration_to_v6_fills_release_dates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let conn = open(Some(&path)).unwrap();
+        let mut info = serde_json::to_value(quickav_core::MediaInfo::default()).unwrap();
+        info["metadata"]["date"] = serde_json::json!("2019-12-24T08:00:00Z");
+        conn.execute(
+            "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key, search_text, added_at, changed_at)
+             VALUES (x'2f612e6d7034', 1, 1, x'00', 'movies', ?1, 'a', 'a', 'a', 1, 1),
+                    (x'2f622e6d7034', 1, 1, x'01', 'movies', 'not json', 'b', 'b', 'b', 1, 1)",
+            [info.to_string()],
+        )
+        .unwrap();
+        downgrade(&conn, 5);
+        drop(conn);
+        let conn = open(Some(&path)).unwrap();
+        let released: Vec<Option<String>> = conn
+            .prepare("SELECT released FROM items ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(released, [Some("2019-12-24".to_owned()), None]);
+    }
+
     /// Version 4 makes the next scan read every file again (new tags are read since), and
     /// changes nothing else.
     #[test]
@@ -819,10 +913,7 @@ mod tests {
             [],
         )
         .unwrap();
-        // A version-3 database has no profile emoji yet.
-        conn.execute_batch("ALTER TABLE profiles DROP COLUMN emoji;")
-            .unwrap();
-        conn.pragma_update(None, "user_version", 3).unwrap();
+        downgrade(&conn, 3);
         drop(conn);
 
         let conn = open(Some(&path)).unwrap();
@@ -851,13 +942,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.db");
         let conn = open(Some(&path)).unwrap();
-        // A version-4 database: profiles without the emoji column.
-        conn.execute_batch(
-            "INSERT INTO profiles (name, created_at) VALUES ('Are', 1);
-             ALTER TABLE profiles DROP COLUMN emoji;
-             PRAGMA user_version = 4;",
+        conn.execute(
+            "INSERT INTO profiles (name, created_at) VALUES ('Are', 1)",
+            [],
         )
         .unwrap();
+        downgrade(&conn, 4);
         drop(conn);
         let conn = open(Some(&path)).unwrap();
         let emoji: String = conn

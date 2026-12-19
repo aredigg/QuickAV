@@ -496,14 +496,15 @@ impl Library {
              SELECT {SUMMARY_COLUMNS} FROM (
                  SELECT items.*, last.updated_at AS activity,
                         ROW_NUMBER() OVER (PARTITION BY items.category, items.show
-                            ORDER BY items.season, items.episode, items.sort_key) AS position
+                            ORDER BY items.season, {order}) AS position
                  FROM last JOIN items ON items.category = last.category AND items.show = last.show
                  WHERE last.rank = 1 AND items.path IS NOT NULL AND items.hidden = 0
                    AND (coalesce(items.season, 0), coalesce(items.episode, 0))
                        > (coalesce(last.season, 0), coalesce(last.episode, 0))
                    AND NOT EXISTS (SELECT 1 FROM item_state w WHERE w.profile_id = ?1
                                    AND w.item_id = items.id AND w.watched = 1)
-             ) AS items WHERE position = 1 ORDER BY activity DESC LIMIT ?2"
+             ) AS items WHERE position = 1 ORDER BY activity DESC LIMIT ?2",
+            order = crate::index::episode_order("items.")
         );
         let mut statement = conn.prepare(&restrict(&sql, access))?;
         let rows = statement.query_map(params![profile.0, limit], summary_from_row)?;

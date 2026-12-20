@@ -220,6 +220,13 @@ components:
         addedAt: {type: integer}
         hidden: {type: boolean, description: Only present (true) in the duplicates list.}
         genre: {type: string, description: The genre, when tagged.}
+        explicit: {type: boolean, description: Tagged explicit (absent when not).}
+        work: {type: string, description: "The work (©wrk), when tagged."}
+        movement: {type: string, description: "The movement name (©mvn), when tagged."}
+        movementNumber: {type: integer, description: "The movement number (©mvi), when tagged."}
+        movementCount: {type: integer, description: "The number of movements (©mvc), when tagged."}
+        showMovement: {type: boolean, description: "Show the work and movement instead of the title (shwm; absent when not)."}
+        composer: {type: string, description: "The composer (©wrt), when tagged."}
         playable: {type: boolean, description: Only with a session.}
         state: {$ref: "#/components/schemas/State"}
     Group:

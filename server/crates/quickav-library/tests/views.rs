@@ -329,3 +329,63 @@ fn recently_added() {
     assert_eq!(music.len(), 5);
     assert!(music.iter().all(|item| item.category == Category::Music));
 }
+
+/// Album tracks carry what the music screen shows for each track (Design.md §5.9): explicit,
+/// work, movement name and number, "show work and movement", and composer.
+#[test]
+fn music_facts_in_track_lists() {
+    let fs = Arc::new(MemoryFileSystem::new());
+    let clock = TestClock::at(1_000);
+    let album = [
+        Tag::Byte(*b"stik", 1),
+        Tag::Text(*b"\xA9ART", "Orchestra"),
+        Tag::Text(*b"\xA9alb", "Symphonies"),
+    ];
+    let first: Vec<Tag<'_>> = album
+        .iter()
+        .copied()
+        .chain([
+            Tag::Text(*b"\xA9nam", "Allegro"),
+            Tag::Pair(*b"trkn", 1, 2),
+            Tag::Text(*b"\xA9wrk", "Symphony No. 5"),
+            Tag::Text(*b"\xA9mvn", "Allegro con brio"),
+            Tag::Int(*b"\xA9mvi", 1),
+            Tag::Int(*b"\xA9mvc", 4),
+            Tag::Byte(*b"shwm", 1),
+            Tag::Text(*b"\xA9wrt", "Beethoven"),
+        ])
+        .collect();
+    let second: Vec<Tag<'_>> = album
+        .iter()
+        .copied()
+        .chain([
+            Tag::Text(*b"\xA9nam", "Encore"),
+            Tag::Pair(*b"trkn", 2, 2),
+            Tag::Byte(*b"rtng", 1),
+        ])
+        .collect();
+    fs.add_file("/media/music/1.m4a", mp4(&first, true, 1), 1);
+    fs.add_file("/media/music/2.m4a", mp4(&second, true, 2), 1);
+    let library = library(&fs, &clock);
+    library.scan_all().unwrap();
+
+    let tracks = library
+        .album_tracks("Orchestra", "Symphonies", Access::Full)
+        .unwrap();
+    let (allegro, encore) = (&tracks[0], &tracks[1]);
+    assert_eq!(allegro.work.as_deref(), Some("Symphony No. 5"));
+    assert_eq!(allegro.movement.as_deref(), Some("Allegro con brio"));
+    assert_eq!(
+        (allegro.movement_number, allegro.movement_count),
+        (Some(1), Some(4))
+    );
+    assert!(allegro.show_movement);
+    assert_eq!(allegro.composer.as_deref(), Some("Beethoven"));
+    assert!(!allegro.explicit);
+    assert!(encore.explicit);
+    assert_eq!(
+        (encore.work.as_deref(), encore.composer.as_deref()),
+        (None, None)
+    );
+    assert!(!encore.show_movement);
+}

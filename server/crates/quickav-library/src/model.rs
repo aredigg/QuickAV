@@ -58,6 +58,20 @@ pub struct ItemSummary {
     pub hidden: bool,
     /// The genre (`©gen`), when tagged.
     pub genre: Option<String>,
+    /// Whether the item is tagged explicit (`rtng`).
+    pub explicit: bool,
+    /// The work (`©wrk`), when tagged.
+    pub work: Option<String>,
+    /// The movement name (`©mvn`), when tagged.
+    pub movement: Option<String>,
+    /// The movement number (`©mvi`), when tagged.
+    pub movement_number: Option<u32>,
+    /// The number of movements (`©mvc`), when tagged.
+    pub movement_count: Option<u32>,
+    /// Whether to show the work and movement instead of the title (`shwm`).
+    pub show_movement: bool,
+    /// The composer (`©wrt`), when tagged.
+    pub composer: Option<String>,
 }
 
 /// The full view of an item: summary, location, fingerprint and media description.

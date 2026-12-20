@@ -38,6 +38,7 @@ impl Clock for TestClock {
 }
 
 /// One iTunes tag for [`mp4`].
+#[derive(Clone, Copy)]
 pub(crate) enum Tag<'a> {
     /// UTF-8 text tag, e.g. `Tag::Text(*b"tvsh", "Show")`.
     Text([u8; 4], &'a str),

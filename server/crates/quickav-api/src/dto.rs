@@ -188,6 +188,27 @@ pub struct ItemEntry {
     /// The genre, when tagged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub genre: Option<String>,
+    /// Whether the item is tagged explicit (left out when not).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub explicit: bool,
+    /// The work (`©wrk`), when tagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<String>,
+    /// The movement name (`©mvn`), when tagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub movement: Option<String>,
+    /// The movement number (`©mvi`), when tagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub movement_number: Option<u32>,
+    /// The number of movements (`©mvc`), when tagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub movement_count: Option<u32>,
+    /// Show the work and movement instead of the title (`shwm`; left out when not).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub show_movement: bool,
+    /// The composer (`©wrt`), when tagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub composer: Option<String>,
     /// Whether the session's client can play it (only with a session).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playable: Option<bool>,
@@ -217,6 +238,13 @@ impl From<&ItemSummary> for ItemEntry {
             added_at: item.added_at,
             hidden: item.hidden,
             genre: item.genre.clone(),
+            explicit: item.explicit,
+            work: item.work.clone(),
+            movement: item.movement.clone(),
+            movement_number: item.movement_number,
+            movement_count: item.movement_count,
+            show_movement: item.show_movement,
+            composer: item.composer.clone(),
             playable: None,
             state: None,
         }
@@ -851,6 +879,13 @@ mod tests {
                 added_at: 0,
                 hidden: false,
                 genre: Some("Drama".to_owned()),
+                explicit: false,
+                work: None,
+                movement: None,
+                movement_number: None,
+                movement_count: None,
+                show_movement: false,
+                composer: None,
             },
             path: "/a.mp4".into(),
             size: 1,
@@ -952,5 +987,44 @@ mod tests {
         summary.genre = None;
         let entry = serde_json::to_value(super::ItemEntry::from(&summary)).unwrap();
         assert!(entry.get("genre").is_none());
+    }
+
+    /// List entries carry what the music screen shows for each track (Design.md §5.9),
+    /// and leave out what is not tagged.
+    #[test]
+    fn music_facts_in_lists() {
+        let mut summary = item(|_| {}).summary;
+        let entry = serde_json::to_value(super::ItemEntry::from(&summary)).unwrap();
+        for key in [
+            "explicit",
+            "work",
+            "movement",
+            "movementNumber",
+            "movementCount",
+            "showMovement",
+            "composer",
+        ] {
+            assert!(entry.get(key).is_none(), "{key}");
+        }
+        summary.explicit = true;
+        summary.work = Some("Symphony No. 5".to_owned());
+        summary.movement = Some("Allegro con brio".to_owned());
+        summary.movement_number = Some(1);
+        summary.movement_count = Some(4);
+        summary.show_movement = true;
+        summary.composer = Some("Beethoven".to_owned());
+        let entry = serde_json::to_value(super::ItemEntry::from(&summary)).unwrap();
+        assert_eq!(entry["explicit"], true);
+        assert_eq!(entry["work"], "Symphony No. 5");
+        assert_eq!(entry["movement"], "Allegro con brio");
+        assert_eq!(
+            (
+                entry["movementNumber"].clone(),
+                entry["movementCount"].clone()
+            ),
+            (1.into(), 4.into())
+        );
+        assert_eq!(entry["showMovement"], true);
+        assert_eq!(entry["composer"], "Beethoven");
     }
 }

@@ -17,7 +17,7 @@ const MIN_SQLITE_NUMBER: i32 = 3_035_000;
 /// [`MIN_SQLITE_NUMBER`] as text, for the error message.
 const MIN_SQLITE_TEXT: &str = "3.35.0";
 /// The schema version this build creates and understands.
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 /// The version-1 schema.
 const SCHEMA_V1: &str = include_str!("schema.sql");
 /// The changes from version 1 to version 2.
@@ -32,6 +32,8 @@ const SCHEMA_V5: &str = include_str!("schema_v5.sql");
 const SCHEMA_V6: &str = include_str!("schema_v6.sql");
 /// Schema version 7: genre, video size, HDR and people, for filtering.
 const SCHEMA_V7: &str = include_str!("schema_v7.sql");
+/// The changes from version 7 to version 8.
+const SCHEMA_V8: &str = include_str!("schema_v8.sql");
 
 /// Fallback album artist for music without artist tags.
 pub(crate) const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -147,6 +149,16 @@ fn migrate(conn: &Connection) -> Result<()> {
         })?;
         migrated?;
     }
+    if version < 8 {
+        conn.execute_batch("BEGIN;")?;
+        let migrated = migrate_to_v8(conn);
+        conn.execute_batch(if migrated.is_ok() {
+            "COMMIT;"
+        } else {
+            "ROLLBACK;"
+        })?;
+        migrated?;
+    }
     Ok(())
 }
 
@@ -240,6 +252,51 @@ fn migrate_to_v7(conn: &Connection) -> Result<()> {
         write_people(conn, ItemId(id), &info)?;
     }
     conn.execute_batch("PRAGMA user_version = 7;")?;
+    Ok(())
+}
+
+/// Applies schema version 8 inside the caller's transaction and fills the new music
+/// columns of existing items from their stored descriptions.
+fn migrate_to_v8(conn: &Connection) -> Result<()> {
+    conn.execute_batch(SCHEMA_V8)?;
+    let rows: Vec<(i64, String)> = {
+        let mut statement = conn.prepare("SELECT id, info FROM items")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, info) in rows {
+        // A description that no longer decodes is re-read from its file by the next scan.
+        let Ok(info) = serde_json::from_str::<MediaInfo>(&info) else {
+            continue;
+        };
+        write_music(conn, ItemId(id), &info)?;
+    }
+    conn.execute_batch("PRAGMA user_version = 8;")?;
+    Ok(())
+}
+
+/// Rewrites an item's music columns (work, movement, composer) from its description.
+///
+/// # Errors
+///
+/// Fails on database errors.
+pub(crate) fn write_music(conn: &Connection, id: ItemId, info: &MediaInfo) -> Result<()> {
+    let metadata = &info.metadata;
+    let movement = metadata.movement_number.as_ref();
+    conn.prepare_cached(
+        "UPDATE items SET work = ?2, movement = ?3, movement_number = ?4, movement_count = ?5,
+             show_movement = ?6, composer = ?7
+         WHERE id = ?1",
+    )?
+    .execute(params![
+        id.0,
+        metadata.work,
+        metadata.movement,
+        movement.map(|number| number.number),
+        movement.and_then(|number| number.total),
+        metadata.show_movement,
+        metadata.composer,
+    ])?;
     Ok(())
 }
 
@@ -701,6 +758,7 @@ pub(crate) fn insert_item(
     )?;
     let id = ItemId(conn.last_insert_rowid());
     write_people(conn, id, info)?;
+    write_music(conn, id, info)?;
     refresh_lock(conn, id)?;
     Ok(id)
 }
@@ -759,6 +817,7 @@ pub(crate) fn update_item(
         ],
     )?;
     write_people(conn, id, info)?;
+    write_music(conn, id, info)?;
     refresh_lock(conn, id)
 }
 
@@ -874,10 +933,11 @@ pub(crate) fn duplicate_group_count(conn: &Connection) -> Result<usize> {
 /// The columns [`summary_from_row`] expects, in order.
 pub(crate) const SUMMARY_COLUMNS: &str =
     "id, category, title, year, duration_ms, show, season, episode,
-    grouping, artist, album_artist, album, disc, track, added_at, hidden, genre";
+    grouping, artist, album_artist, album, disc, track, added_at, hidden, genre, explicit, work,
+    movement, movement_number, movement_count, show_movement, composer";
 
 /// The number of [`SUMMARY_COLUMNS`]: the index of the first column selected after them.
-pub(crate) const SUMMARY_COLUMN_COUNT: usize = 17;
+pub(crate) const SUMMARY_COLUMN_COUNT: usize = 24;
 
 /// Builds an [`ItemSummary`] from a row selected with [`SUMMARY_COLUMNS`].
 ///
@@ -906,6 +966,13 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<ItemSummary> {
         added_at: row.get(14)?,
         hidden: row.get(15)?,
         genre: row.get(16)?,
+        explicit: row.get(17)?,
+        work: row.get(18)?,
+        movement: row.get(19)?,
+        movement_number: row.get(20)?,
+        movement_count: row.get(21)?,
+        show_movement: row.get(22)?,
+        composer: row.get(23)?,
     })
 }
 
@@ -975,6 +1042,16 @@ mod tests {
     /// Turns a current database back into an older schema version (undoing the later
     /// changes that a migration would otherwise apply twice).
     fn downgrade(conn: &rusqlite::Connection, version: i64) {
+        if version < 8 {
+            conn.execute_batch(
+                "ALTER TABLE items DROP COLUMN work; ALTER TABLE items DROP COLUMN movement;
+                 ALTER TABLE items DROP COLUMN movement_number;
+                 ALTER TABLE items DROP COLUMN movement_count;
+                 ALTER TABLE items DROP COLUMN show_movement;
+                 ALTER TABLE items DROP COLUMN composer;",
+            )
+            .unwrap();
+        }
         if version < 7 {
             conn.execute_batch(
                 "DROP TABLE people; DROP INDEX items_genre; ALTER TABLE items DROP COLUMN genre;
@@ -1022,6 +1099,60 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(released, [Some("2019-12-24".to_owned()), None]);
+    }
+
+    /// Version 8 fills in the work, movement and composer of existing items.
+    #[test]
+    fn migration_to_v8_fills_music_columns() {
+        /// The music columns of one row.
+        type Row = (
+            Option<String>,
+            Option<String>,
+            Option<u32>,
+            Option<u32>,
+            bool,
+            Option<String>,
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let conn = open(Some(&path)).unwrap();
+        let mut info = serde_json::to_value(quickav_core::MediaInfo::default()).unwrap();
+        info["metadata"]["work"] = serde_json::json!("Symphony No. 5");
+        info["metadata"]["movement"] = serde_json::json!("Allegro con brio");
+        info["metadata"]["movement_number"] = serde_json::json!({"number": 1, "total": 4});
+        info["metadata"]["show_movement"] = serde_json::json!(true);
+        info["metadata"]["composer"] = serde_json::json!("Beethoven");
+        conn.execute(
+            "INSERT INTO items (path, size, modified_ns, fingerprint, category, info, title, sort_key, search_text, added_at, changed_at)
+             VALUES (x'2f612e6d3461', 1, 1, x'00', 'music', ?1, 'a', 'a', 'a', 1, 1),
+                    (x'2f622e6d3461', 1, 1, x'01', 'music', 'not json', 'b', 'b', 'b', 1, 1)",
+            [info.to_string()],
+        )
+        .unwrap();
+        downgrade(&conn, 7);
+        drop(conn);
+        let conn = open(Some(&path)).unwrap();
+        let rows: Vec<Row> = conn
+            .prepare("SELECT work, movement, movement_number, movement_count, show_movement, composer FROM items ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (
+                    Some("Symphony No. 5".to_owned()),
+                    Some("Allegro con brio".to_owned()),
+                    Some(1),
+                    Some(4),
+                    true,
+                    Some("Beethoven".to_owned())
+                ),
+                (None, None, None, None, false, None),
+            ]
+        );
     }
 
     /// Version 7 fills in the genre, video size, HDR and people of existing items.

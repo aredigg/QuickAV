@@ -17,11 +17,11 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–4 of 7 done (QuickAVKit models, app shell, server and profile screens, Home; §1.19); next: category screens, on the iPhone first |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–5 of 7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens; §1.19); next: the detail page, on the iPhone first |
 
 Tests: 304 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
 (aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 53
-QuickAVKit tests; UI tests on iPhone (10) and
+QuickAVKit tests; UI tests on iPhone (12) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -488,7 +488,21 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       also get "Change Emoji" (long-press menu; Mac: a smiley icon). `Tile` split into
       `TileLabel`, `TileFace` and `TileIconView` so links and live content can use it.
       Kit tests `FrameStoreTests`, `FrameGrabberTests`; UI test `testHome` (iPhone).
-- [ ] Step 5 — category screens.
+- [x] Step 5 — category screens (server groundwork in §1.18 step 7): the sort and filter
+      button (`SortFilterMenu`: a system menu with the order, Reverse, and the filters
+      with values in the list; filled while filtering; "Clear Filters") on Movies,
+      Standalone, the Shows and Channels grids, a season and a channel's "All Episodes"
+      (where the grouping is a filter); choices kept per list on the device. Movie cards
+      read year · genre · length. Shows and channels use the movie card size with
+      year · genre. The show page: the watched toggle (`WatchedToggle`, marking what the
+      view lists in one request — decided 2026-12-20), the next episode (large, Play or
+      Resume), a row with every episode not yet played (frames 5 minutes in, or the
+      middle under 10 minutes, kept in their own cache; code, title, length, progress;
+      choosing one plays it) and the seasons; the background image behind the page. The
+      channel page: the toggle, the next episode, the next 10, and "All Episodes". The
+      player presentation is shared (`videoPlayer`). Not yet: shows and channels with
+      nothing playable are still listed; background images not seen with real files.
+      UI tests `testShowPage`, `testChannelPage`.
 - [ ] Step 6 — detail page.
 - [ ] Step 7 — music screen.
 

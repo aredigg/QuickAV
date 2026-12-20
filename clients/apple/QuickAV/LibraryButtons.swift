@@ -161,11 +161,7 @@ struct CurrentView: View {
             }
             .padding()
             .navigationTitle("Current")
-            #if os(macOS)
-            .sheet(item: $playing) { PlayerView(source: $0).frame(minWidth: SystemPlayer.initialSize.width, minHeight: SystemPlayer.initialSize.height) }
-            #else
-            .fullScreenCover(item: $playing) { PlayerView(source: $0) }
-            #endif
+            .videoPlayer($playing)
         } else if let last = model.lastItem {
             ItemDetailView(item: last, autoplay: true)
                 .id(last.id)

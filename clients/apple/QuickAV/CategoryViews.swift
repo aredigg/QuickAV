@@ -1,44 +1,66 @@
 import QuickAVKit
 import SwiftUI
 
-/// A paged grid of one category (Movies, Standalone).
+/// A paged grid of one category (Movies, Standalone), with the sort and filter button
+/// (Design.md §5.4.1); the choices are kept per category on the device.
 struct CategoryGridView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// The category.
     let category: QuickAVKit.Category
-    /// The pages loaded so far (created when the view appears, with the server's client).
+    /// The pages loaded so far (made again when the choices change).
     @State private var pager: ItemPager?
+    /// The sort and filter choices.
+    @State private var options: ListOptions
+    /// What the category can be filtered by.
+    @State private var choices: FilterChoices?
     /// Page size.
     private let pageSize = 100
+
+    /// A grid with the category's saved choices.
+    init(category: QuickAVKit.Category) {
+        self.category = category
+        _options = State(initialValue: ListOptionsStore().options(for: category))
+    }
 
     /// The grid, or an empty state.
     var body: some View {
         ScrollView {
             if let pager {
                 if pager.items.isEmpty && !pager.hasMore {
-                    ContentUnavailableView("No \(category.rawValue)", systemImage: "film.stack")
+                    if options.isFiltering {
+                        ContentUnavailableView("Nothing matches", systemImage: "line.3.horizontal.decrease.circle")
+                    } else {
+                        ContentUnavailableView("No \(category.rawValue)", systemImage: "film.stack")
+                    }
                 }
                 ItemGrid(items: pager.items) { Task { await pager.loadMore() } }
             }
         }
-        .task(id: model.libraryVersion) {
-            let pager = self.pager ?? makePager()
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                SortFilterMenu(options: $options, choices: choices)
+            }
+        }
+        .onChange(of: options) { _, new in ListOptionsStore().save(new, for: category) }
+        .task(id: "\(model.libraryVersion)-\(options.hashValue)") {
+            let pager = makePager()
             self.pager = pager
             await pager.reload()
         }
+        .task { choices = try? await model.client?.filters(for: category) }
     }
 
-    /// A pager over this category for the current profile and playability filter.
+    /// A pager over this category with the current choices and profile.
     private func makePager() -> ItemPager {
-        ItemPager(pageSize: pageSize) { [model, category] offset, limit in
+        ItemPager(pageSize: pageSize) { [model, category, options] offset, limit in
             guard let client = model.client else { return [] }
-            return (try? await client.items(in: category, offset: offset, limit: limit, profile: model.profile?.id)) ?? []
+            return (try? await client.items(in: category, options: options, offset: offset, limit: limit, profile: model.profile?.id)) ?? []
         }
     }
 }
 
-/// A grid of groups (shows, channels, artists) with representative artwork.
+/// A grid of shows or channels: the same cards and size as Movies (Design.md §5.4.2).
 struct GroupGrid<Destination: Hashable>: View {
     /// The groups.
     let groups: [QuickAVKit.Group]
@@ -49,16 +71,10 @@ struct GroupGrid<Destination: Hashable>: View {
 
     /// Adaptive columns of group cards.
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: Platform.isTV ? 360 : 200), spacing: 16)], spacing: 20) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Platform.isTV ? 360 : 160), spacing: Platform.isTV ? 40 : 16)], spacing: Platform.isTV ? 48 : 20) {
             ForEach(groups) { group in
                 NavigationLink(value: destination(group)) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ArtworkView(item: group.representative, placeholder: symbol)
-                            .aspectRatio(16 / 9, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        Text(group.title).font(.headline).lineLimit(2)
-                        Text("\(group.count) item\(group.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
-                    }
+                    GroupCard(group: group, symbol: symbol, line: [group.year.map(String.init), group.genre].compactMap { $0 }.joined(separator: " · "))
                 }
                 .cardButtonStyle()
             }
@@ -67,14 +83,40 @@ struct GroupGrid<Destination: Hashable>: View {
     }
 }
 
+/// A group's card: its artwork (the first episode's), its name and one line below.
+struct GroupCard: View {
+    /// The group.
+    let group: QuickAVKit.Group
+    /// The placeholder symbol.
+    let symbol: String
+    /// The line below the name (year · genre, or the episode count).
+    let line: String
+
+    /// Artwork, name and line.
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ArtworkView(item: group.representative, placeholder: symbol)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            Text(group.title).font(.headline).lineLimit(2)
+            if !line.isEmpty {
+                Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Navigation destinations inside the library.
 enum Route: Hashable {
-    /// A show's seasons.
+    /// A show's page.
     case show(String)
     /// A season's episodes.
     case season(show: String, season: Int, title: String)
-    /// A channel's episodes.
+    /// A channel's page.
     case channel(String)
+    /// A channel's "All Episodes".
+    case channelEpisodes(String)
     /// An album's tracks.
     case album(QuickAVKit.Album)
     /// An artist's albums and videos.
@@ -134,106 +176,63 @@ struct CategoryTiles: View {
     }
 }
 
-/// The Shows tab: show → seasons → episodes.
+/// The Shows grid, with the sort and filter button; a show opens its page (Design.md
+/// §5.4.2).
 struct ShowsView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// The shows.
     @State private var shows: [QuickAVKit.Group] = []
+    /// The sort and filter choices.
+    @State private var options = ListOptionsStore().options(for: .shows)
+    /// What shows can be filtered by.
+    @State private var choices: FilterChoices?
 
     /// The grid of shows.
     var body: some View {
-        ScrollView { GroupGrid(groups: shows, destination: { Route.show($0.key) }) }
-            .task(id: model.libraryVersion) { shows = (try? await model.client?.shows()) ?? [] }
-    }
-}
-
-/// A show's seasons.
-struct SeasonsView: View {
-    /// The shared app state.
-    @Environment(AppModel.self) private var model
-    /// The show.
-    let show: String
-    /// The seasons.
-    @State private var seasons: [QuickAVKit.Group] = []
-
-    /// The list of seasons.
-    var body: some View {
-        List(seasons) { season in
-            NavigationLink(value: Route.season(show: show, season: Int(season.key) ?? 0, title: season.title)) {
-                LabeledContent(season.title, value: "\(season.count) episodes")
+        ScrollView {
+            if shows.isEmpty && options.isFiltering {
+                ContentUnavailableView("Nothing matches", systemImage: "line.3.horizontal.decrease.circle")
             }
+            GroupGrid(groups: shows, destination: { Route.show($0.key) })
         }
-        .navigationTitle(show)
-        .task(id: model.libraryVersion) { seasons = (try? await model.client?.seasons(show: show)) ?? [] }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { SortFilterMenu(options: $options, choices: choices) }
+        }
+        .onChange(of: options) { _, new in ListOptionsStore().save(new, for: .shows) }
+        .task(id: "\(model.libraryVersion)-\(options.hashValue)") {
+            shows = (try? await model.client?.shows(options: options, profile: model.profile?.id)) ?? []
+        }
+        .task { choices = try? await model.client?.filters(for: .shows) }
     }
 }
 
-/// A season's episodes.
-struct EpisodesView: View {
-    /// The shared app state.
-    @Environment(AppModel.self) private var model
-    /// The show.
-    let show: String
-    /// The season number.
-    let season: Int
-    /// The season title.
-    let title: String
-    /// The episodes.
-    @State private var episodes: [Item] = []
-
-    /// The grid of episodes.
-    var body: some View {
-        ScrollView { ItemGrid(items: episodes) }
-            .navigationTitle("\(show) – \(title)")
-            .task(id: model.libraryVersion) { episodes = (try? await model.client?.episodes(show: show, season: season, profile: model.profile?.id)) ?? [] }
-    }
-}
-
-/// The Channels tab.
+/// The Channels grid, like Shows (Design.md §5.4.3).
 struct ChannelsView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// The channels.
     @State private var channels: [QuickAVKit.Group] = []
+    /// The sort and filter choices.
+    @State private var options = ListOptionsStore().options(for: .channels)
+    /// What channels can be filtered by.
+    @State private var choices: FilterChoices?
 
     /// The grid of channels.
     var body: some View {
-        ScrollView { GroupGrid(groups: channels, destination: { Route.channel($0.key) }, symbol: "play.rectangle") }
-            .task(id: model.libraryVersion) { channels = (try? await model.client?.channels()) ?? [] }
-    }
-}
-
-/// A channel's episodes, optionally filtered by grouping (Videos, Shorts, Live, …).
-struct ChannelView: View {
-    /// The shared app state.
-    @Environment(AppModel.self) private var model
-    /// The channel.
-    let channel: String
-    /// The groupings.
-    @State private var groupings: [QuickAVKit.Group] = []
-    /// The selected grouping (`nil`: all).
-    @State private var grouping: String?
-    /// The episodes.
-    @State private var episodes: [Item] = []
-
-    /// A grouping picker above the episode grid.
-    var body: some View {
         ScrollView {
-            if groupings.count > 1 {
-                Picker("Show", selection: $grouping) {
-                    Text("All").tag(String?.none)
-                    ForEach(groupings) { Text($0.title).tag(Optional($0.key)) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
+            if channels.isEmpty && options.isFiltering {
+                ContentUnavailableView("Nothing matches", systemImage: "line.3.horizontal.decrease.circle")
             }
-            ItemGrid(items: episodes)
+            GroupGrid(groups: channels, destination: { Route.channel($0.key) }, symbol: "play.rectangle")
         }
-        .navigationTitle(channel)
-        .task(id: model.libraryVersion) { groupings = (try? await model.client?.groupings(channel: channel)) ?? [] }
-        .task(id: "\(model.libraryVersion)-\(grouping ?? "")") {
-            episodes = (try? await model.client?.channelEpisodes(channel: channel, grouping: grouping, limit: 1000, profile: model.profile?.id)) ?? []
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { SortFilterMenu(options: $options, choices: choices) }
         }
+        .onChange(of: options) { _, new in ListOptionsStore().save(new, for: .channels) }
+        .task(id: "\(model.libraryVersion)-\(options.hashValue)") {
+            channels = (try? await model.client?.channels(options: options, profile: model.profile?.id)) ?? []
+        }
+        .task { choices = try? await model.client?.filters(for: .channels) }
     }
 }

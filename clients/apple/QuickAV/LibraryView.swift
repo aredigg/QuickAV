@@ -113,9 +113,10 @@ struct LibraryView: View {
                 .navigationDestination(for: Item.self) { ItemDetailView(item: $0).libraryButtons() }
                 .navigationDestination(for: Route.self) { route in
                     switch route {
-                    case .show(let show): SeasonsView(show: show).libraryButtons()
+                    case .show(let show): ShowPage(show: show).libraryButtons()
                     case .season(let show, let season, let title): EpisodesView(show: show, season: season, title: title).libraryButtons()
-                    case .channel(let channel): ChannelView(channel: channel).libraryButtons()
+                    case .channel(let channel): ChannelPage(channel: channel).libraryButtons()
+                    case .channelEpisodes(let channel): ChannelEpisodesView(channel: channel).libraryButtons()
                     case .album(let album): AlbumView(album: album).libraryButtons()
                     case .artist(let artist): ArtistView(artist: artist).libraryButtons()
                     case .category(let category): CategoryRootView(category: category).navigationTitle(category.rawValue.capitalized).libraryButtons()

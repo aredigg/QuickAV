@@ -10,7 +10,8 @@ func formatDuration(_ seconds: Double?) -> String? {
     return String(format: "%d:%02d", total / 60, total % 60)
 }
 
-/// The secondary line of an item: episode, artist or year and duration.
+/// The secondary line of an item: episode, artist or year, then (movies) the genre, and
+/// the duration.
 func subtitle(of item: Item) -> String {
     var parts: [String] = []
     if let season = item.season, let episode = item.episode, item.category == "shows" {
@@ -20,6 +21,8 @@ func subtitle(of item: Item) -> String {
     }
     if let artist = item.artist, item.category == "music" { parts.append(artist) }
     if let year = item.year { parts.append(String(year)) }
+    // Movies: year · genre · length (Design.md §5.4.1).
+    if let genre = item.genre, item.category == "movies" { parts.append(genre) }
     if let duration = formatDuration(item.durationSeconds) { parts.append(duration) }
     return parts.joined(separator: " · ")
 }

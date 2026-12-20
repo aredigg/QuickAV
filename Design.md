@@ -370,18 +370,19 @@ As in §3.2: mute/unmute, server, profile. ✅
 ### 5.4 Category screens
 
 Paging while scrolling; no item appears twice. ✅ Items this device can't play are not
-listed (Q-UX-15). ❌
+listed (Q-UX-15). 🟡 (items ✅; a show or channel whose episodes are all unplayable is
+still listed, with nothing playable on its page)
 
 #### 5.4.1 Movies (Q-UX-24)
 
 - A grid of 16:9 posters, as today; choosing one opens its detail page. ✅
 - Below the poster: the title, then **year · genre · length** (for example
-  `2019 · Drama · 2 h 12 min`). 🟡 (today: year · length)
+  `2019 · Drama · 2 h 12 min`). ✅
 - Sorted by title by default (using the sort title where the file has one). ✅ (the
   server already lists categories by their sort key)
 - A sort and filter button (`line.3.horizontal.decrease.circle`) next to the top-right
-  buttons opens a system menu (Q-UX-28): ❌ (the server side is done: list query
-  parameters and `GET /categories/{id}/filters`, Q-API-8)
+  buttons opens a system menu (Q-UX-28): ✅ (episode lists offer "Episode", their own
+  order, before Title and Date; filters without values in the list are left out)
   - Sort: Title, Date (the release date in the file's metadata); Reverse.
   - Filter: Genre (the genres in the library), 4K, HDR (includes Dolby Vision), People,
     Unwatched, Favourites, Decade.
@@ -389,16 +390,20 @@ listed (Q-UX-15). ❌
     device.
 - People (cast, directors, writers) come from the file's `iTunMOVI` tag, read by the
   server when it scans a file (Q-MEDIA-6 in `Implementation.md`); the detail page will
-  show them too. ❌
+  show them too. ✅ (read, and used by the People filter; the detail page shows them in
+  apps step 6)
 
 #### 5.4.2 Shows (Q-UX-25)
 
 - A grid with the same cards as Movies (not bigger): the show's artwork, its name, and
-  below it the year · genre. ❌ (today: larger tiles, then season and episode lists)
-- Choosing a show opens the **show page** straight away: ❌
+  below it the year · genre. ✅
+- Choosing a show opens the **show page** straight away: ✅
   1. A **watched/unwatched toggle** at the start (`checkmark.circle` /
      `checkmark.circle.fill`), marking the whole show (Q-UX-29). The same toggle starts
-     every season, channel and episode list and marks what that view lists.
+     every season, channel and episode list and marks what that view lists: filled when
+     everything listed is watched; it marks everything listed watched, or unwatched when
+     all are watched already; with a filter on, only what the filter lists (decided
+     2026-12-20). One request marks them all (`POST /profiles/{id}/state`).
   2. **Next episode**: the first not yet played, by episode number, then release date when
      the number is missing or equal (Q-UX-30). Large, with play (resume if started). Not
      shown when everything has been played.
@@ -409,17 +414,16 @@ listed (Q-UX-15). ❌
   4. The seasons, as posters (§3.4); a season opens its full episode list, with the sort
      and filter button.
   - The background image (§3.4) fills the whole background behind the page (dimmed under
-    the text); without one, the system background.
+    the text); without one, the system background. (Not yet seen with a real image.)
 - The Shows grid has the sort and filter button too (§5.4.1).
 
 #### 5.4.3 Channels (Q-UX-26)
 
-- A grid like Shows, with the sort and filter button. ❌ (today: a list, then the
-  channel's episodes with a grouping filter)
+- A grid like Shows, with the sort and filter button. ✅
 - The channel page is like the show page without seasons: the watched toggle, the next
-  episode, then a row with the next 10 episodes not yet played. ❌
+  episode, then a row with the next 10 episodes not yet played. ✅
 - **All episodes** below the row opens the full list, with the sort and filter button
-  (the grouping becomes a filter there). ❌
+  (the grouping becomes a filter there). ✅
 - Order of "next": episode number, then release date (Q-UX-30).
 
 #### 5.4.4 Standalone and Music (Q-UX-27)

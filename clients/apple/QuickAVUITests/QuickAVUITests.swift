@@ -301,6 +301,65 @@ final class QuickAVUITests: XCTestCase {
         XCTAssertFalse(current.exists)
     }
 
+    /// A show's page (Design.md §5.4.2) with the watched toggle, the next episode, the row
+    /// and the seasons; a season's list with the sort and filter menu.
+    @MainActor
+    func testShowPage() throws {
+        let app = try launch()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
+        app.buttons["Shows"].firstMatch.tap()
+        let show = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Show")).firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["list.sortFilter"].exists)
+        show.tap()
+
+        // The show page: everything unplayed at first.
+        let watched = app.buttons["list.watched"]
+        XCTAssertTrue(watched.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["next.play"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["episode.row"].exists || app.buttons["episode.card"].exists)
+        XCTAssertTrue(app.staticTexts["Seasons"].exists)
+        sleep(2)  // The frames.
+        snapshot("show page", app)
+        watched.tap()
+        XCTAssertTrue(app.buttons["next.play"].waitForNonExistence(timeout: 5), "all watched: no next episode")
+        XCTAssertTrue(watched.isSelected)
+        watched.tap()
+        XCTAssertTrue(app.buttons["next.play"].waitForExistence(timeout: 5))
+
+        // A season's list, with the toggle and the sort and filter button.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Season")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["list.sortFilter"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["list.watched"].exists)
+        app.buttons["list.sortFilter"].tap()
+        XCTAssertTrue(app.buttons["Episode"].waitForExistence(timeout: 5) || app.collectionViews.buttons["Episode"].exists)
+        snapshot("season menu", app)
+        app.buttons["Unwatched"].firstMatch.tap()
+        app.buttons["list.sortFilter"].tap()
+        XCTAssertTrue(app.buttons["Clear Filters"].waitForExistence(timeout: 5))
+        app.buttons["Clear Filters"].tap()
+
+    }
+
+    /// A channel's page (Design.md §5.4.3): the watched toggle, the next episode, and "All
+    /// Episodes" with the sort and filter button.
+    @MainActor
+    func testChannelPage() throws {
+        let app = try launch()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
+        app.buttons["Channels"].firstMatch.tap()
+        let channel = app.buttons.matching(identifier: "list.sortFilter").firstMatch
+        XCTAssertTrue(channel.waitForExistence(timeout: 10))
+        let grid = app.scrollViews.buttons.allElementsBoundByIndex.filter { $0.identifier.isEmpty && !$0.label.isEmpty }
+        XCTAssertFalse(grid.isEmpty)
+        grid[0].tap()
+        XCTAssertTrue(app.buttons["channel.allEpisodes"].waitForExistence(timeout: 10))
+        snapshot("channel page", app)
+        app.buttons["channel.allEpisodes"].tap()
+        XCTAssertTrue(app.buttons["list.sortFilter"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["list.watched"].exists)
+    }
+
     /// Shows the player's controls with a tap above the centre (which is play/pause).
     @MainActor
     private func showPlayerControls(_ app: XCUIApplication) {

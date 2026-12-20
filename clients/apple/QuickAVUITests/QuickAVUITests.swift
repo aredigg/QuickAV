@@ -59,6 +59,53 @@ final class QuickAVUITests: XCTestCase {
         snapshot("player", app)
     }
 
+    /// The music screen (Design.md §5.9): an album opens without playing, showing its first
+    /// track; the track list replaces the artwork; the info sheet shows the stream tags;
+    /// Play starts the album and Current then shows the same screen.
+    @MainActor
+    func testMusicScreen() throws {
+        let app = try launch()
+        XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
+        app.buttons["Music"].firstMatch.tap()
+        let album = app.buttons.containing(.staticText, identifier: "Test Artist").firstMatch
+        XCTAssertTrue(album.waitForExistence(timeout: 10))
+        album.tap()
+
+        let toggle = app.buttons["music.playPause"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.label, "Play", "opening an album does not start it")
+        XCTAssertTrue(app.otherElements["music.track"].exists || app.staticTexts["Track Three"].exists)
+        XCTAssertFalse(app.buttons["music.next"].isEnabled, "nothing of the album plays yet")
+        sleep(1)
+        snapshot("music screen", app)
+
+        app.buttons["music.list"].tap()
+        XCTAssertTrue(app.buttons["music.row"].firstMatch.waitForExistence(timeout: 5))
+        snapshot("track list", app)
+        app.buttons["music.list"].tap()
+
+        app.buttons["music.info"].tap()
+        let done = app.otherElements["music.infoView"].buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["ALAC"].waitForExistence(timeout: 5))
+        snapshot("music info", app)
+        done.tap()
+
+        // Shuffle and repeat are toggles by the controls.
+        let shuffle = app.buttons["music.shuffle"]
+        shuffle.tap()
+        XCTAssertTrue(shuffle.isSelected)
+        shuffle.tap()
+        XCTAssertFalse(shuffle.isSelected)
+
+        toggle.tap()
+        // The track is half a second long: it plays and ends, and the screen stays on it.
+        XCTAssertTrue(app.tabBars.buttons["Current"].waitForExistence(timeout: 10) || app.buttons["Current"].exists)
+        let ended = NSPredicate(format: "label == %@", "Play")
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: ended, evaluatedWith: toggle)], timeout: 10), .completed)
+        app.buttons["music.stop"].tap()
+    }
+
     /// The shell (Design.md §3.2, §5.3): Home and Search tabs and no Settings or Library;
     /// the top-right mute, server and profile buttons; server and profile screens open
     /// inside the library and go back.
@@ -465,7 +512,7 @@ final class QuickAVUITests: XCTestCase {
         snapshot("after background", app)
     }
 
-    /// Playing a music track (ALAC) shows the mini player with the track and controls.
+    /// Playing a music track (ALAC) from a link opens its music screen, playing.
     @MainActor
     func testPlayMusic() async throws {
         continueAfterFailure = true  // Async tests stop by throwing instead.
@@ -473,8 +520,8 @@ final class QuickAVUITests: XCTestCase {
         try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
         let item = try await itemID("Track Three")
         app.open(URL(string: "quickav://item/\(item)?play=1")!)
-        let toggle = app.buttons["miniPlayer.playPause"].firstMatch  // Library and linked screen each have one.
-        try check(toggle.waitForExistence(timeout: 15), "mini player")
+        let toggle = app.buttons["music.playPause"].firstMatch
+        try check(toggle.waitForExistence(timeout: 15), "music screen")
         XCTAssertTrue(app.staticTexts["Test Artist"].exists)
         snapshot("music playing", app)
         // The track is half a second long: at the end of the queue the button offers Play.

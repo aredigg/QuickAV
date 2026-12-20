@@ -73,6 +73,7 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-19 | Q-UX-43 | Cast: the character name as the role when the file gives one, otherwise the job (§5.5.4). |
 | 2026-12-19 | Q-UX-44 | Detail page: start over, watched and favourite as icon buttons in the Play line, and the chapter list on the page (and in the player). Show, season and channel pages use the same layout for the next episode, with the show's, season's or channel's description instead of the episode's (§5.5.5). |
 | 2026-12-19 | Q-UX-45 | Music: extra credits from the `involvedpeople` and `performer` tags; an album is explicit when at least one track is; shuffle and repeat stay; while music plays, Current opens the music screen (§5.9). |
+| 2026-12-20 | Q-UX-46 | Music screen: the track lists from the server carry explicit, work, movement and composer, so an album loads in one request; before anything of an album plays, the screen shows its first track (or the one opened) and Play starts there; the mini player is removed (Current and Home's Current tile lead back to the music screen); volume as in Apple's Music and TV apps: the system's slider on iPhone and iPad, the app's own on the Mac, none on Apple TV (§5.9). |
 
 ---
 
@@ -360,7 +361,7 @@ As in §3.2: mute/unmute, server, profile. ✅
 | Item | Symbol | Shows | Status |
 |---|---|---|---|
 | Home | `house` | §5.1 | ✅ |
-| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played; Current: the video going on after its player closed, tapped to open it again; while music plays, artwork and the mini player until the music screen, §5.9) |
+| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played; Current: the video going on after its player closed, tapped to open it again; while music plays, the music screen, §5.9) |
 | Search | `magnifyingglass` | §5.6 | ✅ |
 
 - No "Library" tab (Home has the categories) and no "Settings" tab. ✅ (all devices; on
@@ -551,7 +552,7 @@ wider than the page)
 - Resume where you left off. The position is saved every 10 s and when leaving the app.
   Playback continues after returning to the app. ✅
 - Music: queue, shuffle, repeat, background audio, Now Playing and remote commands, and a
-  mini player at the bottom. ✅ (The mini player is decided later, Q-UX-18.)
+  music screen (§5.9). ✅ The mini player is removed (Q-UX-46).
 
 ### 5.8 Settings (removed)
 
@@ -565,8 +566,14 @@ There is no Settings screen (Q-UX-15). ✅
 
 ### 5.9 Music screen (Q-UX-40)
 
-The album and what plays from it. ❌ (today: an album list of tracks, the mini player, and
-the system's Now Playing)
+The album and what plays from it, with the system's Now Playing as before. ✅ (layout A,
+on every platform until layout B is built)
+
+- An album opens this screen without playing (Q-UX-41). Until a track of it plays, the
+  lines show the first track (or the track opened from a link or search) and Play starts
+  there (Q-UX-46). ✅
+- The mini player is removed; while music plays, Current and Home's Current tile lead
+  here (Q-UX-46). ✅
 
 #### 5.9.1 Layout B
 
@@ -584,29 +591,35 @@ Artwork on the left. On the right:
 
 #### 5.9.2 Layout A
 
-Artwork on top; below it lines 5–9 (no album information).
+Artwork on top; below it lines 5–9 (no album information); the album's name is the
+screen's title. ✅
 
 #### 5.9.3 Controls
 
-- Play, pause, stop, previous, next. ❌
-- Volume, and a position slider. ❌ (Apple TV: no volume; the TV and remote handle it.)
-- `i` (`info.circle`): the stream tags (§5.5.3) of the playing track. ❌
-- A button (`list.bullet`) that switches the artwork to the track list, and back. ❌
+- Play, pause, stop, previous, next. ✅
+- Volume, and a position slider. ✅ (Apple TV: no volume; the TV and remote handle it, and
+  the position is a bar.) As in Apple's apps: the system's volume slider on iPhone and
+  iPad, the app's own volume on the Mac (Q-UX-46).
+- `i` (`info.circle`): the stream tags (§5.5.3) of the playing track. ✅ (in a sheet)
+- A button (`list.bullet`) that switches the artwork to the track list, and back. ✅
 
 #### 5.9.4 Track list
 
 - Each track: number, song or movement name (with `Explicit`), length; the playing one
-  marked (`speaker.wave.2.fill`). ❌
-- Headings where they apply: disc number, then grouping or work. ❌
-- At the end: the extra credits and the copyright, when the files have them. ❌
+  marked (`speaker.wave.2.fill`). ✅ Choosing one plays the album from there.
+- Headings where they apply: disc number, then grouping or work. ✅
+- At the end: the extra credits and the copyright, when the files have them. ✅ (those of
+  the track shown; not yet seen with a real file)
 - The extra credits come from the `involvedpeople` and `performer` tags (Q-UX-45).
 - The album is `Explicit` when at least one track is.
-- Shuffle (`shuffle`) and repeat (`repeat` / `repeat.1`) stay, by the controls. ✅ (today
-  in the mini player)
+- Shuffle (`shuffle`) and repeat (`repeat` / `repeat.1`) stay, by the controls. ✅ Both
+  are kept from album to album; shuffle keeps the playing track and mixes the rest.
 - While music plays, the Current tile and bar item open this screen instead of the video
-  player.
+  player. ✅
 - From the server (Q-MEDIA-7): work and movement (`©wrk`, `©mvn`, `©mvi`, `©mvc`, `shwm`),
-  `involvedpeople`, `performer`, audio bit depth.
+  `involvedpeople`, `performer`, audio bit depth. In track lists: explicit, work, movement
+  name, number and count, "show work and movement", and composer (schema version 8,
+  Q-UX-46). ✅
 
 ## 6. Live behaviour
 

@@ -273,6 +273,8 @@ struct StreamTagsView: View {
                 }
             }
         }
+        // A container of its own, so the children keep their identifiers.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("detail.tags")
     }
 }
@@ -389,6 +391,8 @@ struct CastRow: View {
             .focusable()
             #endif
         }
+        // A container of its own, so the children keep their identifiers.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("detail.cast")
     }
 }

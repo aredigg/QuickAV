@@ -48,7 +48,6 @@ struct LibraryView: View {
             }
             Tab(value: LibraryTab.search, role: .search) { stack { SearchView(query: $searchText).navigationTitle("Search") } }
         }
-        .safeAreaInset(edge: .bottom) { miniPlayer }
         .onAppear { AppAudio.shared.music = music }
         .task(id: model.pendingLink?.url) { await openPendingLink() }
         #if os(tvOS)
@@ -59,18 +58,13 @@ struct LibraryView: View {
         #else
         .sheet(item: $opened) { linked($0) }
         #endif
-        // Outermost, so the mini player (a safe-area inset) and presented screens see it.
+        // Outermost, so presented screens see it.
         .environment(music)
     }
 
     /// Whether music or a video (in Home's tile) is going on.
     private var isPlaying: Bool {
         music.current != nil || NowPlaying.shared.video != nil
-    }
-
-    /// The mini player while music plays.
-    @ViewBuilder private var miniPlayer: some View {
-        if music.current != nil { MiniPlayer().padding() }
     }
 
     /// Looks up the item of a pending link and shows it.
@@ -85,12 +79,11 @@ struct LibraryView: View {
         if let detail { opened = OpenedItem(item: detail.item, play: link.play) }
     }
 
-    /// The details of a linked item in their own navigation stack (Menu/Done closes it).
+    /// A linked item (its details, or a track's music screen) in its own navigation stack
+    /// (Menu/Done closes it).
     private func linked(_ opened: OpenedItem) -> some View {
         NavigationStack {
-            ItemDetailView(item: opened.item, autoplay: opened.play)
-                // This screen covers the library's mini player; music started here needs one.
-                .safeAreaInset(edge: .bottom) { miniPlayer }
+            ItemDestination(item: opened.item, autoplay: opened.play)
                 #if !os(tvOS)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Done") { self.opened = nil } }
@@ -110,14 +103,14 @@ struct LibraryView: View {
         NavigationStack {
             content()
                 .libraryButtons()
-                .navigationDestination(for: Item.self) { ItemDetailView(item: $0).libraryButtons() }
+                .navigationDestination(for: Item.self) { ItemDestination(item: $0).libraryButtons() }
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .show(let show): ShowPage(show: show).libraryButtons()
                     case .season(let show, let season, let title): EpisodesView(show: show, season: season, title: title).libraryButtons()
                     case .channel(let channel): ChannelPage(channel: channel).libraryButtons()
                     case .channelEpisodes(let channel): ChannelEpisodesView(channel: channel).libraryButtons()
-                    case .album(let album): AlbumView(album: album).libraryButtons()
+                    case .album(let album): MusicScreen(artist: album.artist, album: album.title).libraryButtons()
                     case .artist(let artist): ArtistView(artist: artist).libraryButtons()
                     case .category(let category): CategoryRootView(category: category).navigationTitle(category.rawValue.capitalized).libraryButtons()
                     case .servers: ServerPickerView(embedded: true)

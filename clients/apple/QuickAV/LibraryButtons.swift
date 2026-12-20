@@ -138,16 +138,9 @@ struct CurrentView: View {
     /// The playing track or the last item.
     var body: some View {
         if let track = music.current {
-            // A first version; the music screen (Design.md §5.9) replaces it.
-            VStack(spacing: 24) {
-                ArtworkView(item: track.id, placeholder: "music.note")
-                    .aspectRatio(1, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: 500)
-                MiniPlayer()
-            }
-            .padding()
-            .navigationTitle("Current")
+            // While music plays, Current is the music screen of its album (Design.md §5.9).
+            MusicScreen(artist: track.albumArtist ?? track.artist ?? "", album: track.album ?? "", start: track)
+                .id("\(track.albumArtist ?? track.artist ?? "")\u{1F}\(track.album ?? "")")
         } else if let video = NowPlaying.shared.video {
             VStack(alignment: .leading, spacing: 16) {
                 Button { playing = .resume(video) } label: {

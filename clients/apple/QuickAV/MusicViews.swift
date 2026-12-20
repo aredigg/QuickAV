@@ -68,55 +68,6 @@ struct AlbumCard: View {
     }
 }
 
-/// An album's tracks, with play buttons.
-struct AlbumView: View {
-    /// The shared app state.
-    @Environment(AppModel.self) private var model
-    /// The music player.
-    @Environment(MusicPlayer.self) private var player
-    /// The album.
-    let album: QuickAVKit.Album
-    /// The tracks.
-    @State private var tracks: [Item] = []
-
-    /// The cover, play buttons and track list.
-    var body: some View {
-        List {
-            HStack(alignment: .bottom, spacing: 20) {
-                ArtworkView(item: album.representative, placeholder: "music.note")
-                    .frame(width: Platform.isTV ? 300 : 160, height: Platform.isTV ? 300 : 160)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(album.title).font(.title.bold())
-                    Text(album.artist).font(.title3)
-                    if let year = album.year { Text(String(year)).foregroundStyle(.secondary) }
-                    HStack {
-                        Button("Play", systemImage: "play.fill") { player.play(tracks, from: 0, model: model) }
-                        Button("Shuffle", systemImage: "shuffle") { player.play(tracks.shuffled(), from: 0, model: model) }
-                    }
-                    .disabled(tracks.isEmpty)
-                }
-            }
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                Button {
-                    player.play(tracks, from: index, model: model)
-                } label: {
-                    HStack {
-                        Text(track.track.map(String.init) ?? "").frame(width: 32, alignment: .trailing).foregroundStyle(.secondary)
-                        Text(track.title)
-                        Spacer()
-                        if track.playable == false { Image(systemName: "nosign").foregroundStyle(.secondary) }
-                        Text(formatDuration(track.durationSeconds) ?? "").foregroundStyle(.secondary).monospacedDigit()
-                    }
-                }
-                .disabled(track.playable == false)
-            }
-        }
-        .navigationTitle(album.title)
-        .task(id: model.libraryVersion) { tracks = (try? await model.client?.tracks(artist: album.artist, album: album.title)) ?? [] }
-    }
-}
-
 /// An artist's albums and music videos.
 struct ArtistView: View {
     /// The shared app state.

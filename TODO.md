@@ -17,11 +17,11 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–6 of 7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page; §1.19); next: the music screen, on the iPhone first |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…46) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), layout A on every platform; next: layout B (iPad, Mac, Apple TV, phones held sideways), and trying it all on devices |
 
-Tests: 304 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 61
-QuickAVKit tests; UI tests on iPhone (13) and
+Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 75
+QuickAVKit tests; UI tests on iPhone (14) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -425,6 +425,13 @@ API with ready-made tag values.
       `showEpisodes`, `markWatched`, `backgroundURL(item:for:)`, `ListKind` (season and
       "All episodes" lists keep their own choices); the `state` event's item is optional.
 
+- [x] Step 8 — for the music screen (added 2026-12-20 with apps step 7, Q-UX-46): list
+      entries carry `explicit`, `work`, `movement`, `movementNumber`, `movementCount`,
+      `showMovement` and `composer` (left out when empty), so an album's tracks load in one
+      request. Schema version 8 adds the columns, filled from the stored descriptions on
+      upgrade (no rescan); OpenAPI updated. Tests `music_facts_in_track_lists`,
+      `migration_to_v8_fills_music_columns`, `music_facts_in_lists`.
+
 ### 1.19 UI/UX rework — the apps (Design.md)
 
 Seven steps, in this order, the iPhone (layout A) first and every platform kept building
@@ -516,7 +523,21 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       from other devices (`AppModel.stateVersion`, bumped by the profile's `state`
       events). UI test `testDetailPage`. Not yet seen with real cast, network or rating
       tags.
-- [ ] Step 7 — music screen.
+- [x] Step 7 — music screen, layout A on every platform for now (decisions Q-UX-46,
+      2026-12-20): an album (or a track from a link or search, via `ItemDestination`)
+      opens the music screen without playing; the artwork, or the track list in its place
+      (`list.bullet`); the disc, work or grouping, the track (movement names with Roman
+      numerals when "show work and movement" is set; `Explicit`), artist and composer,
+      length · genre · year (`MusicText` in QuickAVKit); the position slider (a bar on
+      Apple TV); previous, play/pause, stop, next; shuffle, repeat, info (the stream tags
+      in a sheet) and the list button; the volume as in Apple's apps (system slider on
+      iPhone and iPad, the app's own on the Mac, none on Apple TV). The track list has
+      disc and work/grouping headings, the playing track marked, and the credits and
+      copyright of the track shown at the end. The queue rules (order, next and back,
+      repeat, shuffle keeping the playing track) moved into `PlayQueue` in QuickAVKit,
+      unit-tested; shuffle and repeat are kept from album to album. The mini player is
+      removed; Current shows the music screen while music plays. UI test
+      `testMusicScreen`. Not yet seen with real classical tags, credits or copyright.
 
 ## 2. Dependencies admitted
 

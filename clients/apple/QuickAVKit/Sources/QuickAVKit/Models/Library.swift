@@ -95,10 +95,27 @@ public struct Item: Codable, Sendable, Equatable, Identifiable, Hashable {
     public let hidden: Bool?
     /// The genre, when tagged.
     public let genre: String?
+    /// Whether the item is tagged explicit (absent when not).
+    public let explicit: Bool?
+    /// The work (`©wrk`), when tagged.
+    public let work: String?
+    /// The movement name (`©mvn`), when tagged.
+    public let movement: String?
+    /// The movement number (`©mvi`), when tagged.
+    public let movementNumber: Int?
+    /// The number of movements (`©mvc`), when tagged.
+    public let movementCount: Int?
+    /// Show the work and movement instead of the title (`shwm`; absent when not).
+    public let showMovement: Bool?
+    /// The composer (`©wrt`), when tagged.
+    public let composer: String?
     /// Whether this client can play it (with a session).
     public let playable: Bool?
     /// The requested profile's state.
     public let state: ItemState?
+
+    /// Whether the item is tagged explicit.
+    public var isExplicit: Bool { explicit == true }
 
     /// Compares by ID and title only (for `Hashable` in navigation).
     public func hash(into hasher: inout Hasher) {

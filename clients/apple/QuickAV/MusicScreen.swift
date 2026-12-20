@@ -20,8 +20,8 @@ struct ItemDestination: View {
     }
 }
 
-/// The music screen (Design.md §5.9, layout A): the artwork, or the track list in its
-/// place; the disc, the work or grouping, the track, the artist and composer, and length ·
+/// The music screen (Design.md §5.9): the artwork, or the track list in its place; in
+/// layout B the album's lines beside it (§5.9.1); the disc, the work or grouping, the track, the artist and composer, and length ·
 /// genre · year; then the position, the controls and the volume. Opening an album does not
 /// start it (Q-UX-41): until something from it plays, the lines show the first track (or
 /// the one opened), and Play starts there.
@@ -30,6 +30,8 @@ struct MusicScreen: View {
     @Environment(AppModel.self) private var model
     /// The music player.
     @Environment(MusicPlayer.self) private var player
+    /// The layout (Design.md §5.9.1, §5.9.2).
+    @Environment(\.screenLayout) private var layout
     /// The album artist.
     let artist: String
     /// The album title.
@@ -64,22 +66,29 @@ struct MusicScreen: View {
     /// The screen.
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if showingList {
-                    MusicTrackList(tracks: tracks, playing: playingHere ? player.current?.id : nil, detail: detail) { play(from: $0) }
-                } else if let shown {
-                    ArtworkView(item: shown.id, placeholder: "music.note")
-                        .aspectRatio(1, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .accessibilityHidden(true)
+            Group {
+                if layout == .b {
+                    // Layout B (Design.md §5.9.1): artwork (or the list) on the left; the
+                    // album, the track and the controls on the right.
+                    HStack(alignment: .top, spacing: Platform.isTV ? 60 : 32) {
+                        cover
+                            .containerRelativeFrame(.horizontal) { width, _ in width * 0.42 }
+                        VStack(alignment: .leading, spacing: 16) {
+                            albumLines
+                            if let shown { lines(shown).padding(.top, 8) }
+                            controls
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 16) {
+                        cover
+                        if let shown { lines(shown) }
+                        controls
+                    }
+                    .frame(maxWidth: 600, alignment: .leading)
                 }
-                if let shown { lines(shown) }
-                MusicControls(playingHere: playingHere, showingList: $showingList, showingInfo: $showingInfo) {
-                    play(from: shown)
-                }
-                .disabled(tracks.isEmpty && start == nil)
             }
-            .frame(maxWidth: Platform.isTV ? 900 : 600, alignment: .leading)
             .padding()
             .frame(maxWidth: .infinity)
         }
@@ -101,6 +110,41 @@ struct MusicScreen: View {
             guard let id = shown?.id else { return }
             detail = try? await model.client?.item(id, profile: model.profile?.id)
         }
+    }
+
+    /// The artwork, or the track list in its place.
+    @ViewBuilder private var cover: some View {
+        if showingList {
+            MusicTrackList(tracks: tracks, playing: playingHere ? player.current?.id : nil, detail: detail) { play(from: $0) }
+        } else if let shown {
+            ArtworkView(item: shown.id, placeholder: "music.note")
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The controls.
+    private var controls: some View {
+        MusicControls(playingHere: playingHere, showingList: $showingList, showingInfo: $showingInfo) {
+            play(from: shown)
+        }
+        .disabled(tracks.isEmpty && start == nil)
+    }
+
+    /// Lines 1–3 of Design.md §5.9.1 (layout B): the album with `Explicit` when a track is,
+    /// the album artist, and the album's length · genre · year.
+    @ViewBuilder private var albumLines: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(album).font(Platform.isTV ? .largeTitle.bold() : .title.bold()).lineLimit(2)
+                if MusicText.albumIsExplicit(tracks) { TagChip(text: "Explicit") }
+            }
+            if !artist.isEmpty { Text(artist).font(.title3) }
+            let facts = MusicText.albumFacts(tracks)
+            if !facts.isEmpty { Text(facts).font(.subheadline).foregroundStyle(.secondary) }
+        }
+        .accessibilityIdentifier("music.album")
     }
 
     /// Lines 5–9 of Design.md §5.9.1: disc, work or grouping, the track, artist and

@@ -19,6 +19,7 @@ struct QuickAVApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .readsScreenLayout()
                 .environment(model)
                 // `quickav://item/<id>` links from the tvOS Top Shelf.
                 .onOpenURL { model.open($0) }

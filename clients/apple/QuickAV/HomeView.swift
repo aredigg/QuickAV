@@ -2,7 +2,8 @@ import QuickAVKit
 import SwiftUI
 
 /// The start page (Design.md §5.1): the Current or Last tile first, then one tile per
-/// category with something in it. No rows and no greeting.
+/// category with something in it. No rows and no greeting. Layout B: the first tile is a
+/// band across the top and the categories one row below it (§2.1).
 struct HomeView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
@@ -38,19 +39,19 @@ struct HomeView: View {
     @ViewBuilder private var firstTile: some View {
         if let track = music.current {
             Button { tab = .current } label: {
-                TileLabel(name: "Current") { ArtworkView(item: track.id, placeholder: "music.note") }
+                HomeTileLabel(name: "Current") { ArtworkView(item: track.id, placeholder: "music.note") }
             }
             .cardButtonStyle()
             .accessibilityIdentifier("home.current")
         } else if let video = NowPlaying.shared.video {
             Button { playing = .resume(video) } label: {
-                TileLabel(name: "Current") { VideoSurface(player: video.player) }
+                HomeTileLabel(name: "Current") { VideoSurface(player: video.player) }
             }
             .cardButtonStyle()
             .accessibilityIdentifier("home.current")
         } else if let last = model.lastItem {
             Button { play(last) } label: {
-                TileLabel(name: "Last") { StreamFrameView(item: last, position: last.state?.positionSeconds ?? 0, store: .standard) }
+                HomeTileLabel(name: "Last") { StreamFrameView(item: last, position: last.state?.positionSeconds ?? 0, store: .standard) }
             }
             .cardButtonStyle()
             .accessibilityIdentifier("home.last")

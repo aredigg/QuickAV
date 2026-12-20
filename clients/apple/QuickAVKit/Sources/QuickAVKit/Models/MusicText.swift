@@ -88,4 +88,22 @@ public enum MusicText {
         }
         return lines
     }
+
+    /// Whether an album is explicit: when at least one track is (Q-UX-45).
+    public static func albumIsExplicit(_ tracks: [Item]) -> Bool {
+        tracks.contains(where: \.isExplicit)
+    }
+
+    /// The album's length · genre · year: the tracks' total length, the first genre, the
+    /// latest year; each left out when missing.
+    public static func albumFacts(_ tracks: [Item]) -> String {
+        let total = tracks.compactMap(\.durationSeconds).reduce(0, +)
+        return [
+            DetailText.length(total),
+            tracks.lazy.compactMap(\.genre).first { !$0.isEmpty },
+            tracks.compactMap(\.year).max().map(String.init),
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
+    }
 }

@@ -18,8 +18,20 @@ final class QuickAVUITests: XCTestCase {
         let server = try XCTUnwrap(server, "set QUICKAV_TEST_SERVER (just ui-test-apple does)")
         let app = XCUIApplication()
         app.launchArguments = ["-QuickAVServer", server, "-QuickAVProfile", "UITest"]
+        #if os(iOS)
+        // iPads run held sideways, in layout B (Design.md §2); iPhones upright, in layout A.
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+        #endif
         app.launch()
         return app
+    }
+
+    /// A tab of the library's bar: in the tab bar at the bottom of an iPhone, anywhere on an
+    /// iPad (its bar floats at the top and is not exposed as a tab bar).
+    @MainActor
+    private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let bar = app.tabBars.buttons[name].firstMatch
+        return bar.exists ? bar : app.buttons[name].firstMatch
     }
 
     /// Saves a screenshot of the current screen in the test results.
@@ -100,7 +112,7 @@ final class QuickAVUITests: XCTestCase {
 
         toggle.tap()
         // The track is half a second long: it plays and ends, and the screen stays on it.
-        XCTAssertTrue(app.tabBars.buttons["Current"].waitForExistence(timeout: 10) || app.buttons["Current"].exists)
+        XCTAssertTrue(tab("Current", in: app).waitForExistence(timeout: 10) || app.buttons["Current"].exists)
         let ended = NSPredicate(format: "label == %@", "Play")
         XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: ended, evaluatedWith: toggle)], timeout: 10), .completed)
         app.buttons["music.stop"].tap()
@@ -113,10 +125,13 @@ final class QuickAVUITests: XCTestCase {
     func testShell() throws {
         let app = try launch()
         XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.tabBars.buttons["Home"].exists)
-        XCTAssertTrue(app.tabBars.buttons["Search"].exists)
-        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
-        XCTAssertFalse(app.tabBars.buttons["Library"].exists)
+        // The bar is a tab bar at the bottom of an iPhone; on an iPad it floats at the top
+        // and is not exposed as a tab bar, so its buttons are looked up anywhere.
+        let tabs = app.tabBars.firstMatch.exists ? app.tabBars.buttons : app.buttons
+        XCTAssertTrue(tabs["Home"].firstMatch.exists)
+        XCTAssertTrue(tabs["Search"].firstMatch.exists)
+        XCTAssertFalse(tabs["Settings"].exists)
+        XCTAssertFalse(tabs["Library"].exists)
 
         let mute = app.buttons["library.mute"].firstMatch
         XCTAssertTrue(mute.exists)
@@ -224,7 +239,7 @@ final class QuickAVUITests: XCTestCase {
     func testSearch() throws {
         let app = try launch()
         XCTAssertTrue(app.scrollViews["home"].waitForExistence(timeout: 15))
-        app.tabBars.buttons["Search"].firstMatch.tap()
+        tab("Search", in: app).tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -441,16 +456,22 @@ final class QuickAVUITests: XCTestCase {
         favorite.tap()
         try check(waitFor(favorite, label: "Add to Favorites"), "not favourite again")
 
-        // The info sheet: the stream tags (the fixture is AVC with AAC audio).
-        app.buttons["detail.info"].tap()
-        // A link opens the page in a sheet of its own, which has a Done button too.
-        let done = app.otherElements["detail.infoView"].buttons["Done"]
-        try check(done.waitForExistence(timeout: 5), "info sheet")
-        XCTAssertTrue(app.staticTexts["AVC"].exists)
-        XCTAssertTrue(app.staticTexts["AAC"].exists)
-        snapshot("info sheet", app)
-        done.tap()
-        try check(done.waitForNonExistence(timeout: 5), "info closed")
+        // The stream tags (the fixture is AVC with AAC audio): in layout A in the info
+        // sheet, in layout B on the page itself.
+        if app.buttons["detail.info"].exists {
+            app.buttons["detail.info"].tap()
+            // A link opens the page in a sheet of its own, which has a Done button too.
+            let done = app.otherElements["detail.infoView"].buttons["Done"]
+            try check(done.waitForExistence(timeout: 5), "info sheet")
+            XCTAssertTrue(app.staticTexts["AVC"].exists)
+            XCTAssertTrue(app.staticTexts["AAC"].exists)
+            snapshot("info sheet", app)
+            done.tap()
+            try check(done.waitForNonExistence(timeout: 5), "info closed")
+        } else {
+            XCTAssertTrue(app.staticTexts["AVC"].exists, "layout B: tags on the page")
+            XCTAssertTrue(app.staticTexts["AAC"].exists)
+        }
 
         // Started elsewhere: the page follows, with Resume and Start Over.
         try await setPosition(1, of: "Test Movie")

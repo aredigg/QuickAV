@@ -17,11 +17,11 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…46) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), layout A on every platform; next: layout B (iPad, Mac, Apple TV, phones held sideways), and trying it all on devices |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…47) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), and layout B (first version); next: trying it all with real files on devices, then the list of changes |
 
 Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 76
-QuickAVKit tests; UI tests on iPhone (14) and
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 78
+QuickAVKit tests; UI tests on iPhone (14, layout A), iPad held sideways (14, layout B) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -541,6 +541,22 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
 - [x] After the first try on an iPhone (2026-12-20, Q-UX-47): episodes are written out
       (`Season 2 · Episode 4` on cards and rows, `Episode 12` for channels, only
       `Episode 4` beside Play), never `S2 E4` or `#12` (`DetailText.episodeLabel`).
+- [x] Layout B, first version (2026-12-20, Design.md §2.1): the layout follows the
+      window's shape (width ≥ height → B; Apple TV always B), measured at the root and
+      passed down (`screenLayout`). Server and profile tiles in a grid (2 columns on a
+      phone held sideways, 3 on iPad and Mac, 4 on Apple TV; Delete in the profile
+      long-press menu, since a grid cannot be swiped); Home's Current/Last as a wide band
+      with the name over its corner and the categories in one row; the detail page with
+      text on the left and artwork on the right, everything on the page (no info button);
+      the show and channel pages' next episode the same way; the music screen with the
+      artwork (or track list) on the left and the album, track and controls on the right
+      (`MusicText.albumFacts`, `albumIsExplicit`). The iPad UI tests run held sideways, in
+      layout B. Not yet: the Mac's hover highlight; a phone held sideways keeps the
+      system's bottom tab bar; judged only in the simulator so far (Q-UX-B2).
+- [x] Home stayed on "No media" when the app started while the server was still scanning:
+      items added between loading Home and connecting to the event feed sent no events,
+      and the first `hello` did not reload. Every `hello` now reloads (test
+      `firstHelloReloads`).
 
 ## 2. Dependencies admitted
 

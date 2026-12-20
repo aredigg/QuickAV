@@ -154,6 +154,21 @@ struct MovedServerTests {
         #expect(store.current?.profileID == nil)
     }
 
+    /// The first connection to the event stream reloads too: items added between loading
+    /// Home and connecting send no events (a server still scanning at start).
+    @Test func firstHelloReloads() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
+        let suite = "quickav.tests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let model = AppModel(clientInfo: ClientInfo(name: "Test", platform: "iOS", appVersion: "test"), store: ServerStore(suite: suite),
+                             defaults: UserDefaults(suiteName: suite)!)
+        await model.connect(address: "127.0.0.1:\(server.url.port!)")
+        let before = model.libraryVersion
+        await model.handle(.hello(updateId: 1))
+        // At least once (the live feed's own first hello may arrive meanwhile too).
+        #expect(model.libraryVersion > before)
+    }
+
     /// A state change of the current profile (from any device) tells open pages to reload
     /// (`stateVersion`); another profile's does not.
     @Test func stateEventsOfTheCurrentProfile() async throws {

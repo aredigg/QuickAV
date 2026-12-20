@@ -150,9 +150,20 @@ struct CategoryRootView: View {
 struct CategoryTiles: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
+    /// The layout: one per row in A, all in one row in B (Design.md §2.1).
+    @Environment(\.screenLayout) private var layout
 
     /// The category tiles.
     var body: some View {
+        if layout == .b {
+            HStack(alignment: .top, spacing: Platform.isTV ? 48 : 20) { tiles }
+        } else {
+            tiles
+        }
+    }
+
+    /// One tile per category with something in it.
+    private var tiles: some View {
         ForEach(model.categories.filter { $0.count > 0 }) { entry in
             if let category = entry.category {
                 NavigationLink(value: Route.category(category)) {
@@ -160,6 +171,7 @@ struct CategoryTiles: View {
                 }
                 .cardButtonStyle()
                 .accessibilityLabel(entry.title)
+                .frame(maxWidth: .infinity)
             }
         }
     }

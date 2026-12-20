@@ -87,4 +87,17 @@ struct MusicTextTests {
         let credits = [Credit(role: "Producer", name: "Ann"), Credit(role: nil, name: "Bo"), Credit(role: "Producer", name: "Ann")]
         #expect(MusicText.credits(credits) == ["Producer: Ann", "Bo"])
     }
+
+    /// The album's lines in layout B: explicit when a track is; length · genre · year from
+    /// the tracks (the total length, the first genre, the latest year).
+    @Test func album() throws {
+        let tracks = [
+            try track(1, #""title": "A", "durationSeconds": 1500, "year": 1998"#),
+            try track(2, #""title": "B", "durationSeconds": 1500, "genre": "Rock", "year": 1999, "explicit": true"#),
+        ]
+        #expect(MusicText.albumIsExplicit(tracks))
+        #expect(!MusicText.albumIsExplicit([tracks[0]]))
+        #expect(MusicText.albumFacts(tracks) == "50 min · Rock · 1999")
+        #expect(MusicText.albumFacts([]) == "")
+    }
 }

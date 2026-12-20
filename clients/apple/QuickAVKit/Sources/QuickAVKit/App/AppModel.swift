@@ -79,8 +79,6 @@ public final class AppModel {
     @ObservationIgnored private let locator: (@MainActor (String) async -> URL?)?
     /// The last library update ID seen on the event feed, to resume from after `suspend()`.
     @ObservationIgnored private var eventCursor: Int?
-    /// Whether the event feed has said `hello` since connecting (later ones are reconnects).
-    @ObservationIgnored private var greeted = false
 
     /// Creates the model. Tests inject stores, a stub URL session and a fixed provider.
     public init(
@@ -185,7 +183,6 @@ public final class AppModel {
         phase = .connecting
         eventTask?.cancel()
         eventCursor = nil
-        greeted = false
         discovery.stop()
         // A short timeout for the first contact: a saved address may be gone.
         let probe = APIClient(baseURL: url, urlSession: urlSession, timeout: 5)
@@ -279,7 +276,6 @@ public final class AppModel {
         }
         await handle(.profiles)
         if eventTask == nil {
-            greeted = false  // This refresh covers the new connection's `hello`.
             followEvents(url: server.url)
         }
         libraryVersion += 1
@@ -389,12 +385,11 @@ public final class AppModel {
         switch event {
         case .hello(let updateId):
             eventCursor = eventCursor ?? updateId
-            // A reconnect: item changes are replayed, but profile state is not.
-            if greeted {
-                libraryVersion += 1
-                await refreshHome()
-            }
-            greeted = true
+            // Every connection reloads: on a reconnect profile state is not replayed, and on
+            // the first one, items added between loading and connecting sent no events (a
+            // server still scanning when the app starts).
+            libraryVersion += 1
+            await refreshHome()
         case .item(let sequence, _, _):
             eventCursor = sequence
             libraryVersion += 1

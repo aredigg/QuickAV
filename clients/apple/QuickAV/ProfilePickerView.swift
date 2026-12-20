@@ -7,6 +7,8 @@ import SwiftUI
 struct ProfilePickerView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
+    /// The layout: a list in A, a grid in B (Design.md §2.1).
+    @Environment(\.screenLayout) private var layout
     /// Goes back to the library after choosing (embedded).
     @Environment(\.dismiss) private var dismiss
     /// Shown inside the library's navigation (from the top-right button) rather than on its
@@ -45,20 +47,10 @@ struct ProfilePickerView: View {
         }
     }
 
-    /// The profile tiles, the new-profile tile and any error.
+    /// The profile tiles, the new-profile tile and any error: a list in layout A (swipe to
+    /// delete), a grid in layout B.
     private var content: some View {
-        List {
-            ForEach(model.profiles) { profile in
-                row(profile)
-            }
-            newProfile
-            if let error {
-                Text(error)
-                    .foregroundStyle(.red)
-                    .hiddenRowSeparator()
-            }
-        }
-        .listStyle(.plain)
+        tiles
         .navigationTitle("Profiles")
         .sheet(isPresented: $choosingEmoji) { EmojiPickerView(selection: $newEmoji) }
         .sheet(item: $changingEmoji) { profile in
@@ -70,6 +62,35 @@ struct ProfilePickerView: View {
             TextField("Name", text: $renameText)
             Button("Cancel", role: .cancel) {}
             Button("Rename") { rename() }
+        }
+    }
+
+    /// The tiles in the layout's container.
+    @ViewBuilder private var tiles: some View {
+        if layout == .b {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    TileGrid {
+                        ForEach(model.profiles) { profile in row(profile) }
+                        newProfile
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
+                }
+                .padding()
+            }
+        } else {
+            List {
+                ForEach(model.profiles) { profile in
+                    row(profile)
+                }
+                newProfile
+                if let error {
+                    Text(error)
+                        .foregroundStyle(.red)
+                        .hiddenRowSeparator()
+                }
+            }
+            .listStyle(.plain)
         }
     }
 
@@ -93,6 +114,11 @@ struct ProfilePickerView: View {
             Button("Rename", systemImage: "pencil") { startRenaming(profile) }
             #if os(tvOS)
             Button("Delete", systemImage: "trash", role: .destructive) { delete(profile) }
+            #elseif os(iOS)
+            // A grid cannot be swiped: in layout B, Delete is in the long-press menu.
+            if layout == .b {
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(profile) }
+            }
             #endif
         }
         #if os(iOS)

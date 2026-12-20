@@ -1,17 +1,23 @@
 import QuickAVKit
 import SwiftUI
 
-/// The top of a detail page in layout A (Design.md §5.5.2): the artwork full width, the
-/// title, the episode line, length · genre · year, the Play line and the chapters. The
-/// info button opens the description, stream tags, network and cast in a sheet. Used by
-/// the detail page and, for the next episode, by the show and channel pages (Q-UX-44).
+/// The top of a detail page (Design.md §5.5). Used by the detail page and, for the next
+/// episode, by the show and channel pages (Q-UX-44).
+///
+/// - Layout A (§5.5.2): the artwork full width, the title, the episode line, length ·
+///   genre · year, the Play line and the chapters; the info button opens the description,
+///   stream tags, network and cast in a sheet.
+/// - Layout B (§5.5.1): everything on the page, text on the left and the artwork on the
+///   right: title, stream tags, episode line, length · genre · year, description, the Play
+///   line, the chapters, the network and the cast.
 struct DetailSummary: View {
+    /// The layout.
+    @Environment(\.screenLayout) private var layout
     /// The item (from the list, with the profile's state).
     let item: Item
     /// The full details, once loaded.
     let detail: ItemDetail?
-    /// The description in the info view: the episode's own, or the show's or channel's on
-    /// their pages.
+    /// The description: the episode's own, or the show's or channel's on their pages.
     let description: String?
     /// The Play button's identifier (UI tests tell the pages apart by it).
     var playIdentifier = "detail.play"
@@ -25,27 +31,76 @@ struct DetailSummary: View {
     /// The profile's state, the details' when loaded.
     private var state: ItemState? { detail?.item.state ?? item.state }
 
-    /// The summary.
+    /// The summary in the layout's arrangement.
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            DetailArtwork(item: item)
-            Text(DetailText.title(item))
-                .font(.title.bold())
-                .lineLimit(3)
-            if let line = DetailText.episodeLine(item) {
-                Text(line).font(.headline).lineLimit(2)
-            }
-            let facts = DetailText.facts(item, genre: detail?.metadata.genre)
-            if !facts.isEmpty {
-                Text(facts).font(.subheadline).foregroundStyle(.secondary)
-            }
-            PlayLine(item: item, state: state, playable: detail?.playability?.playable != false, playIdentifier: playIdentifier, play: play, changed: changed, info: { showingInfo = true })
-            if let chapters = detail?.chapters, !chapters.isEmpty {
-                ChapterRow(chapters: chapters) { play($0) }
+        Group {
+            if layout == .b {
+                HStack(alignment: .top, spacing: Platform.isTV ? 60 : 32) {
+                    VStack(alignment: .leading, spacing: 12) { textB }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    DetailArtwork(item: item)
+                        .containerRelativeFrame(.horizontal) { width, _ in width * 0.38 }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    DetailArtwork(item: item)
+                    title
+                    lines
+                    playLine(info: { showingInfo = true })
+                    chapters
+                }
             }
         }
         .sheet(isPresented: $showingInfo) {
             DetailInfoView(item: item, detail: detail, description: description)
+        }
+    }
+
+    /// Layout B's left side, in the order of Design.md §5.5.1.
+    @ViewBuilder private var textB: some View {
+        title
+        if let detail { StreamTagsView(detail: detail) }
+        lines
+        if let description, !description.isEmpty {
+            Text(description).lineLimit(Platform.isTV ? 6 : 8)
+        }
+        playLine(info: nil)
+        chapters
+        if let network = detail?.metadata.network, !network.isEmpty {
+            Text(network).font(.headline).accessibilityIdentifier("detail.network")
+        }
+        if let people = detail?.metadata.people, !people.isEmpty {
+            CastRow(people: people)
+        }
+    }
+
+    /// The title.
+    private var title: some View {
+        Text(DetailText.title(item))
+            .font(Platform.isTV ? .largeTitle.bold() : .title.bold())
+            .lineLimit(3)
+    }
+
+    /// The episode line and length · genre · year.
+    @ViewBuilder private var lines: some View {
+        if let line = DetailText.episodeLine(item) {
+            Text(line).font(.headline).lineLimit(2)
+        }
+        let facts = DetailText.facts(item, genre: detail?.metadata.genre)
+        if !facts.isEmpty {
+            Text(facts).font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    /// The Play line, with the info button in layout A only.
+    private func playLine(info: (() -> Void)?) -> some View {
+        PlayLine(item: item, state: state, playable: detail?.playability?.playable != false, playIdentifier: playIdentifier, play: play, changed: changed, info: info)
+    }
+
+    /// The chapters, when the file has them.
+    @ViewBuilder private var chapters: some View {
+        if let chapters = detail?.chapters, !chapters.isEmpty {
+            ChapterRow(chapters: chapters) { play($0) }
         }
     }
 }
@@ -99,8 +154,8 @@ struct PlayLine: View {
     let play: (Double) -> Void
     /// Called after watched or favourite changed.
     let changed: () async -> Void
-    /// Opens the info view.
-    let info: () -> Void
+    /// Opens the info view (layout A); `nil` without an info button (layout B shows it all).
+    let info: (() -> Void)?
 
     /// Where playback stopped, when it was started and is not watched.
     private var position: Double? {
@@ -122,7 +177,9 @@ struct PlayLine: View {
             if let code = DetailText.episodeCode(item) {
                 Text(code).font(.headline).foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
+            // Layout A pushes the icons to the right edge; in B's wide column they follow
+            // Play and the episode number (Design.md §5.5.5).
+            if info != nil { Spacer(minLength: 0) }
             if position != nil {
                 icon("Start Over", "arrow.counterclockwise", id: "detail.startOver") { play(0) }
                     .disabled(!playable)
@@ -149,7 +206,9 @@ struct PlayLine: View {
             .accessibilityAddTraits(favorite ? .isSelected : [])
             .accessibilityRemoveTraits(favorite ? [] : .isSelected)
             .disabled(model.profile == nil)
-            icon("Info", "info.circle", id: "detail.info", action: info)
+            if let info {
+                icon("Info", "info.circle", id: "detail.info", action: info)
+            }
         }
     }
 

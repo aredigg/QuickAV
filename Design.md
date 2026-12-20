@@ -156,37 +156,42 @@ On the first start: server → profile (choose, or create: emoji and name) → H
 
 | Layout | Where | Status |
 |---|---|---|
-| **A — vertical** | Phones held upright; any window taller than it is wide | ❌ (today: iPhone tab layout, §9) |
-| **B — horizontal or square** | Phones held sideways, iPad, Mac, Apple TV; any window as wide as it is tall or wider | ❌ (today: sidebar layout, §9) |
+| **A — vertical** | Phones held upright; any window taller than it is wide | ✅ |
+| **B — horizontal or square** | Phones held sideways, iPad, Mac, Apple TV; any window as wide as it is tall or wider | 🟡 first version, to be judged with real files (§2.1) |
 
 - The layout follows the shape of the display or window (width ≥ height → B), not the
-  device type. Turning a phone switches between A and B. ❌
-- A and B show the same screens, tiles and bar items, arranged for the shape. ❌
+  device type. Turning a phone switches between A and B. ✅ (measured at the root of the
+  window and passed to every screen)
+- A and B show the same screens, tiles and bar items, arranged for the shape. ✅
 
 ### 2.1 Layout B (Q-UX-32)
 
 The model is Apple's **Computers** app on Apple TV (the system's own look on each OS 27),
 with the same screens and the same flow as layout A: server → profile → Home → category →
-show/channel page → player. ❌
+show/channel page → player. 🟡 (first version, 2026-12-20)
 
 - **Bar:** Home, Current/Last and Search as tabs at the top (Apple TV, iPad, a phone held
   sideways); on the Mac in the window's toolbar. The top-right buttons (§3.2) stay at the
-  right of the same bar.
+  right of the same bar. 🟡 The system's tab bar: at the top on iPad and Apple TV; a phone
+  held sideways keeps it at the bottom (the system decides).
 - **Tiles:** in a grid instead of one per row. The server, profile and category tiles keep
   16:9 and their size steps down as the width grows: 2 columns on a phone held sideways, 3
-  on iPad and Mac, 4 to 5 on Apple TV.
+  on iPad and Mac, 4 to 5 on Apple TV. ✅ (4 on Apple TV). The profile grid cannot be
+  swiped, so Delete is in the long-press menu on iPhone and iPad in layout B.
 - **Home:** the Current/Last tile is a wide band across the top (the playback, frame or
   artwork, with the name over its lower-left corner), and the category tiles one row
-  below it.
+  below it. ✅
 - **Grids** (Movies, Shows, Channels, Standalone): as many poster columns as fit, with the
-  title and the year · genre · length line below each.
+  title and the year · genre · length line below each. ✅
 - **Show and channel pages:** the background image fills the whole screen; the next
   episode sits on the left over it, with play and the watched toggle; below, the row of
-  unplayed episodes scrolls sideways, then the seasons (or "All episodes").
+  unplayed episodes scrolls sideways, then the seasons (or "All episodes"). ✅ The next
+  episode uses the detail page's layout B (§5.5.1): its text on the left, its artwork on
+  the right.
 - **Apple TV:** focus moves between tiles and rows; the focused tile lifts (the system's
   card effect). Long press opens the menus (rename, delete).
 - **Mac:** pointer hover highlights a tile; icons at the right of names where Apple TV
-  uses a long press.
+  uses a long press. 🟡 (icons ✅; hover highlight ❌)
 - ❓ Q-UX-B2: To be judged on screen once built; column counts and sizes are first
   proposals.
 
@@ -435,10 +440,11 @@ still listed, with nothing playable on its page)
 
 ### 5.5 Detail page (Q-UX-36)
 
-One page for every video: movies, standalone, episodes of shows and channels. ✅ (layout
-A, on every platform until layout B is built)
+One page for every video: movies, standalone, episodes of shows and channels. ✅ (layouts A and B)
 
 #### 5.5.1 Layout B
+
+✅ (first version; the info button is left out, everything is on the page)
 
 ```
 Title                                         ┌─────────────────────┐
@@ -567,8 +573,8 @@ There is no Settings screen (Q-UX-15). ✅
 
 ### 5.9 Music screen (Q-UX-40)
 
-The album and what plays from it, with the system's Now Playing as before. ✅ (layout A,
-on every platform until layout B is built)
+The album and what plays from it, with the system's Now Playing as before. ✅ (layouts A
+and B)
 
 - An album opens this screen without playing (Q-UX-41). Until a track of it plays, the
   lines show the first track (or the track opened from a link or search) and Play starts
@@ -577,6 +583,8 @@ on every platform until layout B is built)
   here (Q-UX-46). ✅
 
 #### 5.9.1 Layout B
+
+✅ (first version; the track list takes the artwork's place on the left)
 
 Artwork on the left. On the right:
 

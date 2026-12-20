@@ -1,12 +1,13 @@
 import QuickAVKit
 import SwiftUI
 
-/// The detail page of every video (Design.md §5.5, layout A for now): the summary with the
-/// Play line and chapters, "can't play" with the reason, and the background image behind
-/// it. The description, stream tags, network and cast open from the info button.
+/// The detail page of every video (Design.md §5.5): the summary (``DetailSummary``, in
+/// layout A or B), "can't play" with the reason, and the background image behind it.
 struct ItemDetailView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
+    /// The layout: a column in A, the whole width in B.
+    @Environment(\.screenLayout) private var layout
     /// The music player (audio items play there).
     @Environment(MusicPlayer.self) private var music
     /// The item from the list.
@@ -45,7 +46,7 @@ struct ItemDetailView: View {
                 )
                 if let detail { playability(detail) }
             }
-            .frame(maxWidth: Platform.isTV ? 1100 : 700, alignment: .leading)
+            .frame(maxWidth: layout == .b ? .infinity : 700, alignment: .leading)
             .padding()
             .frame(maxWidth: .infinity)
         }

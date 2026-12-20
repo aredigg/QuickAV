@@ -134,3 +134,49 @@ struct TileIconView: View {
         }
     }
 }
+
+/// Home's Current/Last tile in layout B (Design.md §2.1): a wide band across the top with
+/// the playback, frame or artwork, and the name over its lower-left corner.
+struct BandLabel<Face: View>: View {
+    /// The name over the corner.
+    let name: String
+    /// What fills the band.
+    @ViewBuilder var face: () -> Face
+
+    /// The band.
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Platform.isTV ? 24 : 18, style: .continuous)
+        shape
+            .fill(.fill.tertiary)
+            .aspectRatio(Platform.isTV ? 3 : 2.4, contentMode: .fit)
+            .overlay { face() }
+            .overlay(alignment: .bottomLeading) {
+                Text(name)
+                    .font(Platform.isTV ? .title2.bold() : .title3.bold())
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 6)
+                    .padding(Platform.isTV ? 28 : 16)
+            }
+            .clipShape(shape)
+            .contentShape(shape)
+    }
+}
+
+/// Home's first tile in either layout: a tile in A, a band in B.
+struct HomeTileLabel<Face: View>: View {
+    /// The layout.
+    @Environment(\.screenLayout) private var layout
+    /// The name.
+    let name: String
+    /// What fills the rectangle.
+    @ViewBuilder var face: () -> Face
+
+    /// The tile or the band.
+    var body: some View {
+        if layout == .b {
+            BandLabel(name: name, face: face)
+        } else {
+            TileLabel(name: name, face: face)
+        }
+    }
+}

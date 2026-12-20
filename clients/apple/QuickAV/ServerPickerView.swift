@@ -24,7 +24,7 @@ struct ServerPickerView: View {
     /// The tiles, a connection error, or a searching indicator.
     private var content: some View {
         ScrollView {
-            LazyVStack(spacing: 24) {
+            VStack(spacing: 24) {
                 if case .failed(let message) = model.phase {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
@@ -33,11 +33,14 @@ struct ServerPickerView: View {
                 if model.discovery.servers.isEmpty {
                     searching
                 }
-                ForEach(model.discovery.servers) { server in
-                    Tile(name: server.name, icon: .symbol("server.rack"), selected: server.id == model.server?.id) {
-                        choose(server)
+                // One per row in layout A, a grid in layout B (Design.md §2.1).
+                TileGrid {
+                    ForEach(model.discovery.servers) { server in
+                        Tile(name: server.name, icon: .symbol("server.rack"), selected: server.id == model.server?.id) {
+                            choose(server)
+                        }
+                        .accessibilityIdentifier("servers.tile")
                     }
-                    .accessibilityIdentifier("servers.tile")
                 }
             }
             .padding()

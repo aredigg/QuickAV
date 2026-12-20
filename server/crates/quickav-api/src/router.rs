@@ -16,7 +16,7 @@ use tokio::sync::{broadcast, mpsc};
 use crate::dto::{
     AlbumEntry, CategoryEntry, ChangeEntry, CodecList, ErrorBody, FilterChoicesEntry, GroupEntry,
     HiddenChange, ItemDetail, ItemEntry, NewProfile, PinEntry, ProfileChange, ProfileEntry,
-    ServerInfo, SessionCreated, SessionRequest, StateChange, StateEntry, Unlocked,
+    ServerInfo, SessionCreated, SessionRequest, StateChange, StateEntry, Unlocked, WatchedChange,
 };
 use crate::events::{Event, EventHub, sse_message};
 use crate::guard::{HostPolicy, is_json_write};
@@ -426,6 +426,14 @@ impl Api {
                 self.groups(move |library| library.seasons(&show, access))
                     .await
             }
+            (_, ["shows", show, "episodes"]) if get => {
+                let show = (*show).to_owned();
+                let options = list_options(request)?;
+                let items = self
+                    .blocking(move |library| library.list_show_episodes(&show, &options, access))
+                    .await?;
+                self.items(request, items).await
+            }
             (_, ["shows", show, "seasons", season, "episodes"]) if get => {
                 let (show, season) = ((*show).to_owned(), number::<u32>(season, "season")?);
                 let options = list_options(request)?;
@@ -679,6 +687,9 @@ impl Api {
             (Method::Put, ["profiles", profile, "items", item, "state"]) => {
                 self.put_state(request, profile, item).await
             }
+            (Method::Post, ["profiles", profile, "state"]) => {
+                self.mark_watched(request, profile).await
+            }
             (_, [..]) if get => Err(ApiError::not_found("endpoint")),
             _ => Err(ApiError::new(
                 Status::METHOD_NOT_ALLOWED,
@@ -738,6 +749,25 @@ impl Api {
             item: item.0,
         });
         Ok(json(Status::OK, &StateEntry::from(state)))
+    }
+
+    /// `POST /api/v1/profiles/{profile}/state`: marks many items watched or unwatched at
+    /// once (the watched toggle of show, season and channel pages). Answers how many were
+    /// marked; items that do not exist are skipped. One `state` event without an item
+    /// tells clients.
+    async fn mark_watched(&self, request: &Request, profile: &str) -> ApiResult {
+        let profile = ProfileId(number(profile, "profile")?);
+        let change = body::<WatchedChange>(request)?;
+        let items: Vec<ItemId> = change.items.into_iter().map(ItemId).collect();
+        let marked = self
+            .blocking(move |library| library.set_watched(profile, &items, change.watched))
+            .await?
+            .ok_or_else(|| ApiError::not_found("profile"))?;
+        if marked > 0 {
+            self.events
+                .publish(Event::ItemStates { profile: profile.0 });
+        }
+        Ok(json(Status::OK, &serde_json::json!({ "marked": marked })))
     }
 
     /// Decides the access level of a request: full when no PIN is set or the request
@@ -1156,6 +1186,9 @@ async fn feed_events(
                 Ok(Event::Profiles) => sse_message(None, "profiles", "{}"),
                 Ok(Event::ItemState { profile, item }) => {
                     sse_message(None, "state", &format!("{{\"profile\":{profile},\"item\":{item}}}"))
+                }
+                Ok(Event::ItemStates { profile }) => {
+                    sse_message(None, "state", &format!("{{\"profile\":{profile}}}"))
                 }
                 Err(broadcast::error::RecvError::Closed) => return,
             },

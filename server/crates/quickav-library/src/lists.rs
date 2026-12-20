@@ -267,7 +267,7 @@ impl Library {
         };
         // The first episode: regular seasons before specials (season 0), then episode order.
         let sql = format!(
-            "SELECT show, show, COUNT(*), MAX(year),
+            "SELECT show, show, COUNT(*), MAX(year), MIN(genre),
                  (SELECT id FROM items i2 WHERE i2.category = items.category
                   AND i2.show = items.show AND i2.path IS NOT NULL AND i2.hidden = 0
                   ORDER BY coalesce(i2.season, 0) = 0, i2.season, {} LIMIT 1)
@@ -285,7 +285,8 @@ impl Library {
                 title: row.get(1)?,
                 count: row.get(2)?,
                 year: row.get(3)?,
-                representative: ItemId(row.get(4)?),
+                genre: row.get(4)?,
+                representative: ItemId(row.get(5)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -315,6 +316,36 @@ impl Library {
             Value::Text(show.to_owned()),
             Value::Integer(i64::from(season)),
         ];
+        params.extend(filter.params);
+        self.list_summaries(access, &sql, params)
+    }
+
+    /// Lists every episode of a show across its seasons, sorted and filtered (the show
+    /// page). The natural order is regular seasons first, then specials (season 0), each
+    /// in episode order.
+    ///
+    /// # Errors
+    ///
+    /// As [`list_items`](Self::list_items).
+    pub fn list_show_episodes(
+        &self,
+        show: &str,
+        options: &ListOptions,
+        access: Access,
+    ) -> Result<Vec<ItemSummary>> {
+        let filter = Filter::new(options, "items")?;
+        // No commas inside terms: `reversed` splits the order on them.
+        let natural = format!(
+            "(items.season IS NULL OR items.season = 0), items.season, {}",
+            crate::index::episode_order("items.")
+        );
+        let sql = format!(
+            "SELECT {SUMMARY_COLUMNS} FROM items WHERE path IS NOT NULL AND hidden = 0
+             AND category = 'shows' AND show = ?{} ORDER BY {}",
+            filter.sql,
+            item_order(options, &natural),
+        );
+        let mut params = vec![Value::Text(show.to_owned())];
         params.extend(filter.params);
         self.list_summaries(access, &sql, params)
     }

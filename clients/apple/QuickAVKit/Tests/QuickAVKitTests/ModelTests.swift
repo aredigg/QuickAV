@@ -25,6 +25,7 @@ struct ModelTests {
         let movies = try decoder.decode([Item].self, from: fixture("movies"))
         #expect(movies.first?.title == "Test Movie")
         #expect(movies.first?.playable == true)
+        #expect(movies.first?.genre == "Drama")
         let albums = try decoder.decode([Album].self, from: fixture("albums"))
         #expect(albums.first?.artist == "Test Artist")
         let artists = try decoder.decode([Group].self, from: fixture("artists"))

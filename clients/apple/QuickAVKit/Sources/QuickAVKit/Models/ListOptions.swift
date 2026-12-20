@@ -66,7 +66,27 @@ public struct ListOptions: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-/// Keeps each category's sort and filter choices in `UserDefaults`.
+/// A list whose sort and filter choices are kept: a category's grid, or the episode lists
+/// (every season shares one set of choices; every channel's "All episodes" another).
+public enum ListKind: Sendable, Hashable {
+    /// A category's grid (Movies, Shows, Channels, Standalone).
+    case category(Category)
+    /// A season's episodes.
+    case seasonEpisodes
+    /// A channel's "All episodes".
+    case channelEpisodes
+
+    /// The part of the defaults key.
+    var key: String {
+        switch self {
+        case .category(let category): category.rawValue
+        case .seasonEpisodes: "seasonEpisodes"
+        case .channelEpisodes: "channelEpisodes"
+        }
+    }
+}
+
+/// Keeps each list's sort and filter choices in `UserDefaults`.
 public struct ListOptionsStore: Sendable {
     /// The defaults suite name (`nil`: standard defaults).
     private let suite: String?
@@ -79,19 +99,25 @@ public struct ListOptionsStore: Sendable {
     /// The defaults.
     private var defaults: UserDefaults { suite.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
 
-    /// The key of a category's choices.
-    private static func key(_ category: Category) -> String { "quickav.listOptions.\(category.rawValue)" }
+    /// The key of a list's choices.
+    private static func key(_ list: ListKind) -> String { "quickav.listOptions.\(list.key)" }
 
-    /// The saved choices of a category (the defaults when none are saved).
-    public func options(for category: Category) -> ListOptions {
-        guard let data = defaults.data(forKey: Self.key(category)),
+    /// The saved choices of a list (the defaults when none are saved).
+    public func options(for list: ListKind) -> ListOptions {
+        guard let data = defaults.data(forKey: Self.key(list)),
               let options = try? JSONDecoder().decode(ListOptions.self, from: data) else { return ListOptions() }
         return options
     }
 
-    /// Saves a category's choices.
-    public func save(_ options: ListOptions, for category: Category) {
+    /// Saves a list's choices.
+    public func save(_ options: ListOptions, for list: ListKind) {
         guard let data = try? JSONEncoder().encode(options) else { return }
-        defaults.set(data, forKey: Self.key(category))
+        defaults.set(data, forKey: Self.key(list))
     }
+
+    /// The saved choices of a category's grid.
+    public func options(for category: Category) -> ListOptions { options(for: .category(category)) }
+
+    /// Saves a category grid's choices.
+    public func save(_ options: ListOptions, for category: Category) { save(options, for: .category(category)) }
 }

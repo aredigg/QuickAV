@@ -482,6 +482,64 @@ async fn state_follows_items_when_filtered() {
     fixture.server.stop().await;
 }
 
+/// The show page (Design.md §5.4.2): a show's episodes across seasons with the profile's
+/// state, and marking many items watched at once (the watched toggle, Q-UX-29).
+#[tokio::test]
+async fn show_page() {
+    let fixture = Fixture::start();
+    copy_fixture(&fixture.media, "show_episode_hevc.mp4");
+    fixture.library.scan_all().unwrap();
+    let addr = fixture.addr();
+    let profile = request(
+        addr,
+        "POST",
+        "/api/v1/profiles",
+        &[],
+        Some(&json!({"name": "P"})),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .unwrap();
+
+    let path = format!("/api/v1/shows/Test%20Show/episodes?profile={profile}");
+    let episodes = get(addr, &path, &[]).await.json();
+    assert_eq!(episodes.as_array().unwrap().len(), 1, "{episodes}");
+    assert_eq!(episodes[0]["title"], "Pilot, part 2");
+    assert_eq!(episodes[0]["state"]["watched"], false);
+    let episode = episodes[0]["id"].as_i64().unwrap();
+    let none = get(addr, "/api/v1/shows/Nothing/episodes", &[]).await;
+    assert_eq!(none.status, 200);
+    assert_eq!(none.json(), json!([]));
+
+    let mark = format!("/api/v1/profiles/{profile}/state");
+    let reply = request(
+        addr,
+        "POST",
+        &mark,
+        &[],
+        Some(&json!({"items": [episode, 99_999], "watched": true})),
+    )
+    .await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.json(), json!({"marked": 1}));
+    let unwatched = get(addr, &format!("{path}&unwatched=1"), &[]).await.json();
+    assert_eq!(unwatched, json!([]));
+
+    let missing = request(
+        addr,
+        "POST",
+        "/api/v1/profiles/999/state",
+        &[],
+        Some(&json!({"items": [episode], "watched": true})),
+    )
+    .await;
+    assert_eq!(missing.status, 404);
+    let bad = request(addr, "POST", &mark, &[], Some(&json!({"items": [episode]}))).await;
+    assert_eq!(bad.status, 400);
+    fixture.server.stop().await;
+}
+
 /// Sorting and filtering lists, and a category's filter choices (decision Q-API-8).
 #[tokio::test]
 async fn list_options() {

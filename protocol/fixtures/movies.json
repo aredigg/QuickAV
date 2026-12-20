@@ -3,6 +3,7 @@
     "addedAt": 1700000000,
     "category": "movies",
     "durationSeconds": 2.002,
+    "genre": "Drama",
     "id": 2,
     "playable": true,
     "title": "Test Movie",

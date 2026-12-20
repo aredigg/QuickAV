@@ -37,6 +37,8 @@ struct SSEParserTests {
             ("codecs", "{}", .codecs),
             ("profiles", "{}", .profiles),
             ("state", #"{"profile":1,"item":2}"#, .state(profile: 1, item: 2)),
+            // Several items at once (marking a show watched).
+            ("state", #"{"profile":1}"#, .state(profile: 1, item: nil)),
             ("item", "{}", nil),
             ("unknown", "{}", nil),
         ]
@@ -105,6 +107,8 @@ struct APIClientTests {
         let client = APIClient(baseURL: URL(string: "http://10.0.0.1:9393")!)
         #expect(client.streamURL(item: 7).absoluteString == "http://10.0.0.1:9393/api/v1/items/7/stream")
         #expect(client.artworkURL(item: 7, index: 1).absoluteString == "http://10.0.0.1:9393/api/v1/items/7/artwork?index=1")
+        #expect(client.backgroundURL(item: 7, for: .show).absoluteString == "http://10.0.0.1:9393/api/v1/items/7/background?for=show")
+        #expect(client.backgroundURL(item: 7).absoluteString == "http://10.0.0.1:9393/api/v1/items/7/background?for=item")
     }
 }
 

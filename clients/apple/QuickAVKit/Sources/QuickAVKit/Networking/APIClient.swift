@@ -65,7 +65,27 @@ public actor APIClient {
         Endpoint("items", String(item), "stream").url(base: baseURL)
     }
 
-    /// The URL of an item's embedded cover image.
+    /// What a background image is looked up for (`GET /items/{id}/background?for=`).
+    public enum BackgroundScope: String, Sendable {
+        /// The item itself (its own image, then its folder's).
+        case item
+        /// The show the item belongs to.
+        case show
+        /// The channel the item belongs to.
+        case channel
+        /// The album the track belongs to.
+        case album
+        /// The artist of the track.
+        case artist
+    }
+
+    /// The URL of the background image behind an item, show, channel, album or artist
+    /// (Design.md §3.4); the server answers 404 when there is none.
+    public nonisolated func backgroundURL(item: Int, for scope: BackgroundScope = .item) -> URL {
+        Endpoint("items", String(item), "background", query: [("for", scope.rawValue)]).url(base: baseURL)
+    }
+
+    /// The URL of an item's embedded cover image (`index` for items with several images).
     public nonisolated func artworkURL(item: Int, index: Int = 0) -> URL {
         Endpoint("items", String(item), "artwork", query: index == 0 ? [] : [("index", String(index))]).url(base: baseURL)
     }
@@ -211,6 +231,12 @@ public actor APIClient {
         try await get(Endpoint(segments: ["shows", show, "seasons", String(season), "episodes"], query: options.query + listQuery(profile: profile, playableOnly: false)))
     }
 
+    /// `GET /shows/{show}/episodes`: every episode of a show across its seasons (regular
+    /// seasons first, then specials, each in episode order unless sorted), for the show page.
+    public func showEpisodes(show: String, options: ListOptions = ListOptions(), profile: Int? = nil) async throws -> [Item] {
+        try await get(Endpoint(segments: ["shows", show, "episodes"], query: options.query + listQuery(profile: profile, playableOnly: false)))
+    }
+
     /// `GET /channels`, sorted and filtered like shows.
     public func channels(options: ListOptions = ListOptions(), profile: Int? = nil) async throws -> [Group] {
         try await get(Endpoint(segments: ["channels"], query: options.query + listQuery(profile: profile, playableOnly: false)))
@@ -325,5 +351,28 @@ public actor APIClient {
     @discardableResult
     public func updateState(profile: Int, item: Int, change: StateChange) async throws -> ItemState {
         try await write(Endpoint("profiles", String(profile), "items", String(item), "state"), method: "PUT", body: change)
+    }
+
+    /// The body of `POST /profiles/{id}/state`.
+    private struct WatchedBody: Encodable {
+        /// The item IDs.
+        let items: [Int]
+        /// Watched or unwatched.
+        let watched: Bool
+    }
+
+    /// The answer of `POST /profiles/{id}/state`.
+    private struct Marked: Decodable {
+        /// How many items were marked.
+        let marked: Int
+    }
+
+    /// `POST /profiles/{id}/state`: marks many items watched or unwatched at once (the
+    /// watched toggle of show, season and channel pages). Returns how many were marked;
+    /// unknown items are skipped.
+    @discardableResult
+    public func markWatched(profile: Int, items: [Int], watched: Bool) async throws -> Int {
+        let answer: Marked = try await write(Endpoint("profiles", String(profile), "state"), method: "POST", body: WatchedBody(items: items, watched: watched))
+        return answer.marked
     }
 }

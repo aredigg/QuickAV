@@ -13,7 +13,9 @@ use crate::access::{Access, restrict};
 use crate::background::{self, Background, BackgroundScope};
 use crate::error::{LibraryError, Result};
 use crate::fs::FileSystem;
-use crate::index::{self, Fields, FileState, Known, SUMMARY_COLUMNS, summary_from_row};
+use crate::index::{
+    self, Fields, FileState, Known, SUMMARY_COLUMN_COUNT, SUMMARY_COLUMNS, summary_from_row,
+};
 use crate::lists::ListOptions;
 use crate::model::{
     Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, Page, ScanReport,
@@ -475,6 +477,7 @@ impl Library {
                 count: row.get(2)?,
                 year: row.get(3)?,
                 representative: ItemId(row.get(4)?),
+                genre: None,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -765,10 +768,10 @@ impl Library {
                 |row| {
                     Ok((
                         summary_from_row(row)?,
-                        row.get::<_, Vec<u8>>(16)?,
-                        row.get::<_, i64>(17)?,
-                        row.get::<_, Vec<u8>>(18)?,
-                        row.get::<_, String>(19)?,
+                        row.get::<_, Vec<u8>>(SUMMARY_COLUMN_COUNT)?,
+                        row.get::<_, i64>(SUMMARY_COLUMN_COUNT + 1)?,
+                        row.get::<_, Vec<u8>>(SUMMARY_COLUMN_COUNT + 2)?,
+                        row.get::<_, String>(SUMMARY_COLUMN_COUNT + 3)?,
                     ))
                 },
             )
@@ -831,7 +834,10 @@ impl Library {
              ORDER BY fingerprint, id"
         ))?;
         let rows = statement.query_map([], |row| {
-            Ok((summary_from_row(row)?, row.get::<_, Vec<u8>>(16)?))
+            Ok((
+                summary_from_row(row)?,
+                row.get::<_, Vec<u8>>(SUMMARY_COLUMN_COUNT)?,
+            ))
         })?;
         let mut groups: Vec<(Vec<u8>, Vec<ItemSummary>)> = Vec::new();
         for row in rows {

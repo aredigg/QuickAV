@@ -219,6 +219,7 @@ components:
         track: {type: integer}
         addedAt: {type: integer}
         hidden: {type: boolean, description: Only present (true) in the duplicates list.}
+        genre: {type: string, description: The genre, when tagged.}
         playable: {type: boolean, description: Only with a session.}
         state: {$ref: "#/components/schemas/State"}
     Group:
@@ -230,6 +231,7 @@ components:
         count: {type: integer}
         year: {type: integer}
         representative: {type: integer, description: Item whose artwork stands for the group.}
+        genre: {type: string, description: "Shows and channels: the genre, when tagged."}
     Album:
       type: object
       required: [artist, title, tracks, representative]
@@ -523,6 +525,26 @@ paths:
       summary: Seasons of a show (key = season number).
       parameters: [{name: show, in: path, required: true, schema: {type: string}}]
       responses: {"200": {$ref: "#/components/responses/Groups"}}
+  /shows/{show}/episodes:
+    get:
+      summary: >-
+        Every episode of a show across its seasons (the show page): regular seasons first,
+        then specials (season 0), each in episode order unless sorted; filtered.
+      parameters:
+        - {name: show, in: path, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/Sort"}
+        - {$ref: "#/components/parameters/Reverse"}
+        - {$ref: "#/components/parameters/Genre"}
+        - {$ref: "#/components/parameters/Uhd"}
+        - {$ref: "#/components/parameters/Hdr"}
+        - {$ref: "#/components/parameters/Person"}
+        - {$ref: "#/components/parameters/Decade"}
+        - {$ref: "#/components/parameters/Unwatched"}
+        - {$ref: "#/components/parameters/Favorites"}
+        - {$ref: "#/components/parameters/Session"}
+        - {$ref: "#/components/parameters/Profile"}
+        - {$ref: "#/components/parameters/PlayableOnly"}
+      responses: {"200": {$ref: "#/components/responses/Items"}}
   /shows/{show}/seasons/{season}/episodes:
     get:
       summary: Episodes of a season, in episode order unless sorted; filtered.
@@ -714,6 +736,33 @@ paths:
       summary: Favourites by title (each with `state`).
       parameters: [{$ref: "#/components/parameters/ProfileId"}, {$ref: "#/components/parameters/Session"}]
       responses: {"200": {$ref: "#/components/responses/Items"}}
+  /profiles/{profile}/state:
+    post:
+      summary: Mark many items watched or unwatched at once.
+      description: >-
+        The watched toggle of show, season and channel pages. Marking watched resets the
+        position; favourites are kept. Items that do not exist are skipped. Sends one
+        `state` event without an item.
+      parameters: [{$ref: "#/components/parameters/ProfileId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items, watched]
+              properties:
+                items: {type: array, items: {type: integer}}
+                watched: {type: boolean}
+      responses:
+        "200":
+          description: How many items were marked.
+          content:
+            application/json:
+              schema: {type: object, required: [marked], properties: {marked: {type: integer}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /profiles/{profile}/items/{id}/state:
     get:
       summary: A profile's state for an item.
@@ -741,7 +790,8 @@ paths:
         * `reset` — the change log no longer reaches back to the requested ID; reload.
         * `codecs` — the library's codec set changed; fetch `/codecs` and register again.
         * `profiles` — profiles were created, renamed or deleted.
-        * `state` — `{"profile": p, "item": i}`; a profile's item state changed.
+        * `state` — `{"profile": p, "item": i}`; a profile's item state changed. Without
+          `item` (`{"profile": p}`), several items changed at once.
 
         Reconnect with `Last-Event-ID` (or `?since=n`) to receive the `item` events missed
         in between. A comment line (`: ping`) is sent every 30 seconds.

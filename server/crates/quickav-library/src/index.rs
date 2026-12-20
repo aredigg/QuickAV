@@ -874,7 +874,10 @@ pub(crate) fn duplicate_group_count(conn: &Connection) -> Result<usize> {
 /// The columns [`summary_from_row`] expects, in order.
 pub(crate) const SUMMARY_COLUMNS: &str =
     "id, category, title, year, duration_ms, show, season, episode,
-    grouping, artist, album_artist, album, disc, track, added_at, hidden";
+    grouping, artist, album_artist, album, disc, track, added_at, hidden, genre";
+
+/// The number of [`SUMMARY_COLUMNS`]: the index of the first column selected after them.
+pub(crate) const SUMMARY_COLUMN_COUNT: usize = 17;
 
 /// Builds an [`ItemSummary`] from a row selected with [`SUMMARY_COLUMNS`].
 ///
@@ -902,6 +905,7 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<ItemSummary> {
         track: row.get(13)?,
         added_at: row.get(14)?,
         hidden: row.get(15)?,
+        genre: row.get(16)?,
     })
 }
 

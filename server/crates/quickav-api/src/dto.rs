@@ -127,6 +127,16 @@ pub struct StateChange {
     pub favorite: Option<bool>,
 }
 
+/// `POST …/profiles/{id}/state` request body: the items to mark, and how.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchedChange {
+    /// The item IDs.
+    pub items: Vec<i64>,
+    /// Watched (`true`) or unwatched (`false`).
+    pub watched: bool,
+}
+
 /// An item in a list.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,6 +185,9 @@ pub struct ItemEntry {
     /// Hidden as a duplicate (only shown in the duplicates list).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// The genre, when tagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
     /// Whether the session's client can play it (only with a session).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playable: Option<bool>,
@@ -203,6 +216,7 @@ impl From<&ItemSummary> for ItemEntry {
             track: item.track,
             added_at: item.added_at,
             hidden: item.hidden,
+            genre: item.genre.clone(),
             playable: None,
             state: None,
         }
@@ -253,6 +267,9 @@ pub struct GroupEntry {
     pub year: Option<u16>,
     /// An item whose artwork represents the group.
     pub representative: i64,
+    /// The genre (shows and channels), when tagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
 }
 
 impl From<&Group> for GroupEntry {
@@ -264,6 +281,7 @@ impl From<&Group> for GroupEntry {
             count: group.count,
             year: group.year,
             representative: group.representative.0,
+            genre: group.genre.clone(),
         }
     }
 }
@@ -832,6 +850,7 @@ mod tests {
                 track: None,
                 added_at: 0,
                 hidden: false,
+                genre: Some("Drama".to_owned()),
             },
             path: "/a.mp4".into(),
             size: 1,
@@ -922,5 +941,16 @@ mod tests {
                 &serde_json::json!(true)
             )
         );
+    }
+
+    /// List entries carry the genre (Design.md §5.4.1), and leave it out when untagged.
+    #[test]
+    fn genre_in_lists() {
+        let mut summary = item(|_| {}).summary;
+        let entry = serde_json::to_value(super::ItemEntry::from(&summary)).unwrap();
+        assert_eq!(entry["genre"], "Drama");
+        summary.genre = None;
+        let entry = serde_json::to_value(super::ItemEntry::from(&summary)).unwrap();
+        assert!(entry.get("genre").is_none());
     }
 }

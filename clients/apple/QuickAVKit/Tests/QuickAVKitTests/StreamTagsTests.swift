@@ -82,6 +82,13 @@ struct ListOptionsTests {
         store.save(ListOptions(sort: .date, genre: "Drama"), for: .movies)
         #expect(store.options(for: .movies) == ListOptions(sort: .date, genre: "Drama"))
         #expect(store.options(for: .shows) == ListOptions())
+        // Episode lists (a season, a channel's "All episodes") keep their own choices.
+        #expect(store.options(for: .seasonEpisodes) == ListOptions())
+        store.save(ListOptions(unwatched: true), for: .seasonEpisodes)
+        #expect(store.options(for: .seasonEpisodes) == ListOptions(unwatched: true))
+        #expect(store.options(for: .channelEpisodes) == ListOptions())
+        store.save(ListOptions(reverse: true), for: .category(.shows))
+        #expect(store.options(for: .shows) == ListOptions(reverse: true))
     }
 
     /// The client sends the options and the profile.

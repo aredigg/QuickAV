@@ -121,6 +121,25 @@ struct EndToEndTests {
         try await client.deleteProfile(profile.id)
     }
 
+    /// The show page's calls (Design.md §5.4.2): every episode of a show across seasons,
+    /// and marking many items watched at once.
+    @Test func showPage() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4", "show_episode_hevc.mp4"])
+        let client = APIClient(baseURL: server.url)
+        let profile = try await client.createProfile(named: "Shows")
+        let episodes = try await client.showEpisodes(show: "Test Show", profile: profile.id)
+        #expect(episodes.map(\.title) == ["Pilot, part 2"])
+        #expect(episodes.first?.state?.watched == false)
+
+        let marked = try await client.markWatched(profile: profile.id, items: episodes.map(\.id) + [99_999], watched: true)
+        #expect(marked == 1)
+        var unwatched = ListOptions()
+        unwatched.unwatched = true
+        #expect(try await client.showEpisodes(show: "Test Show", options: unwatched, profile: profile.id).isEmpty)
+        #expect(try await client.markWatched(profile: profile.id, items: episodes.map(\.id), watched: false) == 1)
+        #expect(try await client.showEpisodes(show: "Test Show", options: unwatched, profile: profile.id).count == 1)
+    }
+
     /// The event stream reports a file added while connected.
     @Test func eventsFollowLibraryChanges() async throws {
         let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])

@@ -20,6 +20,12 @@ pub enum Event {
         /// The item.
         item: i64,
     },
+    /// A profile's state for several items changed at once (marking many watched); sent
+    /// as a `state` event without an item.
+    ItemStates {
+        /// The profile.
+        profile: i64,
+    },
 }
 
 /// Distributes events to every connected event stream.

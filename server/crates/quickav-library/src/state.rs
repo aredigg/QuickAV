@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::access::{Access, restrict};
 use crate::error::{LibraryError, Result};
-use crate::index::{SUMMARY_COLUMNS, summary_from_row, to_i64};
+use crate::index::{SUMMARY_COLUMN_COUNT, SUMMARY_COLUMNS, summary_from_row, to_i64};
 use crate::library::Library;
 use crate::model::{ItemId, ItemSummary};
 
@@ -409,6 +409,53 @@ impl Library {
         Ok(Some(state))
     }
 
+    /// Marks many items watched or unwatched for a profile at once (the watched toggle of
+    /// show, season and channel pages, Design.md Q-UX-29), in one transaction. Marking
+    /// watched resets the position, as in [`update_item_state`](Self::update_item_state);
+    /// favourites are kept. Items that do not exist are skipped.
+    ///
+    /// Returns how many items were marked, or `None` when the profile does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Fails on database errors.
+    pub fn set_watched(
+        &self,
+        profile: ProfileId,
+        items: &[ItemId],
+        watched: bool,
+    ) -> Result<Option<usize>> {
+        let now = self.clock.now();
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM profiles WHERE id = ?1",
+                params![profile.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            return Ok(None);
+        }
+        let mut marked = 0;
+        {
+            let mut statement = tx.prepare(
+                "INSERT INTO item_state (profile_id, item_id, position_ms, watched, favorite, updated_at)
+                 SELECT ?1, id, 0, ?3, 0, ?4 FROM items WHERE id = ?2
+                 ON CONFLICT (profile_id, item_id) DO UPDATE SET
+                     watched = ?3,
+                     position_ms = CASE WHEN ?3 THEN 0 ELSE position_ms END,
+                     updated_at = ?4",
+            )?;
+            for item in items {
+                marked += statement.execute(params![profile.0, item.0, watched, now])?;
+            }
+        }
+        tx.commit()?;
+        Ok(Some(marked))
+    }
+
     /// Runs a query returning summary columns followed by state columns.
     fn summaries_with_state(
         &self,
@@ -419,7 +466,10 @@ impl Library {
         let conn = self.conn()?;
         let mut statement = conn.prepare(&restrict(sql, access))?;
         let rows = statement.query_map(params, |row| {
-            Ok((summary_from_row(row)?, state_from_row(row, 16)?))
+            Ok((
+                summary_from_row(row)?,
+                state_from_row(row, SUMMARY_COLUMN_COUNT)?,
+            ))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

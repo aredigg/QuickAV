@@ -56,6 +56,8 @@ pub struct ItemSummary {
     pub added_at: i64,
     /// Whether the item is hidden as a duplicate.
     pub hidden: bool,
+    /// The genre (`©gen`), when tagged.
+    pub genre: Option<String>,
 }
 
 /// The full view of an item: summary, location, fingerprint and media description.
@@ -87,6 +89,9 @@ pub struct Group {
     pub year: Option<u16>,
     /// A representative item (e.g. for artwork): the first item in the group's order.
     pub representative: ItemId,
+    /// The genre of shows and channels (the first in alphabetical order among their
+    /// episodes); `None` for other groups.
+    pub genre: Option<String>,
 }
 
 /// An album in the music view.

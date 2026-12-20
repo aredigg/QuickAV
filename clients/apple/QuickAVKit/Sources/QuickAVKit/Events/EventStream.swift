@@ -12,8 +12,9 @@ public enum ServerEvent: Sendable, Equatable {
     case codecs
     /// Profiles were created, renamed or deleted.
     case profiles
-    /// A profile's state for an item changed.
-    case state(profile: Int, item: Int)
+    /// A profile's state for an item changed; without an item, for several at once
+    /// (marking a show watched).
+    case state(profile: Int, item: Int?)
 }
 
 extension ServerEvent {
@@ -43,8 +44,8 @@ extension ServerEvent {
             guard let payload, let seq = payload.seq, let item = payload.item, let kind = payload.kind else { return nil }
             self = .item(sequence: seq, item: item, kind: kind)
         case "state":
-            guard let payload, let profile = payload.profile, let item = payload.item else { return nil }
-            self = .state(profile: profile, item: item)
+            guard let payload, let profile = payload.profile else { return nil }
+            self = .state(profile: profile, item: payload.item)
         default: return nil
         }
     }

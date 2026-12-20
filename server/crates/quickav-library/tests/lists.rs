@@ -357,3 +357,106 @@ fn filter_choices() {
     assert_eq!(shows.genres, ["Comedy"]);
     assert!(!shows.uhd && !shows.hdr);
 }
+
+/// Items and shows carry their genre, for the lines below the cards (Design.md §5.4.1,
+/// §5.4.2).
+#[test]
+fn genres_in_lists() {
+    let (library, _) = setup();
+    let movies = library
+        .list_items(
+            Category::Movies,
+            &ListOptions::default(),
+            Page::ALL,
+            Access::Full,
+        )
+        .unwrap();
+    assert_eq!(movies[0].genre.as_deref(), Some("Horror"));
+    let shows = library
+        .list_shows(&ListOptions::default(), Access::Full)
+        .unwrap();
+    assert_eq!(shows[0].genre.as_deref(), Some("Comedy"));
+}
+
+/// A show's episodes across its seasons, in episode order (for the show page's next
+/// episode and its row of episodes not yet played), filtered like other lists.
+#[test]
+fn show_episodes_across_seasons() {
+    let (library, profile) = setup();
+    let all = library
+        .list_show_episodes("Show", &ListOptions::default(), Access::Full)
+        .unwrap();
+    let titles: Vec<_> = all.iter().map(|e| e.title.as_str()).collect();
+    assert_eq!(titles, ["Pilot", "Second", "Return"]);
+    let none = library
+        .list_show_episodes("No Such Show", &ListOptions::default(), Access::Full)
+        .unwrap();
+    assert_eq!(none.len(), 0, "{none:?}");
+
+    library
+        .update_item_state(
+            profile,
+            all[0].id,
+            StateUpdate {
+                watched: Some(true),
+                ..StateUpdate::default()
+            },
+        )
+        .unwrap();
+    let unwatched = ListOptions {
+        unwatched: true,
+        profile: Some(profile),
+        ..ListOptions::default()
+    };
+    let titles: Vec<_> = library
+        .list_show_episodes("Show", &unwatched, Access::Full)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.title)
+        .collect();
+    assert_eq!(titles, ["Second", "Return"]);
+}
+
+/// Marking many items at once (the watched toggle of show, season and channel pages,
+/// Q-UX-29): watched resets positions; unknown items are skipped; an unknown profile
+/// changes nothing.
+#[test]
+fn mark_many_watched() {
+    let (library, profile) = setup();
+    let episodes = library
+        .list_show_episodes("Show", &ListOptions::default(), Access::Full)
+        .unwrap();
+    let ids: Vec<_> = episodes.iter().map(|e| e.id).collect();
+    library
+        .update_item_state(
+            profile,
+            ids[1],
+            StateUpdate {
+                position: Some(std::time::Duration::from_secs(1)),
+                ..StateUpdate::default()
+            },
+        )
+        .unwrap();
+
+    let mut with_unknown = ids.clone();
+    with_unknown.push(quickav_library::ItemId(99_999));
+    assert_eq!(
+        library.set_watched(profile, &with_unknown, true).unwrap(),
+        Some(3)
+    );
+    for id in &ids {
+        let state = library.item_state(profile, *id).unwrap();
+        assert!(state.watched);
+        assert!(state.position.is_zero());
+    }
+    assert_eq!(
+        library.set_watched(profile, &ids[..2], false).unwrap(),
+        Some(2)
+    );
+    assert!(!library.item_state(profile, ids[0]).unwrap().watched);
+    assert!(library.item_state(profile, ids[2]).unwrap().watched);
+    assert_eq!(
+        library.set_watched(ProfileId(999), &ids, true).unwrap(),
+        None
+    );
+}

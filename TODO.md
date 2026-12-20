@@ -19,8 +19,8 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–4 of 7 done (QuickAVKit models, app shell, server and profile screens, Home; §1.19); next: category screens, on the iPhone first |
 
-Tests: 299 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 52
+Tests: 304 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 53
 QuickAVKit tests; UI tests on iPhone (10) and
 Apple TV (5) simulators.
 
@@ -414,6 +414,16 @@ API with ready-made tag values.
       paging (category items, channel episodes, recent, search), so pages are full. Golden
       fixtures and OpenAPI updated. The apps spell out languages and map the codes to
       their texts.
+- [x] Step 7 — for the category screens (added 2026-12-20 with apps step 5): list
+      entries carry the genre (items, and shows/channels: the first alphabetically among
+      their episodes); `GET /shows/{show}/episodes` lists a show's episodes across seasons
+      (regular seasons, then specials; sorted and filtered like other lists); `POST
+      /profiles/{id}/state` `{items, watched}` marks many items at once (watched resets
+      positions, unknown items skipped, answers `{marked}`) and sends one `state` event
+      without an item. Summary column offsets now follow `SUMMARY_COLUMN_COUNT`. Golden
+      fixtures and OpenAPI updated. QuickAVKit: `Item.genre`, `Group.genre`,
+      `showEpisodes`, `markWatched`, `backgroundURL(item:for:)`, `ListKind` (season and
+      "All episodes" lists keep their own choices); the `state` event's item is optional.
 
 ### 1.19 UI/UX rework — the apps (Design.md)
 

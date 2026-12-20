@@ -93,6 +93,8 @@ public struct Item: Codable, Sendable, Equatable, Identifiable, Hashable {
     public let addedAt: Int
     /// Hidden as a duplicate (only in the duplicates list).
     public let hidden: Bool?
+    /// The genre, when tagged.
+    public let genre: String?
     /// Whether this client can play it (with a session).
     public let playable: Bool?
     /// The requested profile's state.
@@ -116,6 +118,8 @@ public struct Group: Codable, Sendable, Equatable, Identifiable, Hashable {
     public let year: Int?
     /// An item whose artwork represents the group.
     public let representative: Int
+    /// The genre (shows and channels), when tagged.
+    public let genre: String?
 
     /// `Identifiable` conformance: the key.
     public var id: String { key }

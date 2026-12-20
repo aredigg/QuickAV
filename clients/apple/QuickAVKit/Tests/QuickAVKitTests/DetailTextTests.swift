@@ -38,12 +38,23 @@ struct DetailTextTests {
         #expect(DetailText.facts(try item(#""category": "standalone", "title": "Clip""#)) == "")
     }
 
-    /// The episode code beside Play: `S2 E4` for shows, `#12` for channels.
+    /// Beside Play only the episode: `Episode 4`, for shows and channels alike.
     @Test func episodeCode() throws {
-        #expect(DetailText.episodeCode(try item(#""category": "shows", "title": "P", "season": 2, "episode": 4"#)) == "S2 E4")
-        #expect(DetailText.episodeCode(try item(#""category": "channels", "title": "V", "episode": 12"#)) == "#12")
-        #expect(DetailText.episodeCode(try item(#""category": "shows", "title": "P", "episode": 4"#)) == nil)
+        #expect(DetailText.episodeCode(try item(#""category": "shows", "title": "P", "season": 2, "episode": 4"#)) == "Episode 4")
+        #expect(DetailText.episodeCode(try item(#""category": "shows", "title": "P", "episode": 4"#)) == "Episode 4")
+        #expect(DetailText.episodeCode(try item(#""category": "channels", "title": "V", "episode": 12"#)) == "Episode 12")
+        #expect(DetailText.episodeCode(try item(#""category": "shows", "title": "P", "season": 2"#)) == nil)
         #expect(DetailText.episodeCode(try item(#""category": "movies", "title": "M", "episode": 4"#)) == nil)
+    }
+
+    /// On cards and rows, written out: `Season 2 · Episode 4` for shows, `Episode 12` for
+    /// channels (never `S2 E4` or `#12`).
+    @Test func episodeLabel() throws {
+        #expect(DetailText.episodeLabel(try item(#""category": "shows", "title": "P", "season": 2, "episode": 4"#)) == "Season 2 · Episode 4")
+        #expect(DetailText.episodeLabel(try item(#""category": "shows", "title": "P", "episode": 4"#)) == "Episode 4")
+        #expect(DetailText.episodeLabel(try item(#""category": "shows", "title": "P", "season": 2"#)) == "Season 2")
+        #expect(DetailText.episodeLabel(try item(#""category": "channels", "title": "V", "season": 3, "episode": 12"#)) == "Episode 12")
+        #expect(DetailText.episodeLabel(try item(#""category": "movies", "title": "M", "episode": 4"#)) == nil)
     }
 
     /// Lengths: hours and minutes, minutes from 10 minutes, otherwise minutes and seconds.

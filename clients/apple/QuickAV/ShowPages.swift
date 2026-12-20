@@ -38,6 +38,7 @@ struct ShowPage: View {
                                     }
                                     .cardButtonStyle()
                                     .frame(width: Platform.isTV ? 360 : 200)
+                                    .accessibilityIdentifier("show.season")
                                 }
                             }
                         }
@@ -221,8 +222,8 @@ struct EpisodeProgress: View {
     }
 }
 
-/// An episode's code: `S2 E4` for shows, `#12` for channels.
-func episodeCode(_ item: Item) -> String? { DetailText.episodeCode(item) }
+/// An episode written out: `Season 2 · Episode 4` for shows, `Episode 12` for channels.
+func episodeCode(_ item: Item) -> String? { DetailText.episodeLabel(item) }
 
 /// A season's episodes (Design.md §5.4.2): the watched toggle, then the episodes, with the
 /// sort and filter button (Q-UX-30).

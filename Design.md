@@ -74,6 +74,7 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-19 | Q-UX-44 | Detail page: start over, watched and favourite as icon buttons in the Play line, and the chapter list on the page (and in the player). Show, season and channel pages use the same layout for the next episode, with the show's, season's or channel's description instead of the episode's (§5.5.5). |
 | 2026-12-19 | Q-UX-45 | Music: extra credits from the `involvedpeople` and `performer` tags; an album is explicit when at least one track is; shuffle and repeat stay; while music plays, Current opens the music screen (§5.9). |
 | 2026-12-20 | Q-UX-46 | Music screen: the track lists from the server carry explicit, work, movement and composer, so an album loads in one request; before anything of an album plays, the screen shows its first track (or the one opened) and Play starts there; the mini player is removed (Current and Home's Current tile lead back to the music screen); volume as in Apple's Music and TV apps: the system's slider on iPhone and iPad, the app's own on the Mac, none on Apple TV (§5.9). |
+| 2026-12-20 | Q-UX-47 | Episodes are written out, never `S2 E4` or `#12`: `Season 2 · Episode 4` for shows and `Episode 12` for channels on cards and rows; only `Episode 4` beside Play (§5.4.2, §5.5.1). |
 
 ---
 
@@ -410,7 +411,7 @@ still listed, with nothing playable on its page)
      shown when everything has been played.
   3. One long horizontal row with every episode not yet played, in order (across seasons),
      as in the Apple TV app: each with a frame 5 minutes in (the middle for episodes under
-     10 minutes), the episode code (`S2 E4`), title and length, and a progress bar if
+     10 minutes), the episode written out (`Season 2 · Episode 4`), title and length, and a progress bar if
      started. Choosing one plays it (Q-UX-29).
   4. The seasons, as posters (§3.4); a season opens its full episode list, with the sort
      and filter button.
@@ -446,7 +447,7 @@ Title                                         ┌──────────�
 Season 2 · Episode title                      │                     │
 2 h 12 min · Drama · 2019                     │                     │
 Description …                                 └─────────────────────┘
-[ ▶ Play ]  S2 E4
+[ ▶ Play ]  Episode 4
 Network
 Director   Cast       Cast       Screenwriter   →
 Name       Name       Name       Name
@@ -461,7 +462,7 @@ On the left, from the top:
 4. Length · genre · year.
 5. The description.
 6. A properly sized Play button (resumes where it stopped), with the episode number beside
-   it where there is one (`S2 E4`, channels `#12`).
+   it where there is one (`Episode 4`; the season is on the line above) (Q-UX-47).
 7. The network (TV network or publisher).
 8. The cast and crew (§5.5.4).
 

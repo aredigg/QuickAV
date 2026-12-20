@@ -8,11 +8,7 @@ func formatDuration(_ seconds: Double?) -> String? { DetailText.length(seconds) 
 /// the duration.
 func subtitle(of item: Item) -> String {
     var parts: [String] = []
-    if let season = item.season, let episode = item.episode, item.category == "shows" {
-        parts.append("S\(season) E\(episode)")
-    } else if let episode = item.episode, item.category == "channels" {
-        parts.append("#\(episode)")
-    }
+    if let label = DetailText.episodeLabel(item) { parts.append(label) }
     if let artist = item.artist, item.category == "music" { parts.append(artist) }
     if let year = item.year { parts.append(String(year)) }
     // Movies: year · genre · length (Design.md §5.4.1).

@@ -20,7 +20,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…46) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), layout A on every platform; next: layout B (iPad, Mac, Apple TV, phones held sideways), and trying it all on devices |
 
 Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 75
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 76
 QuickAVKit tests; UI tests on iPhone (14) and
 Apple TV (5) simulators.
 
@@ -538,6 +538,9 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       unit-tested; shuffle and repeat are kept from album to album. The mini player is
       removed; Current shows the music screen while music plays. UI test
       `testMusicScreen`. Not yet seen with real classical tags, credits or copyright.
+- [x] After the first try on an iPhone (2026-12-20, Q-UX-47): episodes are written out
+      (`Season 2 · Episode 4` on cards and rows, `Episode 12` for channels, only
+      `Episode 4` beside Play), never `S2 E4` or `#12` (`DetailText.episodeLabel`).
 
 ## 2. Dependencies admitted
 

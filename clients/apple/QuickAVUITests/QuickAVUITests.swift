@@ -375,7 +375,8 @@ final class QuickAVUITests: XCTestCase {
         XCTAssertTrue(app.buttons["next.play"].waitForExistence(timeout: 5))
 
         // A season's list, with the toggle and the sort and filter button.
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Season")).firstMatch.tap()
+        // By identifier: episode cards start with "Season 2 · Episode 5" too.
+        app.buttons["show.season"].firstMatch.tap()
         XCTAssertTrue(app.buttons["list.sortFilter"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["list.watched"].exists)
         app.buttons["list.sortFilter"].tap()

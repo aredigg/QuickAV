@@ -28,15 +28,21 @@ public enum DetailText {
             .joined(separator: " · ")
     }
 
-    /// The episode number beside Play: `S2 E4` for shows, `#12` for channels.
+    /// The episode number beside Play: `Episode 4`, for shows and channels alike (the
+    /// season is on the line above).
     public static func episodeCode(_ item: Item) -> String? {
-        if item.category == Category.shows.rawValue, let season = item.season, let episode = item.episode {
-            return "S\(season) E\(episode)"
-        }
-        if item.category == Category.channels.rawValue, let episode = item.episode {
-            return "#\(episode)"
-        }
-        return nil
+        guard isEpisode(item), let episode = item.episode else { return nil }
+        return "Episode \(episode)"
+    }
+
+    /// The episode written out on cards and rows: `Season 2 · Episode 4` for shows,
+    /// `Episode 12` for channels; `nil` for anything else.
+    public static func episodeLabel(_ item: Item) -> String? {
+        guard isEpisode(item) else { return nil }
+        var parts: [String] = []
+        if item.category == Category.shows.rawValue, let season = item.season { parts.append("Season \(season)") }
+        if let episode = item.episode { parts.append("Episode \(episode)") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// A length: `2 h 12 min`, `25 min` from 10 minutes, otherwise `4:05`; `nil` for none.

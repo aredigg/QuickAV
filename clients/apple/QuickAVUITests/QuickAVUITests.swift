@@ -49,7 +49,7 @@ final class QuickAVUITests: XCTestCase {
         movie.tap()
 
         XCTAssertTrue(app.staticTexts["Chapters"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Opening"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Opening")).firstMatch.exists)
         snapshot("detail", app)
 
         // "Resume" when an earlier run (on a shared server) left a position.
@@ -358,6 +358,72 @@ final class QuickAVUITests: XCTestCase {
         app.buttons["channel.allEpisodes"].tap()
         XCTAssertTrue(app.buttons["list.sortFilter"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["list.watched"].exists)
+    }
+
+    /// The detail page (Design.md §5.5.2, §5.5.5): title, length · genre · year, the Play
+    /// line with watched and favourite icons, the info sheet with the stream tags, and a
+    /// chapter that plays.
+    @MainActor
+    func testDetailPage() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        try await setPosition(0, of: "Test Movie")
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Test Movie") }
+        app.open(URL(string: "quickav://item/\(try await itemID("Test Movie"))")!)
+
+        try check(app.buttons["detail.play"].waitForExistence(timeout: 15), "Play")
+        XCTAssertEqual(app.buttons["detail.play"].label, "Play")
+        XCTAssertTrue(app.staticTexts["Test Movie"].exists)
+        XCTAssertFalse(app.buttons["detail.startOver"].exists, "not started: no start over")
+        sleep(1)
+        snapshot("detail page", app)
+
+        // Watched and favourite are icons that show their state.
+        let watched = app.buttons["detail.watched"]
+        watched.tap()
+        try check(waitFor(watched, label: "Mark as Unwatched"), "watched")
+        XCTAssertTrue(watched.isSelected)
+        watched.tap()
+        try check(waitFor(watched, label: "Mark as Watched"), "unwatched again")
+        XCTAssertFalse(watched.isSelected)
+        let favorite = app.buttons["detail.favorite"]
+        favorite.tap()
+        try check(waitFor(favorite, label: "Remove from Favorites"), "favourite")
+        favorite.tap()
+        try check(waitFor(favorite, label: "Add to Favorites"), "not favourite again")
+
+        // The info sheet: the stream tags (the fixture is AVC with AAC audio).
+        app.buttons["detail.info"].tap()
+        // A link opens the page in a sheet of its own, which has a Done button too.
+        let done = app.otherElements["detail.infoView"].buttons["Done"]
+        try check(done.waitForExistence(timeout: 5), "info sheet")
+        XCTAssertTrue(app.staticTexts["AVC"].exists)
+        XCTAssertTrue(app.staticTexts["AAC"].exists)
+        snapshot("info sheet", app)
+        done.tap()
+        try check(done.waitForNonExistence(timeout: 5), "info closed")
+
+        // Started elsewhere: the page follows, with Resume and Start Over.
+        try await setPosition(1, of: "Test Movie")
+        try check(app.buttons["detail.startOver"].waitForExistence(timeout: 10), "start over once started")
+        XCTAssertEqual(app.buttons["detail.play"].label, "Resume")
+        snapshot("detail page started", app)
+
+        // A chapter plays: the fixture is 2 s long, so it plays to the end and is then
+        // watched; the page shows it after the player closes.
+        app.buttons["detail.chapter"].firstMatch.tap()
+        sleep(5)
+        closePlayer(app)
+        try check(waitFor(app.buttons["detail.watched"], label: "Mark as Unwatched"), "played to the end")
+        XCTAssertEqual(app.buttons["detail.play"].label, "Play", "watched: played from the start")
+    }
+
+    /// Waits up to five seconds for an element's label.
+    @MainActor
+    private func waitFor(_ element: XCUIElement, label: String) -> Bool {
+        let predicate = NSPredicate(format: "label == %@", label)
+        return XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: 5) == .completed
     }
 
     /// Shows the player's controls with a tap above the centre (which is play/pause).

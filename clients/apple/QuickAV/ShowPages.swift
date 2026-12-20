@@ -24,7 +24,7 @@ struct ShowPage: View {
             VStack(alignment: .leading, spacing: 28) {
                 WatchedToggle(items: episodes) { await load() }
                 if let next = unplayed.first {
-                    NextEpisodeView(item: next) { play(next) }
+                    NextEpisodeView(item: next, play: { play(next, from: $0) }, changed: load)
                 }
                 EpisodeRow(items: unplayed) { play($0) }
                 if !seasons.isEmpty {
@@ -49,7 +49,7 @@ struct ShowPage: View {
         .background { PageBackground(item: episodes.first?.id, scope: .show) }
         .navigationTitle(show)
         .videoPlayer($playing)
-        .task(id: model.libraryVersion) { await load() }
+        .task(id: "\(model.libraryVersion)-\(model.stateVersion)") { await load() }
         .onChange(of: playing == nil) { _, closed in if closed { Task { await load() } } }
     }
 
@@ -65,6 +65,11 @@ struct ShowPage: View {
     /// Plays an episode from its saved position.
     private func play(_ item: Item) {
         Task { playing = await playerSource(for: item, model: model) }
+    }
+
+    /// Plays an episode from a position (the next episode's Play line and chapters).
+    private func play(_ item: Item, from position: Double) {
+        Task { playing = await playerSource(for: item, model: model, from: position) }
     }
 }
 
@@ -89,7 +94,7 @@ struct ChannelPage: View {
             VStack(alignment: .leading, spacing: 28) {
                 WatchedToggle(items: episodes) { await load() }
                 if let next = unplayed.first {
-                    NextEpisodeView(item: next) { play(next) }
+                    NextEpisodeView(item: next, play: { play(next, from: $0) }, changed: load)
                 }
                 EpisodeRow(items: Array(unplayed.prefix(10))) { play($0) }
                 NavigationLink(value: Route.channelEpisodes(channel)) {
@@ -102,7 +107,7 @@ struct ChannelPage: View {
         .background { PageBackground(item: episodes.first?.id, scope: .channel) }
         .navigationTitle(channel)
         .videoPlayer($playing)
-        .task(id: model.libraryVersion) { await load() }
+        .task(id: "\(model.libraryVersion)-\(model.stateVersion)") { await load() }
         .onChange(of: playing == nil) { _, closed in if closed { Task { await load() } } }
     }
 
@@ -116,37 +121,39 @@ struct ChannelPage: View {
     private func play(_ item: Item) {
         Task { playing = await playerSource(for: item, model: model) }
     }
+
+    /// Plays an episode from a position (the next episode's Play line and chapters).
+    private func play(_ item: Item, from position: Double) {
+        Task { playing = await playerSource(for: item, model: model, from: position) }
+    }
 }
 
-/// The next episode, large, with Play (or Resume when started) (Design.md §5.4.2). Step 6
-/// gives it the detail page's layout (Q-UX-44).
+/// The next episode at the top of a show or channel page, in the detail page's layout
+/// with the show's or channel's description in the info view (Design.md §5.5.5, Q-UX-44).
 struct NextEpisodeView: View {
+    /// The shared app state.
+    @Environment(AppModel.self) private var model
     /// The episode.
     let item: Item
-    /// Plays it.
-    let play: () -> Void
+    /// Plays it from a position in seconds.
+    let play: (Double) -> Void
+    /// Reloads the page after watched or favourite changed.
+    let changed: () async -> Void
+    /// The episode's details, once loaded.
+    @State private var detail: ItemDetail?
 
-    /// Whether the episode was started.
-    private var started: Bool { (item.state?.positionSeconds ?? 0) > 0 }
-
-    /// The frame, the episode line and the play button.
+    /// The summary.
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: play) {
-                TileFace { StreamFrameView(item: item, position: FrameStore.episodePosition(of: item), store: .episodes) }
-                    .overlay(alignment: .bottom) { EpisodeProgress(item: item) }
-            }
-            .cardButtonStyle()
-            .accessibilityLabel(item.title)
-            Text(episodeCode(item).map { "\($0) · \(item.title)" } ?? item.title)
-                .font(.title3.bold())
-                .lineLimit(2)
-            Button(action: play) {
-                Label(started ? "Resume" : "Play", systemImage: "play.fill")
-                    .frame(maxWidth: Platform.isTV ? nil : .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("next.play")
+        DetailSummary(
+            item: item,
+            detail: detail,
+            description: detail?.metadata.showDescription ?? detail?.metadata.longDescription ?? detail?.metadata.description,
+            playIdentifier: "next.play",
+            play: play,
+            changed: changed
+        )
+        .task(id: "\(item.id)-\(model.libraryVersion)-\(model.stateVersion)") {
+            detail = try? await model.client?.item(item.id, profile: model.profile?.id)
         }
     }
 }
@@ -215,15 +222,7 @@ struct EpisodeProgress: View {
 }
 
 /// An episode's code: `S2 E4` for shows, `#12` for channels.
-func episodeCode(_ item: Item) -> String? {
-    if item.category == QuickAVKit.Category.shows.rawValue, let season = item.season, let episode = item.episode {
-        return "S\(season) E\(episode)"
-    }
-    if item.category == QuickAVKit.Category.channels.rawValue, let episode = item.episode {
-        return "#\(episode)"
-    }
-    return nil
-}
+func episodeCode(_ item: Item) -> String? { DetailText.episodeCode(item) }
 
 /// A season's episodes (Design.md §5.4.2): the watched toggle, then the episodes, with the
 /// sort and filter button (Q-UX-30).

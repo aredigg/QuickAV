@@ -114,6 +114,7 @@ struct WatchedToggle: View {
         .disabled(items.isEmpty || model.profile == nil)
         .accessibilityIdentifier("list.watched")
         .accessibilityAddTraits(allWatched ? .isSelected : [])
+        .accessibilityRemoveTraits(allWatched ? [] : .isSelected)
     }
 
     /// Marks everything listed, then reloads.
@@ -124,11 +125,12 @@ struct WatchedToggle: View {
     }
 }
 
-/// The player for an item, from its saved position (from the start once watched).
+/// The player for an item, from `position`, or else its saved position (from the start
+/// once watched).
 @MainActor
-func playerSource(for item: Item, model: AppModel) async -> PlayerSource? {
+func playerSource(for item: Item, model: AppModel, from position: Double? = nil) async -> PlayerSource? {
     guard let client = model.client else { return nil }
-    let start = item.state?.watched == true ? 0 : item.state?.positionSeconds ?? 0
+    let start = position ?? (item.state?.watched == true ? 0 : item.state?.positionSeconds ?? 0)
     return .new(PlaybackRequest(item: item, url: client.streamURL(item: item.id), headers: await client.playbackHeaders(), start: start))
 }
 

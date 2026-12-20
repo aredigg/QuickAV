@@ -433,8 +433,8 @@ still listed, with nothing playable on its page)
 
 ### 5.5 Detail page (Q-UX-36)
 
-One page for every video: movies, standalone, episodes of shows and channels. ❌ (today:
-artwork, description and a technical list, the first pass)
+One page for every video: movies, standalone, episodes of shows and channels. ✅ (layout
+A, on every platform until layout B is built)
 
 #### 5.5.1 Layout B
 
@@ -472,12 +472,15 @@ On the right: the artwork (§3.4). A background image fills the page behind it w
 - Below it: the title; the season and episode title (shows) or episode title (channels);
   length · genre · year; Play with the episode number.
 - An `i` button (`info.circle`) next to Play opens a view of its own with the description,
-  the stream tags, the network and the cast. ❌
+  the stream tags, the network and the cast. ✅ It is a sheet (decided 2026-12-20), at
+  half height on iPhone and pulled up for more.
+- The chapters follow the Play line (§5.5.5). ✅
 
 #### 5.5.3 Stream tags (Q-UX-37)
 
 Short texts, each on a silver background with rounded corners, in the system's style. Each
-tag appears only when the file says it; missing values are left out. ❌
+tag appears only when the file says it; missing values are left out. ✅ (a line wraps when
+wider than the page)
 
 | Line | Tags, in order |
 |---|---|
@@ -512,7 +515,7 @@ tag appears only when the file says it; missing values are left out. ❌
 #### 5.5.4 Cast and crew (Q-UX-38)
 
 - One horizontal table across the page (scrolling sideways when it is wider), one cell
-  per person: the role on top, the name below. ❌
+  per person: the role on top, the name below. ✅ (not yet seen with a real file)
 - From the `iTunMOVI` tag (Q-MEDIA-6): cast, directors, co-directors, producers and
   screenwriters.
 - The role is the character name when the file gives one, otherwise the job (`Director`,
@@ -522,15 +525,18 @@ tag appears only when the file says it; missing values are left out. ❌
 
 - In the Play line, after Play and the episode number: start over
   (`arrow.counterclockwise`, when started), watched (`checkmark.circle` /
-  `checkmark.circle.fill`) and favourite (`heart` / `heart.fill`). ❌ (today: buttons
-  with text)
+  `checkmark.circle.fill`) and favourite (`heart` / `heart.fill`). ✅ Layout A adds the
+  info button (§5.5.2) at the end.
 - The chapter list on the page (a row of chapter titles with their start times; choosing
-  one plays from there), and in the player as today. ❌ (today: a list)
+  one plays from there), and in the player as today. ✅
 - "Can't play" with the reason, rare once unplayable items are hidden (Q-UX-15); kept for
   links and Top Shelf. ✅
 - Show, season and channel pages (§5.4.2, §5.4.3) use this same layout for the next
   episode at the top, with the show's, season's or channel's description instead of the
-  episode's; the unplayed row and the seasons (or All episodes) follow below. ❌
+  episode's; the unplayed row and the seasons (or All episodes) follow below. ✅ (show and
+  channel pages; the season list is a grid, §5.4.2)
+- An open page follows state changes made on other devices while it shows (decided
+  2026-12-20 with the detail page). ✅
 
 ### 5.6 Search
 

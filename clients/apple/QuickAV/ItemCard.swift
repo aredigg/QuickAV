@@ -2,13 +2,7 @@ import QuickAVKit
 import SwiftUI
 
 /// Formats a duration in seconds as `1 h 32 min` or `4:05`.
-func formatDuration(_ seconds: Double?) -> String? {
-    guard let seconds, seconds > 0 else { return nil }
-    let total = Int(seconds.rounded())
-    if total >= 3600 { return "\(total / 3600) h \(total % 3600 / 60) min" }
-    if total >= 600 { return "\(total / 60) min" }
-    return String(format: "%d:%02d", total / 60, total % 60)
-}
+func formatDuration(_ seconds: Double?) -> String? { DetailText.length(seconds) }
 
 /// The secondary line of an item: episode, artist or year, then (movies) the genre, and
 /// the duration.

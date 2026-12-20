@@ -47,6 +47,10 @@ public final class AppModel {
     public private(set) var recent: [Item] = []
     /// Grows whenever the library changes; views reload with `.task(id: libraryVersion)`.
     public private(set) var libraryVersion = 0
+    /// Grows whenever the current profile's state changes on the server (from this device
+    /// or another); open pages showing state reload with it. Lists do not, so they keep
+    /// their place.
+    public private(set) var stateVersion = 0
     /// A `quickav://` link (from the Top Shelf) waiting to be shown by the library.
     public var pendingLink: DeepLink?
     /// The item to resume when nothing plays: the most recent in Continue Watching
@@ -405,7 +409,10 @@ public final class AppModel {
         case .profiles:
             await reloadProfiles()
         case .state(let profileID, _):
-            if profileID == profile?.id { await refreshHome() }
+            if profileID == profile?.id {
+                stateVersion += 1
+                await refreshHome()
+            }
         }
     }
 }

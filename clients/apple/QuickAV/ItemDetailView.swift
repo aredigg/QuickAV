@@ -1,8 +1,9 @@
 import QuickAVKit
 import SwiftUI
 
-/// Everything about one item: artwork, description, technical details, playability, play
-/// buttons, chapters and the profile's state.
+/// The detail page of every video (Design.md §5.5, layout A for now): the summary with the
+/// Play line and chapters, "can't play" with the reason, and the background image behind
+/// it. The description, stream tags, network and cast open from the info button.
 struct ItemDetailView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
@@ -17,76 +18,58 @@ struct ItemDetailView: View {
     /// The full details.
     @State private var detail: ItemDetail?
     /// The video being played, when the player is open.
-    @State private var playing: PlaybackRequest?
+    @State private var playing: PlayerSource?
+
+    /// The item with the latest state.
+    private var current: Item { detail?.item ?? item }
+
+    /// Where the background image is looked up: the show's or channel's for episodes.
+    private var backgroundScope: APIClient.BackgroundScope {
+        switch item.category {
+        case QuickAVKit.Category.shows.rawValue: .show
+        case QuickAVKit.Category.channels.rawValue: .channel
+        default: .item
+        }
+    }
 
     /// The detail page.
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                ArtworkView(item: item.id, placeholder: item.category == "music" ? "music.note" : "film")
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .frame(maxWidth: Platform.isTV ? 900 : 700)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                Text(item.title).font(.largeTitle.bold())
-                Text(subtitle(of: item)).foregroundStyle(.secondary)
-                actions
-                if let detail {
-                    playability(detail)
-                    if let text = detail.metadata.longDescription ?? detail.metadata.description {
-                        Text(text).frame(maxWidth: 800, alignment: .leading)
-                    }
-                    technical(detail)
-                    if !detail.chapters.isEmpty { chapters(detail) }
-                }
+                DetailSummary(
+                    item: current,
+                    detail: detail,
+                    description: detail?.metadata.longDescription ?? detail?.metadata.description,
+                    play: play(from:),
+                    changed: load
+                )
+                if let detail { playability(detail) }
             }
+            .frame(maxWidth: Platform.isTV ? 1100 : 700, alignment: .leading)
             .padding()
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle(item.title)
+        .background { PageBackground(item: item.id, scope: backgroundScope) }
+        .navigationTitle(DetailText.title(item))
         #if os(iOS)
         // The page shows the title itself; a large navigation title would repeat it.
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .task(id: model.libraryVersion) {
-            detail = try? await model.client?.item(item.id, profile: model.profile?.id)
+        .task(id: "\(model.libraryVersion)-\(model.stateVersion)") {
+            await load()
             if autoplay, !autoplayed, let detail, detail.playability?.playable != false {
                 autoplayed = true
-                play(from: detail.item.state?.positionSeconds ?? 0)
+                let state = detail.item.state
+                play(from: state?.watched == true ? 0 : state?.positionSeconds ?? 0)
             }
         }
-        #if os(macOS)
-        .sheet(item: $playing) { request in PlayerView(request: request).frame(minWidth: SystemPlayer.initialSize.width, minHeight: SystemPlayer.initialSize.height) }
-        #else
-        .fullScreenCover(item: $playing) { request in PlayerView(request: request) }
-        #endif
+        .videoPlayer($playing)
+        .onChange(of: playing == nil) { _, closed in if closed { Task { await load() } } }
     }
 
-    /// The profile's state, refreshed with the details.
-    private var state: ItemState? { detail?.item.state ?? item.state }
-
-    /// Play, resume, watched and favourite buttons.
-    private var actions: some View {
-        HStack(spacing: 16) {
-            let position = state?.positionSeconds ?? 0
-            if position > 0 {
-                Button("Resume", systemImage: "play.fill") { play(from: position) }
-                Button("Start Over", systemImage: "arrow.counterclockwise") { play(from: 0) }
-            } else {
-                Button("Play", systemImage: "play.fill") { play(from: 0) }
-            }
-            Button(state?.watched == true ? "Mark Unwatched" : "Mark Watched", systemImage: state?.watched == true ? "eye.slash" : "eye") {
-                Task {
-                    await model.update(item: item.id, watched: state?.watched != true)
-                    detail = try? await model.client?.item(item.id, profile: model.profile?.id)
-                }
-            }
-            Button(state?.favorite == true ? "Unfavorite" : "Favorite", systemImage: state?.favorite == true ? "heart.fill" : "heart") {
-                Task {
-                    await model.update(item: item.id, favorite: state?.favorite != true)
-                    detail = try? await model.client?.item(item.id, profile: model.profile?.id)
-                }
-            }
-        }
-        .disabled(detail?.playability?.playable == false)
+    /// Loads the details with the profile's state.
+    private func load() async {
+        detail = (try? await model.client?.item(item.id, profile: model.profile?.id)) ?? detail
     }
 
     /// Opens the player (or the music player for audio).
@@ -97,13 +80,13 @@ struct ItemDetailView: View {
             return
         }
         Task {
-            playing = PlaybackRequest(
-                item: item,
+            playing = .new(PlaybackRequest(
+                item: current,
                 url: client.streamURL(item: item.id),
                 headers: await client.playbackHeaders(),
                 start: position,
                 description: detail?.metadata.longDescription ?? detail?.metadata.description
-            )
+            ))
         }
     }
 
@@ -131,53 +114,6 @@ struct ItemDetailView: View {
         case .resolution(let width, let height): "Picture too large (\(width)×\(height))"
         case .frameRate(let fps): "Frame rate too high (\(Int(fps)) fps)"
         case .other(let text): text
-        }
-    }
-
-    /// Resolution, HDR, codecs, audio and subtitle tracks.
-    private func technical(_ detail: ItemDetail) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-            ForEach(detail.videoTracks) { track in
-                GridRow {
-                    Text("Video").foregroundStyle(.secondary)
-                    Text([track.width.flatMap { w in track.height.map { "\(w)×\($0)" } }, track.dynamicRange?.uppercased(), track.dolbyVisionCodec.map { _ in "Dolby Vision" }, track.frameRate.map { String(format: "%.3g fps", $0) }, track.codec].compactMap { $0 }.joined(separator: " · "))
-                }
-            }
-            ForEach(detail.audioTracks) { track in
-                GridRow {
-                    Text("Audio").foregroundStyle(.secondary)
-                    Text([track.language, track.title, track.channels.map { "\($0) ch" }, track.atmos == true ? "Atmos" : nil, track.codec].compactMap { $0 }.joined(separator: " · "))
-                }
-            }
-            ForEach(detail.subtitleTracks) { track in
-                GridRow {
-                    Text("Subtitles").foregroundStyle(.secondary)
-                    Text([track.language, track.title, track.forced == true ? "forced" : nil].compactMap { $0 }.joined(separator: " · "))
-                }
-            }
-            GridRow {
-                Text("File").foregroundStyle(.secondary)
-                Text(ByteCountFormatter.string(fromByteCount: Int64(detail.size), countStyle: .file))
-            }
-        }
-        .font(.callout)
-    }
-
-    /// The chapter list; choosing one starts playback there.
-    private func chapters(_ detail: ItemDetail) -> some View {
-        VStack(alignment: .leading) {
-            Text("Chapters").font(.title3.bold())
-            ForEach(Array(detail.chapters.enumerated()), id: \.offset) { _, chapter in
-                Button {
-                    play(from: chapter.startSeconds)
-                } label: {
-                    HStack {
-                        Text(formatDuration(chapter.startSeconds) ?? "0:00").monospacedDigit().foregroundStyle(.secondary)
-                        Text(chapter.title)
-                    }
-                }
-                .buttonStyle(.borderless)
-            }
         }
     }
 }

@@ -154,6 +154,27 @@ struct MovedServerTests {
         #expect(store.current?.profileID == nil)
     }
 
+    /// A state change of the current profile (from any device) tells open pages to reload
+    /// (`stateVersion`); another profile's does not.
+    @Test func stateEventsOfTheCurrentProfile() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
+        let suite = "quickav.tests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let model = AppModel(clientInfo: ClientInfo(name: "Test", platform: "iOS", appVersion: "test"), store: ServerStore(suite: suite),
+                             defaults: UserDefaults(suiteName: suite)!)
+        await model.connect(address: "127.0.0.1:\(server.url.port!)")
+        try await model.createProfile(named: "Fox", emoji: "🦊")
+        let fox = try #require(model.profile)
+
+        let before = model.stateVersion
+        await model.handle(.state(profile: fox.id + 1, item: 1))
+        #expect(model.stateVersion == before)
+        await model.handle(.state(profile: fox.id, item: 1))
+        #expect(model.stateVersion == before + 1)
+        await model.handle(.state(profile: fox.id, item: nil))
+        #expect(model.stateVersion == before + 2)
+    }
+
     /// Choosing a server already used on this device brings back the profile chosen on it
     /// (Design.md §4.1), also when it is reached by a new connection rather than a relaunch.
     @Test func knownServerRestoresItsProfile() async throws {

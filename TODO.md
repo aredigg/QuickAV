@@ -17,11 +17,11 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 3b | Import folder for new media (requested 2026-12-07) | **Done** (§1.16) |
 | 4 | Windows/Android/Linux client framework | Postponed (decided) |
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
-| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–5 of 7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens; §1.19); next: the detail page, on the iPhone first |
+| UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…45) | **In progress** — design written and answered; server steps 1–6 done (§1.18); apps steps 1–6 of 7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page; §1.19); next: the music screen, on the iPhone first |
 
 Tests: 304 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 53
-QuickAVKit tests; UI tests on iPhone (12) and
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 61
+QuickAVKit tests; UI tests on iPhone (13) and
 Apple TV (5) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -503,7 +503,19 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       player presentation is shared (`videoPlayer`). Not yet: shows and channels with
       nothing playable are still listed; background images not seen with real files.
       UI tests `testShowPage`, `testChannelPage`.
-- [ ] Step 6 — detail page.
+- [x] Step 6 — detail page, layout A on every platform for now (layout B later, decided
+      2026-12-20): the artwork full width at its own shape, the title (the show's or
+      channel's for episodes), `Season 2 · Episode title` or the episode title, length ·
+      genre · year (`DetailText` in QuickAVKit), the Play line (Play or Resume, the episode
+      code, then start over, watched, favourite and info as icons), the chapters as a row
+      that plays from a chapter's start, "can't play" with the reason, and the background
+      image behind the page. The info button opens a sheet (decided 2026-12-20) with the
+      description, the stream tags (wrapping lines; the subtitle table), the network and
+      the cast and crew. The show and channel pages show their next episode in the same
+      layout, with the show's or channel's description. Open pages follow state changes
+      from other devices (`AppModel.stateVersion`, bumped by the profile's `state`
+      events). UI test `testDetailPage`. Not yet seen with real cast, network or rating
+      tags.
 - [ ] Step 7 — music screen.
 
 ## 2. Dependencies admitted

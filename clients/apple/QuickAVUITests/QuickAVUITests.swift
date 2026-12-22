@@ -324,6 +324,88 @@ final class QuickAVUITests: XCTestCase {
         snapshot("deleted", app)
     }
 
+    /// Light mode (the Apple TV's own setting): the toolbar buttons are icons only (their
+    /// titles were cut to "…"), and pages opened from a link (Top Shelf) are readable (they
+    /// were black on black). The music screen opens with the focus on Play.
+    @MainActor
+    func testScreensInLightMode() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        XCUIDevice.shared.appearance = .light
+        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .dark }
+        let app = try launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        let toolbar = app.navigationBars.firstMatch.buttons.allElementsBoundByIndex
+        XCTAssertFalse(toolbar.isEmpty)
+        // An icon-only button is a capsule round the icon (with a title it was twice as wide
+        // as tall, the title cut to "…").
+        for button in toolbar {
+            XCTAssertLessThan(button.frame.width, button.frame.height * 1.8, "\(button.label): an icon only")
+        }
+        snapshot("home in light mode", app)
+
+        let movie = try await itemID("Long Movie")  // No artwork: nothing behind the text.
+        app.open(URL(string: "quickav://item/\(movie)")!)
+        try check(app.buttons["detail.play"].waitForExistence(timeout: 15), "details from a link")
+        sleep(2)
+        snapshot("details in light mode", app)
+        XCTAssertTrue(isReadable(app.staticTexts["detail.title"].firstMatch, in: app), "the title")
+
+        let track = try await itemID("Track Three")
+        app.open(URL(string: "quickav://item/\(track)")!)
+        let play = app.buttons["music.playPause"].firstMatch
+        try check(play.waitForExistence(timeout: 15), "music screen from a link")
+        sleep(2)
+        snapshot("music in light mode", app)
+        XCTAssertTrue(isReadable(app.staticTexts["Test Artist"].firstMatch, in: app), "the artist")
+        XCTAssertTrue(play.hasFocus, "Play has the focus")
+    }
+
+    /// Moving the focus along the tab bar over Last does not play it: Apple TV selects a tab
+    /// as soon as it has the focus, so Last only shows the page (with Resume).
+    @MainActor
+    func testFocusOverLastDoesNotPlay() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        try await setPosition(10, of: "Long Movie")
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
+        let last = tab("Last", in: app)
+        try check(last.waitForExistence(timeout: 10), "Last tab")
+        try check(moveFocus(to: last, in: app), "Last focused")
+        try check(app.buttons["detail.play"].waitForExistence(timeout: 10), "Last's page")
+        sleep(13)  // Longer than the periodic save of a playing video.
+        snapshot("last", app)
+        let position = try await position(of: "Long Movie")
+        XCTAssertEqual(position, 10, accuracy: 0.5, "not playing")
+        XCTAssertEqual(app.buttons["detail.play"].label, "Resume")
+    }
+
+    /// Whether a text stands out from what is behind it: the brightness inside its frame
+    /// spans at least half the range (black on black does not).
+    @MainActor
+    private func isReadable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists, let image = app.screenshot().image.cgImage else { return false }
+        let scale = CGFloat(image.width) / app.frame.width
+        let frame = element.frame
+        let rect = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
+        guard let crop = image.cropping(to: rect), crop.width > 0, crop.height > 0 else { return false }
+        var pixels = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: crop.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+            return true
+        }
+        guard drawn else { return false }
+        var low = 1.0
+        var high = 0.0
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let brightness = (0.2126 * Double(pixels[index]) + 0.7152 * Double(pixels[index + 1]) + 0.0722 * Double(pixels[index + 2])) / 255
+            low = min(low, brightness)
+            high = max(high, brightness)
+        }
+        return high - low > 0.5
+    }
+
     /// Opens the profile screen from the top-right profile button. tvOS toolbar buttons keep
     /// no identifier: it is the navigation bar's last button.
     @MainActor

@@ -365,7 +365,7 @@ As in §3.2: mute/unmute, server, profile. ✅
 | Item | Symbol | Shows | Status |
 |---|---|---|---|
 | Home | `house` | §5.1 | ✅ |
-| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played; Current: while music plays, the music screen, §5.9) |
+| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played (on Apple TV only opened: moving the focus over a tab chooses it); Current: while music plays, the music screen, §5.9) |
 | Search | `magnifyingglass` | §5.6 | ✅ |
 
 - No "Library" tab (Home has the categories) and no "Settings" tab. ✅ (all devices; on

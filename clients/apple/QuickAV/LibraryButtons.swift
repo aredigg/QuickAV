@@ -23,7 +23,8 @@ final class AppAudio {
 }
 
 /// The buttons at the top right of every library screen (Design.md §3.2): PIN unlock (only
-/// when the server has a PIN), mute, server and profile. Icons only.
+/// when the server has a PIN), mute, server and profile. Icons only: their labels are images
+/// with a spoken name, since an Apple TV toolbar shows a label's title (cut to "…").
 struct LibraryButtons: ViewModifier {
     /// The shared app state.
     @Environment(AppModel.self) private var model
@@ -38,28 +39,35 @@ struct LibraryButtons: ViewModifier {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if model.info?.pinRequired == true {
-                        Button(model.isUnlocked ? "Unlocked" : "Unlock", systemImage: model.isUnlocked ? "lock.open.fill" : "lock.fill") {
+                        Button {
                             if !model.isUnlocked { askingPIN = true }
+                        } label: {
+                            Image(systemName: model.isUnlocked ? "lock.open.fill" : "lock.fill")
                         }
+                        .accessibilityLabel(model.isUnlocked ? "Unlocked" : "Unlock")
                         .accessibilityIdentifier("library.unlock")
                     }
-                    Button(audio.muted ? "Unmute" : "Mute", systemImage: audio.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                    Button {
                         audio.muted.toggle()
+                    } label: {
+                        Image(systemName: audio.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                     }
+                    .accessibilityLabel(audio.muted ? "Unmute" : "Mute")
                     .accessibilityIdentifier("library.mute")
                     NavigationLink(value: Route.servers) {
-                        Label("Server", systemImage: "server.rack")
+                        Image(systemName: "server.rack")
                     }
+                    .accessibilityLabel("Server")
                     .accessibilityIdentifier("library.server")
                     NavigationLink(value: Route.profiles) {
                         // The profile's own emoji, like its tile (Design.md §4.2).
                         if let emoji = model.profile?.emoji {
-                            // A toolbar shows a label's title unless its icon is an image.
-                            Text(emoji).accessibilityLabel("Profile")
+                            Text(emoji)
                         } else {
-                            Label("Profile", systemImage: "person.crop.circle.fill")
+                            Image(systemName: "person.crop.circle.fill")
                         }
                     }
+                    .accessibilityLabel("Profile")
                     .accessibilityIdentifier("library.profile")
                 }
             }
@@ -125,7 +133,8 @@ struct PinUnlockView: View {
 }
 
 /// The Current/Last tab (Design.md §5.3): while music plays, its album's music screen;
-/// otherwise the last item, opened in its player.
+/// otherwise the last item, opened in its player. On Apple TV a tab is chosen by moving the
+/// focus over it, so there Last only opens the page.
 struct CurrentView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
@@ -139,7 +148,7 @@ struct CurrentView: View {
             MusicScreen(artist: track.albumArtist ?? track.artist ?? "", album: track.album ?? "", start: track)
                 .id("\(track.albumArtist ?? track.artist ?? "")\u{1F}\(track.album ?? "")")
         } else if let last = model.lastItem {
-            ItemDetailView(item: last, autoplay: true)
+            ItemDetailView(item: last, autoplay: !Platform.isTV)
                 .id(last.id)
         } else {
             ContentUnavailableView("Nothing played", systemImage: "play.circle")

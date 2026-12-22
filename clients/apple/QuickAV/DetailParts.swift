@@ -79,6 +79,7 @@ struct DetailSummary: View {
         Text(DetailText.title(item))
             .font(Platform.isTV ? .largeTitle.bold() : .title.bold())
             .lineLimit(3)
+            .accessibilityIdentifier("detail.title")
     }
 
     /// The episode line and length · genre · year.

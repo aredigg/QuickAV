@@ -22,7 +22,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
 (aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 78
 QuickAVKit tests; UI tests on iPhone (15, layout A), iPad held sideways (15, layout B) and
-Apple TV (7) simulators.
+Apple TV (9) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
 first, with each item marked implemented or not; then the apps follow it.
@@ -570,6 +570,16 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       `VideoSurface` and the player's resume path removed); Current is only music. UI
       tests `testHome` (Last after closing while playing) and
       `testClosingThePlayerStopsTheVideo` (iPhone and Apple TV: no saves after closing).
+    - Apple TV: in light mode, pages opened from a link or the Top Shelf were black text
+      on a black cover; the cover has the system background now. The toolbar buttons
+      showed their titles cut to "…"; they are icons only (image labels with spoken
+      names). Moving the focus along the tab bar over Last started playing it (Apple TV
+      chooses a tab as soon as it has the focus); there Last only opens the page. The
+      music screen opened with the focus on Shuffle; Play has it now. Before anything
+      plays, the remaining time is the shown track's length (it was -0:00). Apple TV
+      starts in layout B (it measured A first and built its screens twice). UI tests
+      `testScreensInLightMode` (the texts' contrast in screenshots, the toolbar buttons'
+      width, Play's focus) and `testFocusOverLastDoesNotPlay`.
 
 ## 2. Dependencies admitted
 

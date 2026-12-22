@@ -91,8 +91,9 @@ struct LibraryView: View {
                 #endif
         }
         #if os(tvOS)
-        // tvOS full-screen covers are transparent; the library must not show through.
-        .background(Color.black.ignoresSafeArea())
+        // tvOS full-screen covers are transparent; the library must not show through. The
+        // system background, so text stays readable in light mode too.
+        .background(.background)
         #endif
         .environment(model)
         .environment(music)

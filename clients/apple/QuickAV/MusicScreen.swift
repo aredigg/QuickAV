@@ -126,7 +126,7 @@ struct MusicScreen: View {
 
     /// The controls.
     private var controls: some View {
-        MusicControls(playingHere: playingHere, showingList: $showingList, showingInfo: $showingInfo) {
+        MusicControls(playingHere: playingHere, length: shown?.durationSeconds ?? 0, showingList: $showingList, showingInfo: $showingInfo) {
             play(from: shown)
         }
         .disabled(tracks.isEmpty && start == nil)
@@ -188,6 +188,8 @@ struct MusicControls: View {
     @Environment(MusicPlayer.self) private var player
     /// Whether this screen's album is the one playing.
     let playingHere: Bool
+    /// The length of the track shown (the playing one when this album plays), in seconds.
+    let length: Double
     /// Whether the track list shows in the artwork's place.
     @Binding var showingList: Bool
     /// Whether the stream tags show.
@@ -195,8 +197,11 @@ struct MusicControls: View {
     /// Starts the album (nothing of it playing yet).
     let start: () -> Void
 
-    /// Where the playing track is, and its length.
-    private var duration: Double { max(player.current?.durationSeconds ?? 0, 0) }
+    /// The control with the focus: Play first, on Apple TV.
+    @FocusState private var focused: String?
+
+    /// The length of the track shown: before anything plays, the remaining time is all of it.
+    private var duration: Double { max(length, 0) }
 
     /// The controls.
     var body: some View {
@@ -227,6 +232,7 @@ struct MusicControls: View {
             volume
         }
         .frame(maxWidth: .infinity)
+        .defaultFocus($focused, "music.playPause")
     }
 
     /// The position slider with the times (a bar on Apple TV, which has no slider).
@@ -278,6 +284,7 @@ struct MusicControls: View {
                 .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.borderless)
+        .focused($focused, equals: id)
         .accessibilityIdentifier(id)
     }
 }

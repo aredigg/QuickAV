@@ -20,7 +20,7 @@ enum ScreenLayout: Equatable {
 
 extension EnvironmentValues {
     /// The layout of the window the view is in (Design.md §2).
-    @Entry var screenLayout: ScreenLayout = .a
+    @Entry var screenLayout: ScreenLayout = Platform.isTV ? .b : .a
 }
 
 extension View {
@@ -33,8 +33,9 @@ extension View {
 
 /// Measures the window and sets ``EnvironmentValues/screenLayout``.
 private struct ScreenLayoutReader: ViewModifier {
-    /// The layout of the measured size.
-    @State private var layout = ScreenLayout.a
+    /// The layout of the measured size; Apple TV's from the first frame (always B), so its
+    /// screens are not built twice at launch.
+    @State private var layout: ScreenLayout = Platform.isTV ? .b : .a
 
     /// The content with the layout in its environment.
     func body(content: Content) -> some View {
@@ -46,7 +47,7 @@ private struct ScreenLayoutReader: ViewModifier {
 
 extension Platform {
     /// Whether the app runs on an iPhone (a phone held sideways gets fewer columns).
-    static var isPhone: Bool {
+    @MainActor static var isPhone: Bool {
         #if os(iOS)
         UIDevice.current.userInterfaceIdiom == .phone
         #else
@@ -56,7 +57,7 @@ extension Platform {
 
     /// Columns of tiles (servers, profiles, categories) in layout B (Design.md §2.1): 2 on a
     /// phone held sideways, 3 on iPad and Mac, 4 on Apple TV. Layout A has one per row.
-    static func tileColumns(_ layout: ScreenLayout) -> Int {
+    @MainActor static func tileColumns(_ layout: ScreenLayout) -> Int {
         guard layout == .b else { return 1 }
         if isTV { return 4 }
         return isPhone ? 2 : 3

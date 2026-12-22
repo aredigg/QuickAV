@@ -39,13 +39,13 @@ struct HomeView: View {
     @ViewBuilder private var firstTile: some View {
         if let track = music.current {
             Button { tab = .current } label: {
-                HomeTileLabel(name: "Current") { ArtworkView(item: track.id, placeholder: "music.note") }
+                HomeTileLabel(name: "Current") { ArtworkView(item: track.id, placeholder: "music.note", size: .large) }
             }
             .cardButtonStyle()
             .accessibilityIdentifier("home.current")
         } else if let last = model.lastItem {
             Button { play(last) } label: {
-                HomeTileLabel(name: "Last") { StreamFrameView(item: last, position: last.state?.positionSeconds ?? 0, store: .standard) }
+                HomeTileLabel(name: "Last") { StreamFrameView(item: last, position: last.state?.positionSeconds ?? 0, store: .standard, artworkSize: .large) }
             }
             .cardButtonStyle()
             .accessibilityIdentifier("home.last")

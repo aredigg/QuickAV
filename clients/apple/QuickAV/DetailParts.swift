@@ -113,17 +113,18 @@ struct DetailArtwork: View {
     @Environment(AppModel.self) private var model
     /// The item.
     let item: Item
-    /// The loaded image.
-    @State private var image: Image?
+    /// The loaded picture.
+    @State private var image: CGImage?
 
     /// The image or the placeholder.
     var body: some View {
         Group {
             if let image {
-                image.resizable().scaledToFit()
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: Platform.isTV ? 600 : 420)
             } else {
-                ArtworkView(item: item.id, placeholder: item.category == QuickAVKit.Category.music.rawValue ? "music.note" : "film")
+                // The same picture as below: the cache loads it once for both.
+                ArtworkView(item: item.id, placeholder: item.category == QuickAVKit.Category.music.rawValue ? "music.note" : "film", size: .large)
                     .aspectRatio(16 / 9, contentMode: .fit)
             }
         }
@@ -131,9 +132,7 @@ struct DetailArtwork: View {
         .accessibilityHidden(true)
         .task(id: item.id) {
             guard let client = model.client else { return }
-            if let data = await ArtworkCache.shared.data(for: client.artworkURL(item: item.id), headers: await client.playbackHeaders()) {
-                image = platformImage(data)
-            }
+            image = await ArtworkCache.shared.image(for: client.artworkURL(item: item.id), headers: await client.playbackHeaders(), size: .large)
         }
     }
 }

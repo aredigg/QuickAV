@@ -20,7 +20,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…47) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), and layout B (first version); next: trying it all with real files on devices, then the list of changes |
 
 Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 81
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 87
 QuickAVKit tests; UI tests on iPhone (15, layout A), iPad held sideways (15, layout B) and
 Apple TV (9) simulators.
 
@@ -595,6 +595,29 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       the home screen by position, and the app had been reinstalled after the runner.
       `scripts/ui-test.sh` now removes the runner before Apple TV runs, so xcodebuild
       installs it again after the app.
+    - Artwork was kept as downloaded and decoded at full size wherever it was shown: an
+      embedded cover thousands of pixels wide takes tens of megabytes decoded, for a
+      card a few hundred pixels wide (Apple TV ends apps that use too much memory). The
+      cache (`ArtworkCache`, now in QuickAVKit) keeps pictures decoded at the size they
+      are shown at (cards 800 pixels, backgrounds 1280, large pictures 1600), decodes
+      them away from the main thread, stays within 128 MB (the least recently used go
+      first) and loads a picture several views ask for once. Kit tests
+      `ArtworkCacheTests` (6).
+    - The video player: AVKit read the file's metadata before it was loaded ("metadata
+      has not yet been loaded: this is the caller's responsibility!" in the device log);
+      it is now loaded before playback starts. The info panel and the system's Now
+      Playing had no artwork (MediaRemote's "Code=15" errors in the log); the item's
+      artwork joins them once loaded, without holding up playback. Music's Now Playing
+      shows the track's artwork too (the picture the music screen shows, loaded once).
+      The same walkthrough on the Apple TV before and after: the metadata message went
+      from 2 to 0, the Code=15 errors from 11 to 6, all six for a video without artwork.
+    - The rest of the Apple TV log is the system's, checked line by line in that
+      walkthrough: the tab bar's glass while the app is snapshotted on leaving
+      ("glassEffect() tried to update multiple times per frame", the snapshot errors),
+      the player's own views (the key window scene, TextKit 1, a collection view cell's
+      constraints), Core Media and Core Audio state (an audio route change on HDMI),
+      backlight and ProRes probes, and one read of the App Group's settings per launch
+      (shared with the Top Shelf).
 
 ## 2. Dependencies admitted
 

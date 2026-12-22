@@ -37,6 +37,10 @@ final class MusicPlayer {
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     /// Follows the position.
     @ObservationIgnored private var timeObserver: Any?
+    #if canImport(UIKit)
+    /// The current track's artwork for Now Playing, once loaded (the system asks for it).
+    @ObservationIgnored private var artwork: (track: Int, artwork: MPMediaItemArtwork)?
+    #endif
 
     /// Creates the player and starts following its state.
     init() {
@@ -91,8 +95,30 @@ final class MusicPlayer {
             player.replaceCurrentItem(with: item)
             player.play()
             updateNowPlaying()
+            await loadArtwork(of: track, client: client)
         }
     }
+
+    /// Loads a track's artwork for Now Playing; it shows once loaded, if the track still
+    /// plays. The music screen shows the same picture, so the cache loads it once.
+    private func loadArtwork(of track: Item, client: APIClient) async {
+        #if canImport(UIKit)
+        guard artwork?.track != track.id else { return }
+        guard let image = await ArtworkCache.shared.image(for: client.artworkURL(item: track.id), headers: await client.playbackHeaders(), size: .large),
+              current?.id == track.id else { return }
+        artwork = (track.id, Self.nowPlayingArtwork(UIImage(cgImage: image)))
+        updateNowPlaying()
+        #endif
+    }
+
+    #if canImport(UIKit)
+    /// Artwork for Now Playing. Made away from the main actor: the system asks for the
+    /// picture on a queue of its own, and a closure made on the main actor would stop the
+    /// app there (Swift checks the actor a closure belongs to when it runs).
+    private nonisolated static func nowPlayingArtwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
+    #endif
 
     /// Advances after a track ends, following the repeat mode; at the end of the queue the
     /// player stops by itself.
@@ -172,6 +198,9 @@ final class MusicPlayer {
         if let artist = track.artist { info[MPMediaItemPropertyArtist] = artist }
         if let album = track.album { info[MPMediaItemPropertyAlbumTitle] = album }
         if let duration = track.durationSeconds { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        #if canImport(UIKit)
+        if let artwork, artwork.track == track.id { info[MPMediaItemPropertyArtwork] = artwork.artwork }
+        #endif
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 

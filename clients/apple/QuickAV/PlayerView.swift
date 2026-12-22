@@ -21,9 +21,14 @@ struct PlaybackRequest: Identifiable {
     var id: Int { item.id }
 }
 
+/// An asset that sends the server headers (unlock token) with every request.
+func playerAsset(url: URL, headers: [String: String]) -> AVURLAsset {
+    AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+}
+
 /// Creates a player item that sends the server headers (unlock token) with every request.
 func playerItem(url: URL, headers: [String: String]) -> AVPlayerItem {
-    AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
+    AVPlayerItem(asset: playerAsset(url: url, headers: headers))
 }
 
 /// Owns the video player: resumes, saves progress every 10 seconds, when closed and when
@@ -32,12 +37,16 @@ func playerItem(url: URL, headers: [String: String]) -> AVPlayerItem {
 @MainActor
 @Observable
 final class PlaybackController {
-    /// The player.
-    let player: AVPlayer
+    /// The player; its item comes once the asset's metadata is loaded (`start()`).
+    let player = AVPlayer()
     /// The item being played.
     let item: Item
+    /// What to play.
+    @ObservationIgnored private let request: PlaybackRequest
     /// Saves progress and state.
     private let model: AppModel
+    /// Whether playback was stopped (the player closed), perhaps before it started.
+    @ObservationIgnored private var stopped = false
     /// The periodic time observer token.
     @ObservationIgnored private var observer: Any?
     /// The end-of-playback observer token.
@@ -48,51 +57,88 @@ final class PlaybackController {
     /// Prepares playback of a request.
     init(request: PlaybackRequest, model: AppModel) {
         self.item = request.item
+        self.request = request
         self.model = model
-        let item = playerItem(url: request.url, headers: request.headers)
-        #if os(iOS) || os(tvOS)
-        item.externalMetadata = Self.infoPanel(for: request)
-        #endif
-        player = AVPlayer(playerItem: item)
         player.isMuted = AppAudio.shared.muted
-        if request.start > 0 {
-            player.seek(to: CMTime(seconds: request.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .positiveInfinity)
-        }
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.save(time.seconds) }
-        }
-        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finished() }
         }
         Self.current = self
     }
 
     #if os(iOS) || os(tvOS)
-    /// Title, subtitle and description for the player's info panel (tvOS swipe-down, iOS).
-    private static func infoPanel(for request: PlaybackRequest) -> [AVMetadataItem] {
+    /// Title, subtitle, description and artwork for the player's info panel (tvOS
+    /// swipe-down, iOS) and the system's Now Playing.
+    private static func infoPanel(for request: PlaybackRequest, artwork: Data?) -> [AVMetadataItem] {
         var entries: [(AVMetadataIdentifier, String)] = [(.commonIdentifierTitle, request.item.title)]
         let line = subtitle(of: request.item)
         if !line.isEmpty { entries.append((.iTunesMetadataTrackSubTitle, line)) }
         if let text = request.description { entries.append((.commonIdentifierDescription, text)) }
-        return entries.map { identifier, value in
+        var items = entries.map { identifier, value in
             let item = AVMutableMetadataItem()
             item.identifier = identifier
             item.value = value as NSString
             item.extendedLanguageTag = "und"
             return item
         }
+        if let artwork {
+            let item = AVMutableMetadataItem()
+            item.identifier = .commonIdentifierArtwork
+            item.value = artwork as NSData
+            let png = artwork.starts(with: [0x89, 0x50, 0x4E, 0x47])
+            item.dataType = (png ? kCMMetadataBaseDataType_PNG : kCMMetadataBaseDataType_JPEG) as String
+            item.extendedLanguageTag = "und"
+            items.append(item)
+        }
+        return items
+    }
+
+    /// The item's artwork as the server sends it; `nil` without one.
+    private nonisolated static func artwork(of item: Int, client: APIClient?, headers: [String: String]) async -> Data? {
+        guard let client else { return nil }
+        return await ArtworkCache.download(client.artworkURL(item: item), headers: headers)
     }
     #endif
 
-    /// Activates the audio session, then starts playing. The model knows the item plays, so
-    /// its own saves reload nothing.
+    /// Loads what the player reads at once (the asset's metadata, which AVKit expects
+    /// loaded), activates the audio session, then starts playing; the artwork, loaded
+    /// meanwhile, joins the info panel when it comes (playback does not wait for it). The
+    /// model knows the item plays, so its own saves reload nothing.
     func start() {
         model.playingItem = item.id
-        let player = player
         Task {
+            let asset = playerAsset(url: request.url, headers: request.headers)
+            #if os(iOS) || os(tvOS)
+            let client = model.client, id = item.id, headers = request.headers
+            async let artwork = Self.artwork(of: id, client: client, headers: headers)
+            #endif
+            _ = try? await asset.load(.commonMetadata, .metadata)
             await activatePlaybackAudio(for: .movie)
-            player.play()
+            guard !stopped else { return }
+            let playerItem = AVPlayerItem(asset: asset)
+            #if os(iOS) || os(tvOS)
+            playerItem.externalMetadata = Self.infoPanel(for: request, artwork: nil)
+            #endif
+            play(playerItem)
+            #if os(iOS) || os(tvOS)
+            if let artwork = await artwork {
+                playerItem.externalMetadata = Self.infoPanel(for: request, artwork: artwork)
+            }
+            #endif
         }
+    }
+
+    /// Plays `playerItem` from where the request starts, and marks the item watched at its
+    /// end.
+    private func play(_ playerItem: AVPlayerItem) {
+        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: playerItem, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finished() }
+        }
+        player.replaceCurrentItem(with: playerItem)
+        if request.start > 0 {
+            player.seek(to: CMTime(seconds: request.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .positiveInfinity)
+        }
+        player.play()
     }
 
     /// Saves the position (ignoring the first seconds, which are not worth resuming), with
@@ -144,6 +190,7 @@ final class PlaybackController {
 
     /// Saves the final position and stops.
     func stop() {
+        stopped = true
         save(player.currentTime().seconds)
         player.pause()
         if let observer { player.removeTimeObserver(observer) }

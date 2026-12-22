@@ -157,6 +157,8 @@ struct StreamFrameView: View {
     /// Where the frames are kept (Home's Last frame and the episode frames apart, so they
     /// do not replace each other).
     let store: FrameStore
+    /// How large artwork is decoded where it stands in for a frame.
+    var artworkSize = ArtworkSize.card
     /// The frame, once loaded.
     @State private var frame: Image?
     /// Whether no frame could be taken.
@@ -169,7 +171,7 @@ struct StreamFrameView: View {
     var body: some View {
         Group {
             if isMusic || failed {
-                ArtworkView(item: item.id, placeholder: isMusic ? "music.note" : "film")
+                ArtworkView(item: item.id, placeholder: isMusic ? "music.note" : "film", size: artworkSize)
             } else if let frame {
                 frame.resizable().scaledToFill()
             } else {
@@ -218,23 +220,21 @@ struct PageBackground: View {
     let item: Int?
     /// What the image belongs to.
     let scope: APIClient.BackgroundScope
-    /// The loaded image.
-    @State private var image: Image?
+    /// The loaded picture.
+    @State private var image: CGImage?
 
     /// The image and a dimming layer, or nothing.
     var body: some View {
         ZStack {
             if let image {
-                image.resizable().scaledToFill()
+                Image(decorative: image, scale: 1).resizable().scaledToFill()
                 Rectangle().fill(.background.opacity(0.75))
             }
         }
         .ignoresSafeArea()
         .task(id: item) {
             guard let item, let client = model.client else { return }
-            if let data = await ArtworkCache.shared.data(for: client.backgroundURL(item: item, for: scope), headers: await client.playbackHeaders()) {
-                image = platformImage(data)
-            }
+            image = await ArtworkCache.shared.image(for: client.backgroundURL(item: item, for: scope), headers: await client.playbackHeaders(), size: .background)
         }
     }
 }

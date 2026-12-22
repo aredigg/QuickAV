@@ -6,33 +6,6 @@ import UIKit
 import AppKit
 #endif
 
-/// Keeps downloaded artwork in memory so scrolling back does not reload it.
-actor ArtworkCache {
-    /// The shared cache.
-    static let shared = ArtworkCache()
-    /// Image data by URL.
-    private var images: [URL: Data] = [:]
-    /// Insertion order, for evicting the oldest entries.
-    private var order: [URL] = []
-    /// Most images kept.
-    private let capacity = 300
-
-    /// Returns cached data or downloads it with the given headers.
-    func data(for url: URL, headers: [String: String]) async -> Data? {
-        if let cached = images[url] { return cached }
-        var request = URLRequest(url: url)
-        headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        images[url] = data
-        order.append(url)
-        if order.count > capacity {
-            images[order.removeFirst()] = nil
-        }
-        return data
-    }
-}
-
 /// Turns image data into a SwiftUI image on any platform.
 func platformImage(_ data: Data) -> Image? {
     #if canImport(UIKit)
@@ -50,8 +23,10 @@ struct ArtworkView: View {
     let item: Int
     /// The symbol shown without artwork.
     var placeholder = "film"
-    /// The loaded image.
-    @State private var image: Image?
+    /// How large the picture is decoded.
+    var size = ArtworkSize.card
+    /// The loaded picture.
+    @State private var image: CGImage?
 
     /// The image or the placeholder.
     var body: some View {
@@ -61,7 +36,7 @@ struct ArtworkView: View {
             .fill(.quaternary)
             .overlay {
                 if let image {
-                    image.resizable().scaledToFill()
+                    Image(decorative: image, scale: 1).resizable().scaledToFill()
                 } else {
                     Image(systemName: placeholder)
                         .font(.largeTitle)
@@ -71,10 +46,7 @@ struct ArtworkView: View {
             .clipped()
         .task(id: item) {
             guard let client = model.client else { return }
-            let headers = await client.playbackHeaders()
-            if let data = await ArtworkCache.shared.data(for: client.artworkURL(item: item), headers: headers) {
-                image = platformImage(data)
-            }
+            image = await ArtworkCache.shared.image(for: client.artworkURL(item: item), headers: await client.playbackHeaders(), size: size)
         }
     }
 }

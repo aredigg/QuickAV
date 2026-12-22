@@ -117,7 +117,7 @@ struct MusicScreen: View {
         if showingList {
             MusicTrackList(tracks: tracks, playing: playingHere ? player.current?.id : nil, detail: detail) { play(from: $0) }
         } else if let shown {
-            ArtworkView(item: shown.id, placeholder: "music.note")
+            ArtworkView(item: shown.id, placeholder: "music.note", size: .large)
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityHidden(true)

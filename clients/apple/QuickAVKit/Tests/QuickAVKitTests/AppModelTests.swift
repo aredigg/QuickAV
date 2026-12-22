@@ -54,7 +54,6 @@ struct AppModelTests {
         try await model.createProfile(named: "Tester")
         #expect(model.phase == .ready)
         #expect(model.categories.count == 5)
-        #expect(model.recent.count == 2)
         let movie = try #require(model.categories.first { $0.id == "movies" })
         #expect(movie.count == 1)
 
@@ -165,8 +164,31 @@ struct MovedServerTests {
         await model.connect(address: "127.0.0.1:\(server.url.port!)")
         let before = model.libraryVersion
         await model.handle(.hello(updateId: 1))
+        await model.settle()
         // At least once (the live feed's own first hello may arrive meanwhile too).
         #expect(model.libraryVersion > before)
+    }
+
+    /// A burst of library events (a scan sends one per file) reloads once, after the burst,
+    /// not once per event.
+    @Test func burstOfLibraryEventsReloadsOnce() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
+        let suite = "quickav.tests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let model = AppModel(clientInfo: ClientInfo(name: "Test", platform: "iOS", appVersion: "test"), store: ServerStore(suite: suite),
+                             defaults: UserDefaults(suiteName: suite)!, reloadDelay: .milliseconds(300))
+        await model.connect(address: "127.0.0.1:\(server.url.port!)")
+        // The live feed's own hello reloads first.
+        try await Task.sleep(for: .milliseconds(200))
+        await model.settle()
+        let before = model.libraryVersion
+
+        for sequence in 1...50 {
+            await model.handle(.item(sequence: sequence, item: sequence, kind: "added"))
+        }
+        #expect(model.libraryVersion == before, "not during the burst")
+        await model.settle()
+        #expect(model.libraryVersion == before + 1)
     }
 
     /// A state change of the current profile (from any device) tells open pages to reload
@@ -187,6 +209,30 @@ struct MovedServerTests {
         await model.handle(.state(profile: fox.id, item: 1))
         #expect(model.stateVersion == before + 1)
         await model.handle(.state(profile: fox.id, item: nil))
+        #expect(model.stateVersion == before + 2)
+    }
+
+    /// While a video plays on this device, its own position saves (a state event every 10
+    /// seconds) reload nothing; another item's state does, and so does this one's once it
+    /// stopped (the final save).
+    @Test func ownPlaybackSavesReloadNothing() async throws {
+        let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
+        let suite = "quickav.tests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let model = AppModel(clientInfo: ClientInfo(name: "Test", platform: "iOS", appVersion: "test"), store: ServerStore(suite: suite),
+                             defaults: UserDefaults(suiteName: suite)!)
+        await model.connect(address: "127.0.0.1:\(server.url.port!)")
+        try await model.createProfile(named: "Owl", emoji: "🦉")
+        let owl = try #require(model.profile)
+
+        let before = model.stateVersion
+        model.playingItem = 7
+        await model.handle(.state(profile: owl.id, item: 7))
+        #expect(model.stateVersion == before)
+        await model.handle(.state(profile: owl.id, item: 8))
+        #expect(model.stateVersion == before + 1)
+        model.playingItem = nil
+        await model.handle(.state(profile: owl.id, item: 7))
         #expect(model.stateVersion == before + 2)
     }
 

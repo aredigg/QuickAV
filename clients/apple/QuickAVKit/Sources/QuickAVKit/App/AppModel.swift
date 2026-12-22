@@ -43,8 +43,6 @@ public final class AppModel {
     public private(set) var continueWatching: [Item] = []
     /// Next episodes of shows and channels being watched.
     public private(set) var upNext: [Item] = []
-    /// Recently added items.
-    public private(set) var recent: [Item] = []
     /// Grows whenever the library changes; views reload with `.task(id: libraryVersion)`.
     public private(set) var libraryVersion = 0
     /// Grows whenever the current profile's state changes on the server (from this device
@@ -58,6 +56,10 @@ public final class AppModel {
     public var lastItem: Item? { continueWatching.first }
     /// Whether this client has unlocked PIN-protected media.
     public var isUnlocked: Bool { info?.pinRequired == false || unlocked }
+    /// The item whose video plays on this device. Its position, saved every 10 seconds,
+    /// comes back as state events; while it plays they reload nothing (its final save, when
+    /// it stops, does).
+    @ObservationIgnored public var playingItem: Int?
 
     /// Whether the unlock token is currently accepted.
     @ObservationIgnored private var unlocked = false
@@ -79,8 +81,13 @@ public final class AppModel {
     @ObservationIgnored private let locator: (@MainActor (String) async -> URL?)?
     /// The last library update ID seen on the event feed, to resume from after `suspend()`.
     @ObservationIgnored private var eventCursor: Int?
+    /// How long library events are gathered before the one reload they cause.
+    @ObservationIgnored private let reloadDelay: Duration
+    /// The reload waiting for library events to gather.
+    @ObservationIgnored private var pendingReload: Task<Void, Never>?
 
-    /// Creates the model. Tests inject stores, a stub URL session and a fixed provider.
+    /// Creates the model. Tests inject stores, a stub URL session, a fixed provider and a
+    /// shorter reload delay.
     public init(
         clientInfo: ClientInfo,
         store: ServerStore = ServerStore(),
@@ -88,8 +95,10 @@ public final class AppModel {
         provider: (any SessionProvider)? = nil,
         defaults: UserDefaults = .standard,
         urlSession: URLSession = .shared,
-        locator: (@MainActor (String) async -> URL?)? = nil
+        locator: (@MainActor (String) async -> URL?)? = nil,
+        reloadDelay: Duration = .seconds(1)
     ) {
+        self.reloadDelay = reloadDelay
         self.locator = locator
         self.clientInfo = clientInfo
         self.store = store
@@ -226,7 +235,6 @@ public final class AppModel {
         categories = []
         continueWatching = []
         upNext = []
-        recent = []
         phase = .choosingServer
         discovery.start()
     }
@@ -345,15 +353,44 @@ public final class AppModel {
         await refreshHome()
     }
 
-    /// Reloads categories and the home rows.
+    /// Reloads the categories and the profile's rows (Continue Watching for Last, both rows
+    /// for the Apple TV Top Shelf), all at once. Values that did not change are left alone,
+    /// so the views showing them are not updated for nothing.
     public func refreshHome() async {
         guard let client else { return }
-        categories = (try? await client.categories()) ?? categories
-        recent = (try? await client.recent(limit: 30, profile: profile?.id)) ?? []
+        async let loadedCategories = client.categories()
         if let profile {
-            continueWatching = (try? await client.continueWatching(profile: profile.id)) ?? []
-            upNext = (try? await client.upNext(profile: profile.id)) ?? []
+            async let continuing = client.continueWatching(profile: profile.id)
+            async let next = client.upNext(profile: profile.id)
+            setIfChanged(\.continueWatching, (try? await continuing) ?? [])
+            setIfChanged(\.upNext, (try? await next) ?? [])
         }
+        if let loaded = try? await loadedCategories { setIfChanged(\.categories, loaded) }
+    }
+
+    /// Sets an observed property only when the value differs: every assignment updates the
+    /// views that read it.
+    private func setIfChanged<Value: Equatable>(_ property: ReferenceWritableKeyPath<AppModel, Value>, _ value: Value) {
+        if self[keyPath: property] != value { self[keyPath: property] = value }
+    }
+
+    /// Reloads the library once for a burst of library events (a scan sends one per file):
+    /// the first event schedules the reload after `reloadDelay`, and it covers the events
+    /// that come meanwhile.
+    private func reloadLibrarySoon() {
+        guard pendingReload == nil else { return }
+        pendingReload = Task { [weak self, reloadDelay] in
+            try? await Task.sleep(for: reloadDelay)
+            guard let self else { return }
+            self.pendingReload = nil
+            self.libraryVersion += 1
+            await self.refreshHome()
+        }
+    }
+
+    /// Waits for a reload of gathered library events to finish (tests).
+    public func settle() async {
+        await pendingReload?.value
     }
 
     /// Records playback progress for the current profile.
@@ -388,23 +425,21 @@ public final class AppModel {
             // Every connection reloads: on a reconnect profile state is not replayed, and on
             // the first one, items added between loading and connecting sent no events (a
             // server still scanning when the app starts).
-            libraryVersion += 1
-            await refreshHome()
+            reloadLibrarySoon()
         case .item(let sequence, _, _):
             eventCursor = sequence
-            libraryVersion += 1
-            await refreshHome()
+            reloadLibrarySoon()
         case .reset(let updateId):
             eventCursor = updateId
-            libraryVersion += 1
-            await refreshHome()
+            reloadLibrarySoon()
         case .codecs:
             try? await client?.registerSession()
-            libraryVersion += 1
+            reloadLibrarySoon()
         case .profiles:
             await reloadProfiles()
-        case .state(let profileID, _):
-            if profileID == profile?.id {
+        case .state(let profileID, let item):
+            // This device's own saves of the video it plays change nothing worth reloading.
+            if profileID == profile?.id, item == nil || item != playingItem {
                 stateVersion += 1
                 await refreshHome()
             }

@@ -28,8 +28,8 @@ struct HomeView: View {
         }
         .accessibilityIdentifier("home")
         .navigationTitle("Home")
+        // The model reloads Home itself when the library or the profile's state changes.
         .refreshable { await model.refreshHome() }
-        .task(id: model.libraryVersion) { await model.refreshHome() }
         .videoPlayer($playing)
     }
 

@@ -84,8 +84,10 @@ final class PlaybackController {
     }
     #endif
 
-    /// Activates the audio session, then starts playing.
+    /// Activates the audio session, then starts playing. The model knows the item plays, so
+    /// its own saves reload nothing.
     func start() {
+        model.playingItem = item.id
         let player = player
         Task {
             await activatePlaybackAudio(for: .movie)
@@ -149,6 +151,8 @@ final class PlaybackController {
         observer = nil
         endObserver = nil
         if Self.current === self { Self.current = nil }
+        // The final save above is on its way: the event it causes reloads the pages.
+        if model.playingItem == item.id { model.playingItem = nil }
     }
 }
 

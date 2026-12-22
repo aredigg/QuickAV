@@ -8,7 +8,8 @@ struct CategoryGridView: View {
     @Environment(AppModel.self) private var model
     /// The category.
     let category: QuickAVKit.Category
-    /// The pages loaded so far (made again when the choices change).
+    /// The pages loaded so far (made again when the choices change; refreshed in place when
+    /// the library changes).
     @State private var pager: ItemPager?
     /// The sort and filter choices.
     @State private var options: ListOptions
@@ -43,11 +44,14 @@ struct CategoryGridView: View {
             }
         }
         .onChange(of: options) { _, new in ListOptionsStore().save(new, for: category) }
-        .task(id: "\(model.libraryVersion)-\(options.hashValue)") {
+        // Other choices make another list. A library change refreshes this one in place, so
+        // the grid keeps its place and focus (it used to empty and start at the top).
+        .task(id: options) {
             let pager = makePager()
             self.pager = pager
             await pager.reload()
         }
+        .onChange(of: model.libraryVersion) { Task { await pager?.refresh() } }
         .task { choices = try? await model.client?.filters(for: category) }
     }
 

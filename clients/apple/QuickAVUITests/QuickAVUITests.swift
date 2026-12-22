@@ -518,7 +518,8 @@ final class QuickAVUITests: XCTestCase {
 
         // On the home screen, focus QuickAV in the top row to show its Top Shelf. The home
         // screen (HeadBoard) cannot be queried by XCTest, so it is driven by position: on the
-        // test simulator QuickAV is the second app, after Settings.
+        // test simulator QuickAV is the second app, after Settings (scripts/ui-test.sh
+        // installs the test runner again before each run, so it comes after the app).
         XCUIRemote.shared.press(.home)
         sleep(2)
         for _ in 0..<4 { XCUIRemote.shared.press(.left) }

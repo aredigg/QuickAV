@@ -20,7 +20,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…47) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), and layout B (first version); next: trying it all with real files on devices, then the list of changes |
 
 Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 78
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 81
 QuickAVKit tests; UI tests on iPhone (15, layout A), iPad held sideways (15, layout B) and
 Apple TV (9) simulators.
 
@@ -580,6 +580,21 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       starts in layout B (it measured A first and built its screens twice). UI tests
       `testScreensInLightMode` (the texts' contrast in screenshots, the toolbar buttons'
       width, Play's focus) and `testFocusOverLastDoesNotPlay`.
+    - Reloads: Home was reloaded (four requests in a row) on every server event, this
+      device's own position saves included, so during playback it reloaded every 10
+      seconds, asked tvOS to reload the Top Shelf and took a new frame for Home's Last
+      tile from the stream each time. The model now ignores the state events of the video
+      this device plays (`playingItem`) and gathers library events (a scan sends one per
+      file) into one reload a second; Home's own second reload and the unused Recently
+      Added request are gone, the rest load at once, and unchanged values are not set
+      again. A category grid refreshes in place when the library changes instead of
+      emptying and starting at the top (`ItemPager.refresh`). Kit tests
+      `burstOfLibraryEventsReloadsOnce`, `ownPlaybackSavesReloadNothing`,
+      `refreshKeepsItsPlace`.
+    - The Top Shelf test opened the test runner's empty Top Shelf: it finds QuickAV on
+      the home screen by position, and the app had been reinstalled after the runner.
+      `scripts/ui-test.sh` now removes the runner before Apple TV runs, so xcodebuild
+      installs it again after the app.
 
 ## 2. Dependencies admitted
 

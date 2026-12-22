@@ -38,6 +38,25 @@ printf '{"name": "UI Test", "media": ["%s/media"], "port": %d, "database": "%s/d
 server=$!
 sleep 1
 
+# The Top Shelf test finds QuickAV on the Apple TV home screen by position: second, after
+# Settings. New apps go to the end of the row, so the test runner is removed first and
+# xcodebuild installs it again after the app (if the app was ever reinstalled, the runner
+# came before it).
+if [[ "$platform" == "tvOS Simulator" ]]; then
+    udid="$(xcrun simctl list devices available -j | python3 -I -c '
+import json, sys
+for runtime, devices in json.load(sys.stdin)["devices"].items():
+    for found in devices:
+        if found["name"] == sys.argv[1] and "tvOS" in runtime:
+            print(found["udid"])
+            sys.exit()
+' "$device")"
+    if [[ -n "$udid" ]]; then
+        xcrun simctl bootstatus "$udid" -b > /dev/null
+        xcrun simctl uninstall "$udid" com.jackalworks.quickav.uitests.xctrunner 2>/dev/null || true
+    fi
+fi
+
 results="$root/clients/apple/build/UITests-$(date +%Y%m%d-%H%M%S).xcresult"
 cd "$root/clients/apple"
 status=0

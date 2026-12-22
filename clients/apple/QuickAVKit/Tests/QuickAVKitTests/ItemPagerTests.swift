@@ -72,6 +72,34 @@ struct ItemPagerTests {
         #expect(pager.items.map(\.id) == [0, 1])
     }
 
+    /// A refresh (the library changed) loads the list again as far as it was loaded, and
+    /// keeps the old one until the new one is complete: a grid keeps its place instead of
+    /// emptying.
+    @Test func refreshKeepsItsPlace() async {
+        let fetch = HeldFetch()
+        let pager = ItemPager(pageSize: 2, fetch: fetch.fetch)
+        async let one: Void = pager.loadMore()
+        await fetch.settle { !fetch.waiting.isEmpty }
+        fetch.release(0..<2)
+        await one
+        async let two: Void = pager.loadMore()
+        await fetch.settle { !fetch.waiting.isEmpty }
+        fetch.release(2..<4)
+        await two
+
+        async let refreshed: Void = pager.refresh()
+        await fetch.settle { !fetch.waiting.isEmpty }
+        #expect(pager.items.map(\.id) == [0, 1, 2, 3])
+        fetch.release(10..<12)
+        await fetch.settle { !fetch.waiting.isEmpty }
+        #expect(pager.items.map(\.id) == [0, 1, 2, 3], "still the old list")
+        fetch.release(12..<14)
+        await refreshed
+        #expect(pager.items.map(\.id) == [10, 11, 12, 13])
+        #expect(pager.hasMore)
+        #expect(fetch.requested == [0, 2, 0, 2])
+    }
+
     /// Pages follow each other; a short page ends the list; IDs never repeat.
     @Test func pagesAndEnd() async {
         let fetch = HeldFetch()

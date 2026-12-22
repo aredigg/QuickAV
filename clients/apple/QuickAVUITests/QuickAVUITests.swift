@@ -251,6 +251,179 @@ final class QuickAVUITests: XCTestCase {
     #endif
 
     #if os(tvOS)
+    /// The profile screen with the remote (Design.md §4.2): a new profile from the last tile
+    /// (another emoji from the grid, the name typed on the keyboard screen, left with Menu as
+    /// a viewer would) becomes the current one; then Change Emoji, Rename and Delete from its
+    /// long-press menu.
+    @MainActor
+    func testProfilesWithTheRemote() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        try openProfiles(app)
+        let newEmoji = app.buttons["profiles.newEmoji"]
+        snapshot("profiles", app)
+
+        // Another emoji for the new profile: the grid opens, and the one chosen shows.
+        try check(moveFocus(to: newEmoji, in: app), "new profile's emoji focused")
+        XCUIRemote.shared.press(.select)
+        let emoji = try chooseEmoji(app, steps: 1)
+        try check(newEmoji.waitForExistence(timeout: 5), "back on the profile screen")
+        XCTAssertEqual(newEmoji.label, "Emoji \(emoji)")
+
+        // The name on the keyboard screen, left with Menu: the profile is created and becomes
+        // the current one (Home shows).
+        try check(moveFocus(to: app.textFields["profiles.newName"], in: app), "name field focused")
+        XCUIRemote.shared.press(.select)
+        sleep(2)
+        app.typeText("Remote")
+        XCUIRemote.shared.press(.menu)
+        let found = try await waitForProfile("Remote")
+        let created = try XCTUnwrap(found, "created on leaving the keyboard with Menu")
+        addTeardownBlock { @MainActor in try await self.deleteProfile(created.id) }
+        XCTAssertEqual(created.emoji, emoji)
+        try check(app.scrollViews["home"].waitForExistence(timeout: 10), "home after creating")
+
+        // Change Emoji from the long-press menu.
+        try openProfiles(app)
+        try openMenu(of: "Remote", app)
+        XCUIRemote.shared.press(.select)
+        let other = try chooseEmoji(app, steps: 2)
+        let changed = try await waitForProfile("Remote", emoji: other)
+        XCTAssertNotNil(changed, "Change Emoji")
+
+        // Rename: the system alert with a field (the current name in it), typed on the
+        // keyboard screen.
+        try openMenu(of: "Remote", app)
+        XCUIRemote.shared.press(.down)
+        XCUIRemote.shared.press(.select)
+        let field = app.alerts.textFields.firstMatch
+        try check(field.waitForExistence(timeout: 5), "rename alert")
+        snapshot("rename alert", app)
+        try check(moveFocus(to: field, in: app), "rename field focused")
+        XCUIRemote.shared.press(.select)
+        sleep(2)
+        app.typeText(" TV")
+        XCUIRemote.shared.press(.menu)
+        // The alert's button is two nested elements of the same label.
+        let rename = app.alerts.buttons["Rename"].firstMatch
+        try check(rename.waitForExistence(timeout: 5), "the alert after typing")
+        snapshot("rename typed", app)
+        try check(moveFocus(to: rename, in: app), "Rename focused")
+        XCUIRemote.shared.press(.select)
+        let renamed = try await waitForProfile("Remote TV", emoji: other)
+        XCTAssertNotNil(renamed, "renamed")
+        try check(app.buttons["Remote TV"].waitForExistence(timeout: 5), "renamed tile")
+
+        // Delete, without asking: the current profile is gone, so the profile screen shows.
+        try openMenu(of: "Remote TV", app)
+        XCUIRemote.shared.press(.down)
+        XCUIRemote.shared.press(.down)
+        XCUIRemote.shared.press(.select)
+        try check(app.buttons["Remote TV"].waitForNonExistence(timeout: 5), "deleted")
+        snapshot("deleted", app)
+    }
+
+    /// Opens the profile screen from the top-right profile button. tvOS toolbar buttons keep
+    /// no identifier: it is the navigation bar's last button.
+    @MainActor
+    private func openProfiles(_ app: XCUIApplication) throws {
+        let button = app.navigationBars.firstMatch.buttons.allElementsBoundByIndex.last ?? app.buttons["library.profile"]
+        try check(moveFocus(to: button, in: app), "profile button focused")
+        XCUIRemote.shared.press(.select)
+        try check(app.buttons["profiles.newEmoji"].waitForExistence(timeout: 5), "profile screen")
+    }
+
+    /// Opens a profile's long-press menu. Its items are unlabelled cells (Change Emoji,
+    /// Rename, Delete), the first one focused.
+    @MainActor
+    private func openMenu(of profile: String, _ app: XCUIApplication) throws {
+        let tile = app.buttons[profile]
+        try check(tile.waitForExistence(timeout: 5), "\(profile)'s tile")
+        try check(moveFocus(to: tile, in: app), "\(profile)'s tile focused")
+        XCUIRemote.shared.press(.select, forDuration: 1.5)
+        try check(app.cells.firstMatch.waitForExistence(timeout: 5), "long-press menu")
+        sleep(1)
+    }
+
+    /// Chooses an emoji in the open grid, `steps` to the right of the focused one, and
+    /// returns it.
+    @MainActor
+    private func chooseEmoji(_ app: XCUIApplication, steps: Int) throws -> String {
+        let grid = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "emoji."))
+        try check(grid.firstMatch.waitForExistence(timeout: 5), "emoji grid")
+        for _ in 0..<steps { XCUIRemote.shared.press(.right) }
+        let focused = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND hasFocus == true", "emoji.")).firstMatch
+        let emoji = String(focused.identifier.dropFirst("emoji.".count))
+        XCUIRemote.shared.press(.select)
+        return emoji
+    }
+
+    /// Moves the focus with the remote until `element` has it (or an element inside it, as in
+    /// an alert's buttons), steering by the frames of the focused element and the target:
+    /// down first when the target is below, across first when it is above (the tab bar is
+    /// above everything; moving across in it would select another tab).
+    @MainActor
+    private func moveFocus(to element: XCUIElement, in app: XCUIApplication, presses: Int = 24) -> Bool {
+        let focusedInside = element.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        for _ in 0..<presses {
+            guard element.exists else { return false }
+            if element.hasFocus || focusedInside.exists { return true }
+            let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            guard focused.exists else {
+                XCUIRemote.shared.press(.down)
+                continue
+            }
+            let from = focused.frame
+            let to = element.frame
+            let across: XCUIRemote.Button = to.midX > from.midX ? .right : .left
+            // Against the focused element's middle: focus enlarges it over its neighbours.
+            if to.minY > from.midY {
+                XCUIRemote.shared.press(.down)
+            } else if to.maxY < from.midY {
+                let aligned = to.minX < from.maxX && to.maxX > from.minX
+                XCUIRemote.shared.press(aligned ? .up : across)
+            } else {
+                XCUIRemote.shared.press(across)
+            }
+        }
+        return element.hasFocus || focusedInside.exists
+    }
+
+    /// A profile on the server, as the tests read it.
+    private struct ProfileEntry: Decodable {
+        /// The ID.
+        let id: Int
+        /// The name.
+        let name: String
+        /// The emoji.
+        let emoji: String?
+    }
+
+    /// Waits up to ten seconds for a profile of this name (and emoji, when given) on the
+    /// server.
+    @MainActor
+    private func waitForProfile(_ name: String, emoji: String? = nil) async throws -> ProfileEntry? {
+        let deadline = Date.now.addingTimeInterval(10)
+        while Date.now < deadline {
+            let (data, _) = try await URLSession.shared.data(from: try api().appending(path: "profiles"))
+            let profiles = try JSONDecoder().decode([ProfileEntry].self, from: data)
+            if let found = profiles.first(where: { $0.name == name && (emoji == nil || $0.emoji == emoji) }) {
+                return found
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        return nil
+    }
+
+    /// Deletes a profile through the server's API.
+    @MainActor
+    private func deleteProfile(_ id: Int) async throws {
+        var request = URLRequest(url: try api().appending(path: "profiles/\(id)"))
+        request.httpMethod = "DELETE"
+        _ = try await URLSession.shared.data(for: request)
+    }
+
     /// Top Shelf: a started movie appears on the home screen above QuickAV, and selecting
     /// it opens its details in the app (through a `quickav://` link).
     @MainActor

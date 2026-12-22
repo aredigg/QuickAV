@@ -22,7 +22,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
 (aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 78
 QuickAVKit tests; UI tests on iPhone (14, layout A), iPad held sideways (14, layout B) and
-Apple TV (5) simulators.
+Apple TV (6) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
 first, with each item marked implemented or not; then the apps follow it.
@@ -557,6 +557,13 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       items added between loading Home and connecting to the event feed sent no events,
       and the first `hello` did not reload. Every `hello` now reloads (test
       `firstHelloReloads`).
+- [x] After the first try on the Apple TV (2026-12-22), bugs fixed:
+    - A new profile was not created when the keyboard screen was left with Menu (only
+      its Done submitted): leaving it in any way with a name typed now creates the
+      profile, once. UI test `testProfilesWithTheRemote` (Apple TV) creates a profile,
+      changes its emoji, renames and deletes it with the remote. On `blackduck`, creating
+      a profile and changing an emoji also fail because its server predates profile emoji
+      (built 2026-12-07, still reporting 0.5.0; it rejects the `emoji` field).
 
 ## 2. Dependencies admitted
 

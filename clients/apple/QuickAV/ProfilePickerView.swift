@@ -28,6 +28,8 @@ struct ProfilePickerView: View {
     @State private var renameText = ""
     /// An error from the server (a taken name, say).
     @State private var error: String?
+    /// Whether the new profile is being created (it must be sent once).
+    @State private var creating = false
 
     /// The tiles, in their own navigation stack with a server button unless embedded.
     var body: some View {
@@ -141,12 +143,25 @@ struct ProfilePickerView: View {
             .cardButtonStyle()
             .accessibilityLabel("Emoji \(newEmoji)")
             .accessibilityIdentifier("profiles.newEmoji")
-            TextField("New profile", text: $newName)
+            nameField
                 .platformTextFieldStyle()
                 .onSubmit(create)
                 .accessibilityIdentifier("profiles.newName")
         }
         .hiddenRowSeparator()
+    }
+
+    /// The new profile's name. On Apple TV the keyboard is a screen of its own, and leaving
+    /// it with Menu does not submit: leaving it in any way with a name typed creates the
+    /// profile, since the field is the tile's only action there.
+    private var nameField: some View {
+        #if os(tvOS)
+        TextField("New profile", text: $newName, onEditingChanged: { editing in
+            if !editing { create() }
+        })
+        #else
+        TextField("New profile", text: $newName)
+        #endif
     }
 
     /// Chooses a profile; embedded, goes back to the library.
@@ -176,12 +191,15 @@ struct ProfilePickerView: View {
         run { try await model.deleteProfile(profile) }
     }
 
-    /// Creates the new profile with its name and emoji, and chooses it.
+    /// Creates the new profile with its name and emoji, and chooses it. Once: on Apple TV,
+    /// Done both submits and ends editing.
     private func create() {
         let name = newName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
+        guard !name.isEmpty, !creating else { return }
+        creating = true
         let emoji = newEmoji
         run {
+            defer { creating = false }
             try await model.createProfile(named: name, emoji: emoji)
             newName = ""
             newEmoji = ProfileEmoji.random()

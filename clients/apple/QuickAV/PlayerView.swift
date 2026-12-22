@@ -93,11 +93,6 @@ final class PlaybackController {
         }
     }
 
-    /// Saves the current position now (the player closes while the video goes on).
-    func saveNow() {
-        save(player.currentTime().seconds)
-    }
-
     /// Saves the position (ignoring the first seconds, which are not worth resuming), with
     /// background time so it completes even when the app is being suspended.
     private func save(_ seconds: Double) {
@@ -139,11 +134,10 @@ final class PlaybackController {
         }
     }
 
-    /// Marks the item watched; a video going on in Home's tile ends there.
+    /// Marks the item watched.
     private func finished() {
         let item = item.id
         Task { await model.update(item: item, watched: true) }
-        if NowPlaying.shared.video === self { NowPlaying.shared.end() }
     }
 
     /// Saves the final position and stops.
@@ -158,44 +152,21 @@ final class PlaybackController {
     }
 }
 
-/// What a player shows: a new request, or the video going on in Home's Current tile.
-enum PlayerSource: Identifiable {
-    /// Start playing a request.
-    case new(PlaybackRequest)
-    /// Show a video that is already going on.
-    case resume(PlaybackController)
-
-    /// `Identifiable` conformance: the item ID.
-    var id: Int {
-        switch self {
-        case .new(let request): request.item.id
-        case .resume(let controller): controller.item.id
-        }
-    }
-}
-
-/// The full-screen video player.
-///
-/// Closed while the video plays, the video goes on in Home's Current tile; closed while
-/// paused, playback ends with the position saved (Design.md §5.1, decided 2026-12-20).
+/// The full-screen video player. Closing it stops the video, also while it plays, with the
+/// position saved (Design.md §5.7, decided 2026-12-22).
 struct PlayerView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// Closes the player.
     @Environment(\.dismiss) private var dismiss
     /// What to play.
-    let source: PlayerSource
-    /// The controller, created (or taken back) when the view appears.
+    let request: PlaybackRequest
+    /// The controller, created when the view appears.
     @State private var controller: PlaybackController?
 
-    /// A player for a new request.
+    /// A player for a request.
     init(request: PlaybackRequest) {
-        source = .new(request)
-    }
-
-    /// A player for a video already going on or a new request.
-    init(source: PlayerSource) {
-        self.source = source
+        self.request = request
     }
     /// Whether the app is in the foreground.
     @Environment(\.scenePhase) private var scenePhase
@@ -213,28 +184,13 @@ struct PlayerView: View {
             #endif
         }
         .onAppear {
-            switch source {
-            case .new(let request):
-                // One thing plays at a time: this ends a video in Home's tile and music.
-                NowPlaying.shared.end()
-                AppAudio.shared.music?.stop()
-                let controller = PlaybackController(request: request, model: model)
-                self.controller = controller
-                controller.start()
-            case .resume(let controller):
-                NowPlaying.shared.takeBack(controller)
-                self.controller = controller
-            }
+            // One thing plays at a time: a video ends music.
+            AppAudio.shared.music?.stop()
+            let controller = PlaybackController(request: request, model: model)
+            self.controller = controller
+            controller.start()
         }
-        .onDisappear {
-            guard let controller else { return }
-            if controller.player.timeControlStatus == .paused {
-                controller.stop()
-            } else {
-                controller.saveNow()
-                NowPlaying.shared.keep(controller)
-            }
-        }
+        .onDisappear { controller?.stop() }
         // Home, the app switcher, sleep or quitting may end the app without closing the
         // player: save as soon as it leaves the foreground, and continue playing when it
         // comes back (the system pauses video in the background).

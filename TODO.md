@@ -21,8 +21,8 @@ phase table is updated whenever a phase (or a part of one) is completed.
 
 Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
 (aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 78
-QuickAVKit tests; UI tests on iPhone (14, layout A), iPad held sideways (14, layout B) and
-Apple TV (6) simulators.
+QuickAVKit tests; UI tests on iPhone (15, layout A), iPad held sideways (15, layout B) and
+Apple TV (7) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
 first, with each item marked implemented or not; then the apps follow it.
@@ -488,12 +488,13 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       Current: music shows its artwork (opens the Current tab); a video closed while
       playing goes on in the tile (`NowPlaying`, `VideoSurface`) and the tile opens its
       player again; closed while paused, playback ends with the position saved and Last
-      shows (decided 2026-12-20). One thing plays at a time. Last: a frame at the saved
-      position, taken from the stream by the app (`FrameGrabber`, AVFoundation) and kept
-      in the caches folder (`FrameStore`, one per item); music, or a stream without a
-      frame, shows the artwork. The Current tab shows the video going on too. Profiles
-      also get "Change Emoji" (long-press menu; Mac: a smiley icon). `Tile` split into
-      `TileLabel`, `TileFace` and `TileIconView` so links and live content can use it.
+      shows (decided 2026-12-20; replaced on 2026-12-22, see below). One thing plays at a
+      time. Last: a frame at the saved position, taken from the stream by the app
+      (`FrameGrabber`, AVFoundation) and kept in the caches folder (`FrameStore`, one per
+      item); music, or a stream without a frame, shows the artwork. The Current tab shows
+      the video going on too. Profiles also get "Change Emoji" (long-press menu; Mac: a
+      smiley icon). `Tile` split into `TileLabel`, `TileFace` and `TileIconView` so links
+      and live content can use it.
       Kit tests `FrameStoreTests`, `FrameGrabberTests`; UI test `testHome` (iPhone).
 - [x] Step 5 — category screens (server groundwork in §1.18 step 7): the sort and filter
       button (`SortFilterMenu`: a system menu with the order, Reverse, and the filters
@@ -564,6 +565,11 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       changes its emoji, renames and deletes it with the remote. On `blackduck`, creating
       a profile and changing an emoji also fail because its server predates profile emoji
       (built 2026-12-07, still reporting 0.5.0; it rejects the `emoji` field).
+    - Closing the video player stops the video, also while it plays (decided 2026-12-22,
+      Q-UX-48): the video no longer goes on in Home's Current tile (`NowPlaying`,
+      `VideoSurface` and the player's resume path removed); Current is only music. UI
+      tests `testHome` (Last after closing while playing) and
+      `testClosingThePlayerStopsTheVideo` (iPhone and Apple TV: no saves after closing).
 
 ## 2. Dependencies admitted
 

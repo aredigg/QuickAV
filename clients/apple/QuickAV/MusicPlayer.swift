@@ -64,8 +64,6 @@ final class MusicPlayer {
     /// Plays `tracks` starting at `start`.
     func play(_ tracks: [Item], from start: Int, model: AppModel) {
         self.model = model
-        // One thing plays at a time: a video going on in Home's tile ends.
-        NowPlaying.shared.end()
         let shuffled = queue.isShuffled
         let repeatMode = queue.repeatMode
         queue = PlayQueue(tracks.filter { $0.playable != false }, startingAt: tracks[safe: start]?.id)

@@ -492,12 +492,48 @@ final class QuickAVUITests: XCTestCase {
         snapshot("resume after relaunch", app)
     }
 
+    /// Closing the player stops the video, also while it plays (decided 2026-12-22): the
+    /// position is saved on closing, and no later saves come.
+    @MainActor
+    func testClosingThePlayerStopsTheVideo() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        try await setPosition(0, of: "Long Movie")
+        addTeardownBlock { @MainActor in try await self.setPosition(0, of: "Long Movie") }
+        let item = try await itemID("Long Movie")
+
+        app.open(URL(string: "quickav://item/\(item)?play=1")!)
+        let periodic = try await waitForPosition(of: "Long Movie", atLeast: 10, timeout: 40)
+        sleep(3)
+        try leavePlayer(app)
+        let closed = try await waitForPosition(of: "Long Movie", atLeast: periodic + 2, timeout: 5)
+        snapshot("closed", app)
+        sleep(12)  // Longer than the periodic save.
+        let later = try await position(of: "Long Movie")
+        XCTAssertEqual(later, closed, accuracy: 0.5, "no longer playing after closing")
+    }
+
+    /// Closes the video player (its close button; Menu on Apple TV, where a first press may
+    /// only hide the controls) and waits for the detail page.
+    @MainActor
+    private func leavePlayer(_ app: XCUIApplication) throws {
+        let play = app.buttons["detail.play"]
+        #if os(tvOS)
+        XCUIRemote.shared.press(.menu)
+        if !play.waitForExistence(timeout: 3) { XCUIRemote.shared.press(.menu) }
+        #else
+        closePlayer(app)
+        #endif
+        try check(play.waitForExistence(timeout: 10), "the details after closing the player")
+    }
+
     #if os(iOS)
     // Touch only: the player is closed with its close button.
 
     /// Home (Design.md §5.1): category tiles and no rows; Last plays the last item from its
-    /// position; closing the player while it plays keeps the video going in the Current
-    /// tile, which opens the player again; closing it paused ends playback, and Last shows.
+    /// position; closing the player while it plays stops the video (decided 2026-12-22), and
+    /// Last shows again, with no Current tile.
     @MainActor
     func testHome() async throws {
         continueAfterFailure = true  // Async tests stop by throwing instead.
@@ -518,22 +554,9 @@ final class QuickAVUITests: XCTestCase {
         // The movie is a minute long: everything below happens well before its end.
         _ = try await waitForPosition(of: "Long Movie", atLeast: 20, timeout: 30)
         closePlayer(app)
-        let current = app.buttons["home.current"]
-        try check(current.waitForExistence(timeout: 10), "Current tile after closing while playing")
-        snapshot("home current", app)
-        // The video goes on in the tile.
-        _ = try await waitForPosition(of: "Long Movie", atLeast: 30, timeout: 20)
-
-        current.tap()
-        sleep(2)
-        showPlayerControls(app)
-        let toggle = app.buttons["Play/Pause"].firstMatch
-        toggle.tap()
-        let paused = expectation(for: NSPredicate(format: "label == %@", "Play"), evaluatedWith: toggle)
-        await fulfillment(of: [paused], timeout: 5)
-        closePlayer(app)
-        try check(last.waitForExistence(timeout: 10), "Last tile after closing paused")
-        XCTAssertFalse(current.exists)
+        try check(last.waitForExistence(timeout: 10), "Last tile after closing while playing")
+        XCTAssertFalse(app.buttons["home.current"].exists)
+        snapshot("home after closing", app)
     }
 
     /// A show's page (Design.md §5.4.2) with the watched toggle, the next episode, the row

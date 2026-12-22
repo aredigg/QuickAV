@@ -128,19 +128,19 @@ struct WatchedToggle: View {
 /// The player for an item, from `position`, or else its saved position (from the start
 /// once watched).
 @MainActor
-func playerSource(for item: Item, model: AppModel, from position: Double? = nil) async -> PlayerSource? {
+func playbackRequest(for item: Item, model: AppModel, from position: Double? = nil) async -> PlaybackRequest? {
     guard let client = model.client else { return nil }
     let start = position ?? (item.state?.watched == true ? 0 : item.state?.positionSeconds ?? 0)
-    return .new(PlaybackRequest(item: item, url: client.streamURL(item: item.id), headers: await client.playbackHeaders(), start: start))
+    return PlaybackRequest(item: item, url: client.streamURL(item: item.id), headers: await client.playbackHeaders(), start: start)
 }
 
 extension View {
-    /// Presents the video player for `source`: a sheet on the Mac, full screen elsewhere.
-    func videoPlayer(_ source: Binding<PlayerSource?>) -> some View {
+    /// Presents the video player for `request`: a sheet on the Mac, full screen elsewhere.
+    func videoPlayer(_ request: Binding<PlaybackRequest?>) -> some View {
         #if os(macOS)
-        sheet(item: source) { PlayerView(source: $0).frame(minWidth: SystemPlayer.initialSize.width, minHeight: SystemPlayer.initialSize.height) }
+        sheet(item: request) { PlayerView(request: $0).frame(minWidth: SystemPlayer.initialSize.width, minHeight: SystemPlayer.initialSize.height) }
         #else
-        fullScreenCover(item: source) { PlayerView(source: $0) }
+        fullScreenCover(item: request) { PlayerView(request: $0) }
         #endif
     }
 }

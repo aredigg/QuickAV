@@ -12,7 +12,7 @@ struct HomeView: View {
     /// The library's selected tab (the music Current tile opens the Current tab).
     @Binding var tab: LibraryTab
     /// The video player, when open from the first tile.
-    @State private var playing: PlayerSource?
+    @State private var playing: PlaybackRequest?
 
     /// The tiles.
     var body: some View {
@@ -33,19 +33,13 @@ struct HomeView: View {
         .videoPlayer($playing)
     }
 
-    /// Current while something plays (music: its artwork; video: the video itself, going
-    /// on in the tile), otherwise Last (a frame at the saved position, or the artwork of
-    /// music), and nothing when the profile has played nothing yet (Q-UX-12).
+    /// Current while music plays (its artwork), otherwise Last (a frame at the saved
+    /// position, or the artwork of music), and nothing when the profile has played nothing
+    /// yet (Q-UX-12). A video stops when its player closes (decided 2026-12-22).
     @ViewBuilder private var firstTile: some View {
         if let track = music.current {
             Button { tab = .current } label: {
                 HomeTileLabel(name: "Current") { ArtworkView(item: track.id, placeholder: "music.note") }
-            }
-            .cardButtonStyle()
-            .accessibilityIdentifier("home.current")
-        } else if let video = NowPlaying.shared.video {
-            Button { playing = .resume(video) } label: {
-                HomeTileLabel(name: "Current") { VideoSurface(player: video.player) }
             }
             .cardButtonStyle()
             .accessibilityIdentifier("home.current")
@@ -60,18 +54,10 @@ struct HomeView: View {
 
     /// Plays the last item from its saved position (music in the music player).
     private func play(_ item: Item) {
-        guard let client = model.client else { return }
         if item.category == QuickAVKit.Category.music.rawValue {
             music.play([item], from: 0, model: model)
             return
         }
-        Task {
-            playing = .new(PlaybackRequest(
-                item: item,
-                url: client.streamURL(item: item.id),
-                headers: await client.playbackHeaders(),
-                start: item.state?.positionSeconds ?? 0
-            ))
-        }
+        Task { playing = await playbackRequest(for: item, model: model) }
     }
 }

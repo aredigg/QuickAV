@@ -62,9 +62,9 @@ struct LibraryView: View {
         .environment(music)
     }
 
-    /// Whether music or a video (in Home's tile) is going on.
+    /// Whether music is playing (a video stops when its player closes).
     private var isPlaying: Bool {
-        music.current != nil || NowPlaying.shared.video != nil
+        music.current != nil
     }
 
     /// Looks up the item of a pending link and shows it.

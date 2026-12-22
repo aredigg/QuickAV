@@ -39,7 +39,7 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-17 | Q-UX-9 | The top-right corner has three buttons: mute/unmute, server and profile. The server and profile buttons open the server and profile screens. There are no greetings ("Hi, …"): the app is a tool, not a friend (§5.2). |
 | 2026-12-17 | Q-UX-10 | The bottom bar has Home, Current/Last and Search. There is no Library tab, since it would be the same as Home (§5.3). |
 | 2026-12-17 | Q-UX-11 | Short texts. SF Symbols are used wherever an icon can replace words (§3.3). |
-| 2026-12-17 | Q-UX-12 | "Current" keeps playing in its tile when the player is closed. "Last" shows a frame at the last position, or the artwork where a frame makes no sense (music). With nothing played yet, the tile is not shown (§5.1). |
+| 2026-12-17 | Q-UX-12 | "Current" keeps playing in its tile when the player is closed. "Last" shows a frame at the last position, or the artwork where a frame makes no sense (music). With nothing played yet, the tile is not shown (§5.1). **Video in the tile replaced by Q-UX-48.** |
 | 2026-12-17 | Q-UX-13 | Mute/unmute applies to all sound in the app. Its main use is the Current tile, mostly for music (§3.2). |
 | 2026-12-17 | Q-UX-14 | The Home rows (Continue Watching, Up Next, Recently Added) are dropped for now; some may come back later. Categories with nothing in them are hidden (§5.1). |
 | 2026-12-17 | Q-UX-15 | No Settings screen. PIN unlock is a top-right button, left of mute/unmute (§3.2). What this device can't play is always hidden, with no setting; this replaces Q-CAP-2 in the apps. Duplicates are a server matter (`quickav-admin`), not shown in the apps. |
@@ -75,6 +75,7 @@ UI/UX decisions. Technical decisions stay in the Decisions log of `Implementatio
 | 2026-12-19 | Q-UX-45 | Music: extra credits from the `involvedpeople` and `performer` tags; an album is explicit when at least one track is; shuffle and repeat stay; while music plays, Current opens the music screen (§5.9). |
 | 2026-12-20 | Q-UX-46 | Music screen: the track lists from the server carry explicit, work, movement and composer, so an album loads in one request; before anything of an album plays, the screen shows its first track (or the one opened) and Play starts there; the mini player is removed (Current and Home's Current tile lead back to the music screen); volume as in Apple's Music and TV apps: the system's slider on iPhone and iPad, the app's own on the Mac, none on Apple TV (§5.9). |
 | 2026-12-20 | Q-UX-47 | Episodes are written out, never `S2 E4` or `#12`: `Season 2 · Episode 4` for shows and `Episode 12` for channels on cards and rows; only `Episode 4` beside Play (§5.4.2, §5.5.1). |
+| 2026-12-22 | Q-UX-48 | Closing the video player stops the video, also while it plays, with the position saved, on every device (Apple TV too). A video no longer goes on in Home's Current tile; Current is only music (§5.1, §5.3, §5.7). Replaces the video part of Q-UX-12 and the decision of 2026-12-20. |
 
 ---
 
@@ -326,7 +327,7 @@ Shown after choosing a server, or from the profile button (§3.2).
 ```
 Layout A                              [🔊] [server] [profile]
 ┌──────────────────────────────────────┐
-│   video of what is playing (16:9)    │
+│  what is playing, or the last item   │
 └──────────────────────────────────────┘
 Current
 ┌──────────────────────────────────────┐
@@ -338,14 +339,11 @@ Movies
    Home        Current        Search          bottom bar
 ```
 
-- First tile (Q-UX-12): ✅
-  - **Current** while something plays: the playback goes on in the tile, at full width,
-    when the player is closed. Music shows its artwork while it plays. The mute button
-    (§3.2) silences it. Closing the player while the video plays keeps it going in the
-    tile, and choosing the tile opens the player again; closing it while paused ends
-    playback with the position saved, and the tile becomes Last (decided 2026-12-20).
-    One thing plays at a time: starting a video ends music and the video in the tile;
-    starting music ends the video.
+- First tile (Q-UX-12, Q-UX-48): ✅
+  - **Current** while music plays: its artwork, at full width. The mute button (§3.2)
+    silences it. A video is never Current here: closing the player stops it, also while
+    it plays, with the position saved, and the tile shows Last (Q-UX-48, decided
+    2026-12-22). One thing plays at a time: starting a video ends music.
   - **Last** when nothing plays: a frame at the last position of the last item, or its
     artwork where a frame makes no sense (music, audio only). Choosing it plays from there.
   - Not shown when the profile has played nothing yet.
@@ -367,7 +365,7 @@ As in §3.2: mute/unmute, server, profile. ✅
 | Item | Symbol | Shows | Status |
 |---|---|---|---|
 | Home | `house` | §5.1 | ✅ |
-| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played; Current: the video going on after its player closed, tapped to open it again; while music plays, the music screen, §5.9) |
+| Current / Last | `play.circle` (to be tried and judged) | Opens the player with the playing (or last) item (Q-UX-18) | 🟡 (Last: the most recent in Continue Watching, opened and played; Current: while music plays, the music screen, §5.9) |
 | Search | `magnifyingglass` | §5.6 | ✅ |
 
 - No "Library" tab (Home has the categories) and no "Settings" tab. ✅ (all devices; on
@@ -558,6 +556,8 @@ wider than the page)
 - The info panel (tvOS swipe down, iOS) shows the title, subtitle and description. ✅
 - Resume where you left off. The position is saved every 10 s and when leaving the app.
   Playback continues after returning to the app. ✅
+- Closing the player stops the video, also while it plays, with the position saved
+  (Q-UX-48). ✅
 - Music: queue, shuffle, repeat, background audio, Now Playing and remote commands, and a
   music screen (§5.9). ✅ The mini player is removed (Q-UX-46).
 

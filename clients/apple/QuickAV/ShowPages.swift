@@ -13,7 +13,7 @@ struct ShowPage: View {
     /// The seasons.
     @State private var seasons: [QuickAVKit.Group] = []
     /// The player, when an episode plays.
-    @State private var playing: PlayerSource?
+    @State private var playing: PlaybackRequest?
 
     /// The episodes not yet played, in order.
     private var unplayed: [Item] { episodes.filter { $0.state?.watched != true } }
@@ -65,12 +65,12 @@ struct ShowPage: View {
 
     /// Plays an episode from its saved position.
     private func play(_ item: Item) {
-        Task { playing = await playerSource(for: item, model: model) }
+        Task { playing = await playbackRequest(for: item, model: model) }
     }
 
     /// Plays an episode from a position (the next episode's Play line and chapters).
     private func play(_ item: Item, from position: Double) {
-        Task { playing = await playerSource(for: item, model: model, from: position) }
+        Task { playing = await playbackRequest(for: item, model: model, from: position) }
     }
 }
 
@@ -84,7 +84,7 @@ struct ChannelPage: View {
     /// Every episode, with the profile's state.
     @State private var episodes: [Item] = []
     /// The player, when an episode plays.
-    @State private var playing: PlayerSource?
+    @State private var playing: PlaybackRequest?
 
     /// The episodes not yet played, in order.
     private var unplayed: [Item] { episodes.filter { $0.state?.watched != true } }
@@ -120,12 +120,12 @@ struct ChannelPage: View {
 
     /// Plays an episode from its saved position.
     private func play(_ item: Item) {
-        Task { playing = await playerSource(for: item, model: model) }
+        Task { playing = await playbackRequest(for: item, model: model) }
     }
 
     /// Plays an episode from a position (the next episode's Play line and chapters).
     private func play(_ item: Item, from position: Double) {
-        Task { playing = await playerSource(for: item, model: model, from: position) }
+        Task { playing = await playbackRequest(for: item, model: model, from: position) }
     }
 }
 

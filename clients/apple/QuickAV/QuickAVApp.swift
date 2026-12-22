@@ -34,8 +34,7 @@ struct QuickAVApp: App {
         }
         // In the background (or asleep) the event connection is dropped; coming back, the
         // app catches up with what changed meanwhile.
-        .onChange(of: scenePhase) { old, phase in
-            NowPlaying.shared.scenePhaseChanged(from: old, to: phase)
+        .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
                 wasInBackground = true

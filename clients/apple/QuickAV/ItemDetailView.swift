@@ -19,7 +19,7 @@ struct ItemDetailView: View {
     /// The full details.
     @State private var detail: ItemDetail?
     /// The video being played, when the player is open.
-    @State private var playing: PlayerSource?
+    @State private var playing: PlaybackRequest?
 
     /// The item with the latest state.
     private var current: Item { detail?.item ?? item }
@@ -81,13 +81,13 @@ struct ItemDetailView: View {
             return
         }
         Task {
-            playing = .new(PlaybackRequest(
+            playing = PlaybackRequest(
                 item: current,
                 url: client.streamURL(item: item.id),
                 headers: await client.playbackHeaders(),
                 start: position,
                 description: detail?.metadata.longDescription ?? detail?.metadata.description
-            ))
+            )
         }
     }
 

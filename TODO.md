@@ -19,7 +19,7 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…47) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), and layout B (first version); next: trying it all with real files on devices, then the list of changes |
 
-Tests: 307 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
+Tests: 306 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
 (aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 87
 QuickAVKit tests; UI tests on iPhone (15, layout A), iPad held sideways (15, layout B) and
 Apple TV (9) simulators.
@@ -563,8 +563,9 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       its Done submitted): leaving it in any way with a name typed now creates the
       profile, once. UI test `testProfilesWithTheRemote` (Apple TV) creates a profile,
       changes its emoji, renames and deletes it with the remote. On `blackduck`, creating
-      a profile and changing an emoji also fail because its server predates profile emoji
-      (built 2026-12-07, still reporting 0.5.0; it rejects the `emoji` field).
+      a profile and changing an emoji also failed because its server predated profile
+      emoji (built 2026-12-07, also reporting 0.5.0; it rejected the `emoji` field); that
+      server was updated on 2026-12-22 (§3.1).
     - Closing the video player stops the video, also while it plays (decided 2026-12-22,
       Q-UX-48): the video no longer goes on in Home's Current tile (`NowPlaying`,
       `VideoSurface` and the player's resume path removed); Current is only music. UI
@@ -649,14 +650,19 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
       the default interface.
 - [x] **FreeBSD 15.1 (amd64)**, the machine `quickav@blackduck` (10.10.10.19, on the real
       network, so the Apple devices can use it): `pkg install rust sqlite3 pkgconf rsync` —
-      Rust 1.98.1, SQLite 3.54.1; `just test-freebsd` green (226 tests) on 2026-12-07.
+      Rust 1.98.1, SQLite 3.54.1; `just test-freebsd` green on 2026-12-07 (226 tests) and
+      2026-12-22 (306 tests).
       Storage: the 16 TB disk (`ada0`, single disk, no redundancy) is the ZFS pool
       `zstorage` (GPT label `gpt/zstorage0`, ashift 12, lz4, atime off) with the dataset
       `zstorage/quickav-media` (recordsize 1M) at `/zstorage/quickav-media`, owned by
-      `quickav`. A release `quickavd` runs there under `daemon(8)` (not yet an rc.d
-      service, Phase 5): `~/quickav/run/config.json`, media `/zstorage/quickav-media` plus
-      the test fixtures in `~/quickav/fixtures`, port 9393, DLNA on; found by Bonjour from
-      the Mac.
+      `quickav`. The server is installed with `make install` (the rc.d service `quickavd`,
+      under `daemon(8)`; configuration `/usr/local/etc/quickav/quickavd.json`, database
+      `/var/db/quickav`): media `/zstorage/quickav-media` plus the test fixtures in
+      `~/quickav/fixtures`, port 9393, DLNA on; found by Bonjour from the Mac. To update
+      it, copy the checkout to `~/quickav-src` (rsync without `.git`, `target/`, `clients/`
+      and `build/`) and run `./configure`, `make` and `doas make install` there. Updated on
+      2026-12-22 (database schema 3 → 8, which an older server cannot open; the old
+      programs, configuration and database are kept in `~/quickav-backup-2026-12-22`).
 
 Setup steps for a new test machine:
 

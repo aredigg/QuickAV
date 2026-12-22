@@ -613,12 +613,22 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       The same walkthrough on the Apple TV before and after: the metadata message went
       from 2 to 0, the Code=15 errors from 11 to 6, all six for a video without artwork.
     - The rest of the Apple TV log is the system's, checked line by line in that
-      walkthrough: the tab bar's glass while the app is snapshotted on leaving
-      ("glassEffect() tried to update multiple times per frame", the snapshot errors),
-      the player's own views (the key window scene, TextKit 1, a collection view cell's
-      constraints), Core Media and Core Audio state (an audio route change on HDMI),
-      backlight and ProRes probes, and one read of the App Group's settings per launch
-      (shared with the Top Shelf).
+      walkthrough and in the user's own session on `blackduck` the same evening (each
+      message's text found in the Apple library that writes it, in the tvOS simulator's
+      shared cache): the player's own views (the key window scene, TextKit 1, a
+      collection view cell's constraints), Core Media and Core Audio state (an audio
+      route change on HDMI), backlight and ProRes probes, one read of the App Group's
+      settings per launch (shared with the Top Shelf), the keyboard (TextInputUI's
+      suggestions while typing, UIKit's snapshots of it), the tab bar's switch animation
+      (SwiftUI's "_UIReplicantView" fault, at tab switches), the snapshot errors on
+      leaving the app, and Xcode's UI-testing support ("Error loading automation support
+      library", only on a device set up for UI tests). MediaRemote's Code=15 errors came
+      only for the videos without artwork (the system's Now Playing asks for a picture
+      there is none of). "glassEffect() tried to update multiple times per frame"
+      (SwiftUI) comes once per toolbar button when the app is snapshotted on leaving: the
+      system's glass behind the top-right buttons (simulator: none on the server screen,
+      3 on Home, 4 with the PIN button); it goes away only if those buttons leave the
+      toolbar (a design question).
 
 ## 2. Dependencies admitted
 

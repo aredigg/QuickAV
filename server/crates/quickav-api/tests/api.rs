@@ -641,7 +641,8 @@ async fn list_options() {
     fixture.server.stop().await;
 }
 
-/// Streaming the original bytes, with ranges, and serving artwork.
+/// Streaming whole files and ranges, and serving artwork. The movie switches between picture
+/// and sound for every frame, so it is sent regrouped; the music is sent as it is.
 #[tokio::test]
 async fn streams_and_artwork() {
     let fixture = Fixture::start();
@@ -655,7 +656,19 @@ async fn streams_and_artwork() {
     assert_eq!(full.status, 200);
     assert_eq!(full.header("content-type").as_deref(), Some("video/mp4"));
     assert_eq!(full.header("accept-ranges").as_deref(), Some("bytes"));
-    assert_eq!(full.body, original);
+    assert_eq!(full.body.len(), original.len());
+    assert_ne!(full.body, original, "sent in longer groups");
+    let sent = full.body.as_slice();
+    let plan = |data: &[u8]| {
+        quickav_media::Regrouped::plan(data, quickav_media::ProbeLimits::default()).unwrap()
+    };
+    let mut expected = vec![0; original.len()];
+    plan(&original)
+        .unwrap()
+        .read_exact_at(original.as_slice(), &mut expected, 0)
+        .unwrap();
+    assert!(sent == expected, "exactly the regrouped file");
+    assert!(plan(sent).is_none(), "nothing left to regroup");
 
     let part = get(
         addr,
@@ -664,7 +677,7 @@ async fn streams_and_artwork() {
     )
     .await;
     assert_eq!(part.status, 206);
-    assert_eq!(part.body, original[100..200]);
+    assert_eq!(part.body, full.body[100..200]);
 
     let music = get(addr, "/api/v1/categories/music/items", &[])
         .await

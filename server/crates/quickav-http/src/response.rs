@@ -1,6 +1,9 @@
 //! HTTP responses and their bodies.
 
+use std::fmt;
 use std::fs::File;
+use std::io;
+use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
@@ -96,6 +99,32 @@ impl Status {
     }
 }
 
+/// Reads the bytes at an offset into the whole buffer.
+type ReadExactAt = dyn Fn(&mut [u8], u64) -> io::Result<()> + Send + Sync;
+
+/// Random-access content that is no plain file, read on the blocking thread pool.
+#[derive(Clone)]
+pub struct Source(Arc<ReadExactAt>);
+
+impl Source {
+    /// Creates a source from a function that fills the buffer with the bytes at an offset.
+    pub fn new(read: impl Fn(&mut [u8], u64) -> io::Result<()> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(read))
+    }
+
+    /// Fills `buf` with the bytes at `offset`.
+    pub(crate) fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> io::Result<()> {
+        (self.0)(buf, offset)
+    }
+}
+
+impl fmt::Debug for Source {
+    /// Names the type; a function has nothing to show.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Source")
+    }
+}
+
 /// The body of a response.
 #[derive(Debug, Default)]
 pub enum Body {
@@ -108,6 +137,15 @@ pub enum Body {
     File {
         /// The open file.
         file: File,
+        /// First byte to send.
+        offset: u64,
+        /// Number of bytes to send.
+        length: u64,
+    },
+    /// `length` bytes of a source starting at `offset`, read as they are sent.
+    Source {
+        /// The source.
+        source: Source,
         /// First byte to send.
         offset: u64,
         /// Number of bytes to send.
@@ -132,7 +170,7 @@ impl Body {
         match self {
             Self::Empty => Some(0),
             Self::Bytes(bytes) => Some(bytes.len() as u64),
-            Self::File { length, .. } => Some(*length),
+            Self::File { length, .. } | Self::Source { length, .. } => Some(*length),
             Self::Stream { length, .. } => *length,
         }
     }

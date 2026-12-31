@@ -18,5 +18,5 @@ pub use headers::Headers;
 pub use request::{
     Method, ParseError, Request, RequestHead, Version, parse_head, percent_decode, split_target,
 };
-pub use response::{Body, Response, Status};
+pub use response::{Body, Response, Source, Status};
 pub use server::{Handler, PeerFilter, RunningServer, ServerConfig, start};

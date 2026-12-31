@@ -125,6 +125,12 @@ ff -f lavfi -i "$(video 320x180 24)" -f lavfi -i "$(tone)" -f lavfi -i "sine=f=6
    -disposition:a:0 default -disposition:a:1 0 \
    -metadata title="Two Languages" "$out/movie_two_audio.mp4"
 
+# 11. Twelve seconds with a steady tone too faint to hear, for the player tests: long enough to start in the
+#     middle, fade in and out, and hear a gap.
+ff -f lavfi -i "testsrc2=size=320x180:rate=24:duration=12" -f lavfi -i "sine=f=440:r=48000:d=12,volume=0.008" \
+   -c:v h264_videotoolbox -b:v 60k -c:a aac -b:a 64k -ac 2 \
+   -metadata title="Playback Clip" "$out/playback_12s.mp4"
+
 # 10. AV1 + AAC. The Mac's ffmpeg has no AV1 encoder, so this file is made where one exists
 #     (the Alpine VM: `apk add ffmpeg` from community, decision Q-TEST-3); elsewhere the
 #     committed file is kept.

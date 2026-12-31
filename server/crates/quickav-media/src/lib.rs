@@ -22,6 +22,7 @@ mod ilst;
 mod integrity;
 mod plist;
 mod probe;
+mod regroup;
 #[cfg(test)]
 mod robustness;
 mod sample_entry;
@@ -34,4 +35,5 @@ mod track;
 pub use error::{ProbeError, Result};
 pub use integrity::VerifyError;
 pub use probe::{Probe, ProbeLimits, Probed};
+pub use regroup::Regrouped;
 pub use source::ReadAt;

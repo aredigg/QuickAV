@@ -5,7 +5,7 @@
 A quick and easy media server for MPEG-4 video and music, with native clients.
 
 - **`quickavd`** — the server, written in Rust. Runs on Alpine Linux, FreeBSD and macOS.
-  It serves the original files without transcoding; clients announce which codecs they can
+  It serves the files without transcoding; clients announce which codecs they can
   play, and the server marks the rest as not playable. DLNA is supported on a best-effort basis.
 - **QuickAV for Apple platforms** — tvOS, macOS, iOS and iPadOS app in Swift.
 - **Client framework** for Windows, Android and Linux *(planned, later)*.

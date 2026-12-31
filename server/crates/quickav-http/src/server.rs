@@ -14,7 +14,7 @@ use tokio::task::{JoinHandle, JoinSet};
 
 use crate::date;
 use crate::request::{ParseError, Request, RequestHead, Version, parse_head, split_target};
-use crate::response::{Body, Response, Status};
+use crate::response::{Body, Response, Source, Status};
 
 /// Produces a response for each request.
 ///
@@ -394,6 +394,11 @@ async fn write_response(
             offset,
             length,
         } => write_file(stream, file, offset, length).await?,
+        Body::Source {
+            source,
+            offset,
+            length,
+        } => write_source(stream, source, offset, length).await?,
         Body::Stream { mut chunks, .. } => {
             while let Some(chunk) = chunks.recv().await {
                 if chunk.is_empty() {
@@ -416,6 +421,34 @@ async fn write_response(
         }
     }
     stream.flush().await
+}
+
+/// Streams `length` bytes of `source` from `offset`, one chunk at a time like
+/// [`write_file`].
+async fn write_source(
+    stream: &mut TcpStream,
+    source: Source,
+    mut offset: u64,
+    length: u64,
+) -> io::Result<()> {
+    let end = offset + length;
+    let mut chunk = vec![0_u8; FILE_CHUNK];
+    while offset < end {
+        let size = usize::try_from(end - offset)
+            .unwrap_or(FILE_CHUNK)
+            .min(FILE_CHUNK);
+        chunk.truncate(size);
+        let source = source.clone();
+        chunk = tokio::task::spawn_blocking(move || {
+            source.read_exact_at(&mut chunk, offset)?;
+            Ok::<_, io::Error>(chunk)
+        })
+        .await
+        .map_err(io::Error::other)??;
+        stream.write_all(&chunk).await?;
+        offset += size as u64;
+    }
+    Ok(())
 }
 
 /// Streams `length` bytes of `file` from `offset`. Reads and writes alternate, so a slow

@@ -671,7 +671,11 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
   /items/{id}/stream:
     get:
-      summary: The original file (`video/mp4` or `audio/mp4`), with single byte ranges.
+      summary: The file (`video/mp4` or `audio/mp4`), with single byte ranges.
+      description: >-
+        Never transcoded. Videos that switch between picture and sound for every frame are
+        sent with the same samples and the same length, but in groups of half a second
+        (chunk order and chunk offsets differ from the file on disk).
       parameters:
         - {$ref: "#/components/parameters/ItemId"}
         - {name: Range, in: header, schema: {type: string, example: "bytes=0-"}}

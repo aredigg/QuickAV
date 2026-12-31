@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use quickav_core::{Category, ClientCapabilities, build_info};
-use quickav_http::{Body, Method, Request, Response, Status, percent_decode, range};
+use quickav_http::{Body, Method, Request, Response, Source, Status, percent_decode, range};
 use quickav_library::{
     Access, BackgroundScope, ItemId, ItemSummary, Library, LibraryError, ListOptions, Page,
     ProfileId, Sort, StateUpdate,
@@ -20,6 +20,7 @@ use crate::dto::{
 };
 use crate::events::{Event, EventHub, sse_message};
 use crate::guard::{HostPolicy, is_json_write};
+use crate::layouts::Layouts;
 use crate::session::SessionStore;
 use crate::unlock::{UNLOCK_DURATION, UnlockStore};
 
@@ -241,6 +242,8 @@ pub struct Api {
     events: Arc<EventHub>,
     /// PIN unlock tokens.
     unlocks: UnlockStore,
+    /// Regrouped orders of the files streamed last.
+    layouts: Arc<Layouts>,
     /// Identity and policies.
     config: ApiConfig,
 }
@@ -255,6 +258,7 @@ impl Api {
             sessions,
             events,
             unlocks: UnlockStore::default(),
+            layouts: Arc::default(),
             config,
         }
     }
@@ -988,41 +992,54 @@ impl Api {
         Ok(json(Status::OK, &detail))
     }
 
-    /// `GET /api/v1/items/{id}/stream`: the original file, with byte ranges.
+    /// `GET /api/v1/items/{id}/stream`: the file, with byte ranges.
+    ///
+    /// Nothing is transcoded. Videos that switch between picture and sound for every frame
+    /// are sent with the same samples in longer groups, because Apple's player loses their
+    /// sound over `AirPlay` (see [`quickav_media::Regrouped`]).
     async fn stream(&self, request: &Request, id: ItemId, access: Access) -> ApiResult {
         let item = self
             .blocking(move |library| library.item(id, access))
             .await?
             .ok_or_else(|| ApiError::not_found("item"))?;
         let path = item.path.clone();
-        let file = tokio::task::spawn_blocking(move || std::fs::File::open(path))
-            .await
-            .map_err(|_| ApiError::new(Status::INTERNAL_ERROR, "internal", "open task failed"))?
-            .map_err(|_| ApiError::not_found("media file"))?;
+        let layouts = Arc::clone(&self.layouts);
+        let (file, layout) = tokio::task::spawn_blocking(move || {
+            let file = std::fs::File::open(&path)?;
+            let layout = layouts.of(&path, &file);
+            Ok::<_, std::io::Error>((file, layout))
+        })
+        .await
+        .map_err(|_| ApiError::new(Status::INTERNAL_ERROR, "internal", "open task failed"))?
+        .map_err(|_| ApiError::not_found("media file"))?;
         let size = file
             .metadata()
             .map_err(|_| ApiError::not_found("media file"))?
             .len();
         let audio_only = !item.info.has_video();
         let content_type = if audio_only { "audio/mp4" } else { "video/mp4" };
+        let body = |offset, length| match layout {
+            Some(layout) => Body::Source {
+                source: Source::new(move |buf, at| layout.read_exact_at(&file, buf, at)),
+                offset,
+                length,
+            },
+            None => Body::File {
+                file,
+                offset,
+                length,
+            },
+        };
         let mut response = match range::evaluate(request.headers.get("range"), size) {
             range::RangeOutcome::Full => {
                 let mut response = Response::new(Status::OK);
-                response.body = Body::File {
-                    file,
-                    offset: 0,
-                    length: size,
-                };
+                response.body = body(0, size);
                 response
             }
             range::RangeOutcome::Partial { start, end } => {
                 let mut response = Response::new(Status::PARTIAL_CONTENT)
                     .header("Content-Range", format!("bytes {start}-{end}/{size}"));
-                response.body = Body::File {
-                    file,
-                    offset: start,
-                    length: end - start + 1,
-                };
+                response.body = body(start, end - start + 1);
                 response
             }
             range::RangeOutcome::Unsatisfiable => {

@@ -694,7 +694,9 @@ Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with i
       it, copy the checkout to `~/quickav-src` (rsync without `.git`, `target/`, `clients/`
       and `build/`) and run `./configure`, `make` and `doas make install` there. Updated on
       2026-12-22 (database schema 3 → 8, which an older server cannot open; the old
-      programs, configuration and database are kept in `~/quickav-backup-2026-12-22`).
+      programs, configuration and database are kept in `~/quickav-backup-2026-12-22`);
+      on 2027-01-01 to the server with regrouped streams (Q-HTTP-2; 310 tests green there
+      first, same database schema, backup in `~/quickav-backup-2027-01-01`).
 
 Setup steps for a new test machine:
 
@@ -749,6 +751,12 @@ Setup steps for a new test machine:
 - The FreeBSD watcher is verified: `watch_os` tests pass on FreeBSD 15.1, and the live
   server on `blackduck` picks up files added to and removed from the ZFS media folder
   within seconds.
+- **Slow for three minutes after the restart of 2027-01-01** on `blackduck` (60 000 items):
+  one core was busy and other requests waited (there is one database connection behind a
+  mutex). Not the restart or the regrouping: the old and the new server, side by side on
+  copies of the database, were both ready in about 20 s and answered at once. The LG TV was
+  connected over DLNA at the time, and `cds.rs` reads whole folders (`Page::ALL`) for each
+  request; suspected, not yet reproduced.
 
 ### 3.5 Next
 

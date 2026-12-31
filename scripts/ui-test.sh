@@ -19,12 +19,14 @@ shift || true
 platform="iOS Simulator"
 [[ "$device" == "Apple TV"* ]] && platform="tvOS Simulator"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-work="$(mktemp -d)"
+# QUICKAV_TMP: where temporary files and builds go (a drive with space); default $TMPDIR.
+temp="${QUICKAV_TMP:-${TMPDIR:-/tmp}}"
+work="$(mktemp -d "$temp/ui-test.XXXXXX")"
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 (cd "$root/server" && cargo build -q -p quickavd)
 mkdir -p "$work/media"
-for name in movie_h264_aac.mp4 vidl_episode.m4v show_episode_hevc.mp4 music_alac.m4a hdr10_8k_hevc_eac3.mp4 movie_two_audio.mp4; do
+for name in movie_h264_aac.mp4 vidl_episode.m4v show_episode_hevc.mp4 music_alac.m4a hdr10_8k_hevc_eac3.mp4 movie_two_audio.mp4 playback_12s.mp4; do
     cp "$root/server/crates/quickav-media/tests/fixtures/$name" "$work/media/"
 done
 # A 60-second movie for the closing and background tests (the fixtures are 2 s long).
@@ -57,11 +59,11 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
     fi
 fi
 
-results="$root/clients/apple/build/UITests-$(date +%Y%m%d-%H%M%S).xcresult"
+results="${QUICKAV_TMP:-$root/clients/apple/build}/UITests-$(date +%Y%m%d-%H%M%S).xcresult"
 cd "$root/clients/apple"
 status=0
 TEST_RUNNER_QUICKAV_TEST_SERVER="127.0.0.1:$port" xcodebuild -project QuickAV.xcodeproj -scheme QuickAV \
-    -destination "platform=$platform,name=$device" -resultBundlePath "$results" -quiet \
+    -destination "platform=$platform,name=$device" ${QUICKAV_TMP:+-derivedDataPath "$QUICKAV_TMP/DerivedData-${platform%% *}"} -resultBundlePath "$results" -quiet \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 180 "$@" test || status=$?
 echo "results: $results"
 exit "$status"

@@ -1,5 +1,9 @@
 import AVFoundation
+#if os(tvOS)
+import AVKit
+#endif
 import Foundation
+import os
 import QuickAVKit
 #if canImport(UIKit)
 import UIKit
@@ -110,6 +114,24 @@ private final class BackgroundTime {
 }
 #endif
 
+extension Platform {
+    /// Waits while Apple TV switches the TV to the video's frame rate and dynamic range (the
+    /// screen is black meanwhile), five seconds at most. At once on other platforms.
+    @MainActor
+    static func displayModeSettled() async {
+        #if os(tvOS)
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        guard let manager = window?.avDisplayManager, manager.isDisplayCriteriaMatchingEnabled else { return }
+        // The switch begins shortly after the player gets the video.
+        try? await Task.sleep(for: .milliseconds(300))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while manager.isDisplayModeSwitchInProgress, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        #endif
+    }
+}
+
 /// What is about to play, for the audio session's mode.
 enum PlaybackKind {
     /// A video.
@@ -123,8 +145,12 @@ enum PlaybackKind {
 func activatePlaybackAudio(for kind: PlaybackKind) async {
     #if os(iOS) || os(tvOS)
     let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(.playback, mode: kind == .movie ? .moviePlayback : .default)
-    _ = try? await session.activate(options: [])
+    do {
+        try session.setCategory(.playback, mode: kind == .movie ? .moviePlayback : .default)
+        _ = try await session.activate(options: [])
+    } catch {
+        Logger(subsystem: "com.jackalworks.quickav", category: "playback").error("audio session: \(error, privacy: .public)")
+    }
     #endif
 }
 

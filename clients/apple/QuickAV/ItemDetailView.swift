@@ -56,7 +56,7 @@ struct ItemDetailView: View {
         // The page shows the title itself; a large navigation title would repeat it.
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .task(id: "\(model.libraryVersion)-\(model.stateVersion)") {
+        .task(id: "\(model.libraryVersion)-\(model.stateVersion)-\(autoplay)") {
             await load()
             if autoplay, !autoplayed, let detail, detail.playability?.playable != false {
                 autoplayed = true

@@ -1,6 +1,6 @@
 # QuickAV — Work Log & Remaining Work
 
-Updated: 2026-12-19 · Branch: `production`
+Updated: 2027-01-01 · Branch: `production`
 
 The plan and every technical decision are in [`Implementation.md`](Implementation.md)
 (Decisions log); the apps' UI/UX and its decisions are in [`Design.md`](Design.md);
@@ -19,10 +19,10 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…47) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), and layout B (first version); next: trying it all with real files on devices, then the list of changes |
 
-Tests: 306 server tests green on macOS (arm64), FreeBSD 15.1 (amd64) and Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 87
-QuickAVKit tests; UI tests on iPhone (15, layout A), iPad held sideways (15, layout B) and
-Apple TV (9) simulators.
+Tests: 310 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 306 on Alpine 3.25
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 93
+QuickAVKit tests; UI tests on iPhone (17, layout A), iPad held sideways (17, layout B) and
+Apple TV (10) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
 first, with each item marked implemented or not; then the apps follow it.
@@ -629,6 +629,28 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       system's glass behind the top-right buttons (simulator: none on the server screen,
       3 on Home, 4 with the PIN button); it goes away only if those buttons leave the
       toolbar (a design question).
+- [x] After watching on the Apple TV (reported 2026-12-31), bugs fixed:
+    - The sound stopped after 1-5 minutes while the picture went on, until paused and
+      resumed. Reproduced on the Apple TV with sound over AirPlay: with chunks of one to
+      five samples (our test files and all five real files looked at) AVPlayer decodes the
+      sound 80-147 s ahead once and never again; at the same point, 5 of about 14 runs lost
+      picture and sound for good after 25 s. The same report, with the same cure:
+      <https://developer.apple.com/forums/thread/866788>. The server now sends such videos
+      in half-second groups (Q-HTTP-2). On the Apple TV with the old files and the new
+      server: sound decoded to 354 s at 226 s (4K AV1) and to 294 s at 166 s (H.264), and
+      13 of 13 runs without a stop. Measured in the app, not yet listened to with a real
+      film. `preferredForwardBufferDuration`, no volume fade and the `.longFormAudio`
+      policy did not help. Tests in `regroup.rs` and `streams_and_artwork`.
+    - Videos close at their end; the sound fades in and out, and a video that starts waits
+      for the one before it (`VideoPlayback`, now in QuickAVKit). Kit tests
+      `VideoPlaybackTests` with real video from a real server; UI test
+      `testVideoClosesAtItsEnd`.
+    - A video played from the Last tab was followed by the next one: the tab played
+      whichever item became the last one. Only the one that was last when the tab was
+      chosen starts now. UI test `testLastStartsNothingAfterTheEnd`.
+    - `scripts/device-playback.sh` plays a video for minutes on a real device and checks
+      picture and sound; simulators and the Mac show none of the AirPlay faults.
+      `QUICKAV_TMP` puts the scripts' builds and temporary files on another drive.
 
 ## 2. Dependencies admitted
 

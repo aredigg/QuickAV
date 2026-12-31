@@ -21,36 +21,31 @@ struct PlaybackRequest: Identifiable {
     var id: Int { item.id }
 }
 
-/// An asset that sends the server headers (unlock token) with every request.
-func playerAsset(url: URL, headers: [String: String]) -> AVURLAsset {
-    AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
-}
-
 /// Creates a player item that sends the server headers (unlock token) with every request.
 func playerItem(url: URL, headers: [String: String]) -> AVPlayerItem {
-    AVPlayerItem(asset: playerAsset(url: url, headers: headers))
+    AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
 }
 
-/// Owns the video player: resumes, saves progress every 10 seconds, when closed and when
-/// the app leaves the foreground (Home, app switcher, sleep, quit), and marks the item
-/// watched at the end.
+/// Plays an item for the current profile: saves progress every 10 seconds, when closed and
+/// when the app leaves the foreground (Home, app switcher, sleep, quit), and marks the item
+/// watched at the end. ``VideoPlayback`` does the playing.
 @MainActor
 @Observable
 final class PlaybackController {
-    /// The player; its item comes once the asset's metadata is loaded (`start()`).
-    let player = AVPlayer()
+    /// The playback.
+    let playback: VideoPlayback
+    /// The player.
+    var player: AVPlayer { playback.player }
     /// The item being played.
     let item: Item
     /// What to play.
     @ObservationIgnored private let request: PlaybackRequest
     /// Saves progress and state.
     private let model: AppModel
-    /// Whether playback was stopped (the player closed), perhaps before it started.
-    @ObservationIgnored private var stopped = false
     /// The periodic time observer token.
     @ObservationIgnored private var observer: Any?
-    /// The end-of-playback observer token.
-    @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
+    /// Whether the video played to its end (it is watched; there is no position to save).
+    @ObservationIgnored private var watched = false
     /// The controller playing now, for saving when the app quits (macOS).
     static weak var current: PlaybackController?
 
@@ -59,6 +54,18 @@ final class PlaybackController {
         self.item = request.item
         self.request = request
         self.model = model
+        playback = VideoPlayback(
+            url: request.url,
+            headers: request.headers,
+            start: request.start,
+            activateAudio: { await activatePlaybackAudio(for: .movie) },
+            prepare: { item in
+                #if os(iOS) || os(tvOS)
+                item.externalMetadata = Self.infoPanel(for: request, artwork: nil)
+                #endif
+            },
+            screenReady: { await Platform.displayModeSettled() }
+        )
         player.isMuted = AppAudio.shared.muted
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.save(time.seconds) }
@@ -100,51 +107,61 @@ final class PlaybackController {
     }
     #endif
 
-    /// Loads what the player reads at once (the asset's metadata, which AVKit expects
-    /// loaded), activates the audio session, then starts playing; the artwork, loaded
-    /// meanwhile, joins the info panel when it comes (playback does not wait for it). The
-    /// model knows the item plays, so its own saves reload nothing.
+    /// Starts playing; the artwork joins the info panel when it comes (playback does not wait
+    /// for it). The model knows the item plays, so its own saves reload nothing.
     func start() {
         model.playingItem = item.id
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "QuickAVPlaybackLog") { logPlayback() }
+        #endif
+        playback.begin()
+        #if os(iOS) || os(tvOS)
         Task {
-            let asset = playerAsset(url: request.url, headers: request.headers)
-            #if os(iOS) || os(tvOS)
-            let client = model.client, id = item.id, headers = request.headers
-            async let artwork = Self.artwork(of: id, client: client, headers: headers)
-            #endif
-            _ = try? await asset.load(.commonMetadata, .metadata)
-            await activatePlaybackAudio(for: .movie)
-            guard !stopped else { return }
-            let playerItem = AVPlayerItem(asset: asset)
-            #if os(iOS) || os(tvOS)
-            playerItem.externalMetadata = Self.infoPanel(for: request, artwork: nil)
-            #endif
-            play(playerItem)
-            #if os(iOS) || os(tvOS)
-            if let artwork = await artwork {
-                playerItem.externalMetadata = Self.infoPanel(for: request, artwork: artwork)
-            }
-            #endif
+            guard let artwork = await Self.artwork(of: item.id, client: model.client, headers: request.headers) else { return }
+            // The item is there once playback started.
+            while playback.phase == .loading { try? await Task.sleep(for: .milliseconds(200)) }
+            player.currentItem?.externalMetadata = Self.infoPanel(for: request, artwork: artwork)
         }
+        #endif
     }
 
-    /// Plays `playerItem` from where the request starts, and marks the item watched at its
-    /// end.
-    private func play(_ playerItem: AVPlayerItem) {
-        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: playerItem, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finished() }
+    #if DEBUG
+    /// Writes what plays (position, state, decoded sound, audio route) to
+    /// `Caches/playback.log` every 5 seconds, for long runs on real devices
+    /// (`-QuickAVPlaybackLog YES`, scripts/device-playback.sh).
+    private func logPlayback() {
+        let meter = SoundMeter()
+        // `-QuickAVSoundMeter NO` leaves the sound alone, to tell the meter's effect from the app's.
+        if UserDefaults.standard.object(forKey: "QuickAVSoundMeter") == nil || UserDefaults.standard.bool(forKey: "QuickAVSoundMeter") {
+            playback.meter = meter
         }
-        player.replaceCurrentItem(with: playerItem)
-        if request.start > 0 {
-            player.seek(to: CMTime(seconds: request.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .positiveInfinity)
+        let file = URL.cachesDirectory.appending(path: "playback.log")
+        try? Data().write(to: file)
+        guard let handle = try? FileHandle(forWritingTo: file) else { return }
+        Task { [weak self] in
+            while let self, playback.phase != .stopped {
+                let sound = meter.read()
+                #if os(macOS)
+                let route = "-"
+                #else
+                let route = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue).joined(separator: ",")
+                #endif
+                let item = player.currentItem
+                let waiting = player.reasonForWaitingToPlay?.rawValue ?? "-"
+                let buffered = item?.loadedTimeRanges.last?.timeRangeValue.end.seconds ?? 0
+                let stalls = item?.accessLog()?.events.last?.numberOfStalls ?? 0
+                let line = "\(Date.now.ISO8601Format()) phase=\(playback.phase) position=\(player.currentTime().seconds) status=\(player.timeControlStatus.rawValue) volume=\(player.volume) muted=\(player.isMuted) frames=\(sound.frames) loudest=\(sound.loudest) route=\(route) waiting=\(waiting) buffered=\(buffered) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) stalls=\(stalls)\n"
+                try? handle.write(contentsOf: Data(line.utf8))
+                try? await Task.sleep(for: .seconds(5))
+            }
         }
-        player.play()
     }
+    #endif
 
     /// Saves the position (ignoring the first seconds, which are not worth resuming), with
     /// background time so it completes even when the app is being suspended.
     private func save(_ seconds: Double) {
-        guard seconds.isFinite, seconds > 5 else { return }
+        guard !watched, seconds.isFinite, seconds > 5 else { return }
         let item = item.id
         let model = model
         withBackgroundTime("Save playback position") { await model.savePosition(seconds, item: item) }
@@ -171,7 +188,7 @@ final class PlaybackController {
     /// Saves the current position and waits for it, at most two seconds (the app quits).
     func finalSave() async {
         let seconds = player.currentTime().seconds
-        guard seconds.isFinite, seconds > 5 else { return }
+        guard !watched, seconds.isFinite, seconds > 5 else { return }
         let item = item.id
         let model = model
         await withTaskGroup(of: Void.self) { group in
@@ -182,21 +199,19 @@ final class PlaybackController {
         }
     }
 
-    /// Marks the item watched.
-    private func finished() {
+    /// The video played to its end: marks the item watched.
+    func finished() {
+        watched = true
         let item = item.id
         Task { await model.update(item: item, watched: true) }
     }
 
     /// Saves the final position and stops.
     func stop() {
-        stopped = true
         save(player.currentTime().seconds)
-        player.pause()
         if let observer { player.removeTimeObserver(observer) }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         observer = nil
-        endObserver = nil
+        playback.stop()
         if Self.current === self { Self.current = nil }
         // The final save above is on its way: the event it causes reloads the pages.
         if model.playingItem == item.id { model.playingItem = nil }
@@ -227,7 +242,7 @@ struct PlayerView: View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
             if let controller {
-                SystemPlayer(player: controller.player).ignoresSafeArea()
+                SystemPlayer(player: controller.player, covered: controller.playback.phase != .started).ignoresSafeArea()
             }
             #if os(macOS)
             Button("Close", systemImage: "xmark") { dismiss() }
@@ -242,6 +257,15 @@ struct PlayerView: View {
             controller.start()
         }
         .onDisappear { controller?.stop() }
+        // At its end the video closes by itself, once the picture has faded.
+        .onChange(of: controller?.playback.phase) { _, phase in
+            guard phase == .finished else { return }
+            controller?.finished()
+            Task {
+                try? await Task.sleep(for: .seconds(SystemPlayer.curtainFade))
+                dismiss()
+            }
+        }
         // Home, the app switcher, sleep or quitting may end the app without closing the
         // player: save as soon as it leaves the foreground, and continue playing when it
         // comes back (the system pauses video in the background).
@@ -258,6 +282,10 @@ struct PlayerView: View {
 struct SystemPlayer: NSViewRepresentable {
     /// The player.
     let player: AVPlayer
+    /// Whether the picture is behind the black curtain (before the start, after the end).
+    let covered: Bool
+    /// How long the picture fades in and out, in seconds.
+    static let curtainFade = 0.4
 
     /// The size the view starts with before SwiftUI lays it out (the sheet's minimum).
     static let initialSize = NSSize(width: 960, height: 540)
@@ -270,12 +298,23 @@ struct SystemPlayer: NSViewRepresentable {
         view.controlsStyle = .floating
         view.allowsPictureInPicturePlayback = true
         view.showsFullScreenToggleButton = true
+        if let overlay = view.contentOverlayView {
+            let curtain = NSView(frame: overlay.bounds)
+            curtain.wantsLayer = true
+            curtain.layer?.backgroundColor = NSColor.black.cgColor
+            curtain.autoresizingMask = [.width, .height]
+            overlay.addSubview(curtain)
+        }
         return view
     }
 
-    /// Keeps the player current.
+    /// Keeps the player current and moves the curtain.
     func updateNSView(_ view: AVPlayerView, context: Context) {
         view.player = player
+        NSAnimationContext.runAnimationGroup { animation in
+            animation.duration = Self.curtainFade
+            view.contentOverlayView?.subviews.first?.animator().alphaValue = covered ? 1 : 0
+        }
     }
 }
 #else
@@ -285,6 +324,11 @@ struct SystemPlayer: NSViewRepresentable {
 struct SystemPlayer: UIViewControllerRepresentable {
     /// The player.
     let player: AVPlayer
+    /// Whether the picture is behind the black curtain (before the start, after the end).
+    /// The curtain lies between the picture and the controls, so closing always works.
+    let covered: Bool
+    /// How long the picture fades in and out, in seconds.
+    static let curtainFade = 0.4
 
     /// Creates the player view controller.
     func makeUIViewController(context: Context) -> AVPlayerViewController {
@@ -296,12 +340,21 @@ struct SystemPlayer: UIViewControllerRepresentable {
         controller.allowsPictureInPicturePlayback = true
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         #endif
+        if let overlay = controller.contentOverlayView {
+            let curtain = UIView(frame: overlay.bounds)
+            curtain.backgroundColor = .black
+            curtain.isUserInteractionEnabled = false
+            curtain.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            overlay.addSubview(curtain)
+        }
         return controller
     }
 
-    /// Keeps the player current.
+    /// Keeps the player current and moves the curtain.
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         controller.player = player
+        guard let curtain = controller.contentOverlayView?.subviews.first else { return }
+        UIView.animate(withDuration: Self.curtainFade) { curtain.alpha = covered ? 1 : 0 }
     }
 }
 #endif

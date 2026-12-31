@@ -597,6 +597,51 @@ final class QuickAVUITests: XCTestCase {
         XCTAssertEqual(later, closed, accuracy: 0.5, "no longer playing after closing")
     }
 
+    /// A video that plays to its end closes the player by itself, back to its page, and is
+    /// watched with no position left to resume.
+    @MainActor
+    func testVideoClosesAtItsEnd() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        let item = try await itemID("Playback Clip")
+        app.open(URL(string: "quickav://item/\(item)?play=1")!)
+        sleep(6)
+        snapshot("playing", app)
+        try check(app.buttons["detail.play"].waitForNonExistence(timeout: 5) || !app.buttons["detail.play"].isHittable, "the player covers the page")
+        let play = app.buttons["detail.play"]
+        let closed = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: play)
+        await fulfillment(of: [closed], timeout: 20)
+        snapshot("closed by itself", app)
+        let position = try await position(of: "Playback Clip")
+        XCTAssertLessThan(position, 1, "nothing to resume")
+    }
+
+    /// A long run on a real device (scripts/device-playback.sh): plays an item for minutes
+    /// while the app logs position and decoded sound; the script judges the log.
+    @MainActor
+    func testLongPlaybackOnADevice() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let item = environment["QUICKAV_LONG_ITEM"], let seconds = environment["QUICKAV_LONG_SECONDS"].flatMap(UInt32.init) else {
+            throw XCTSkip("only from scripts/device-playback.sh")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-QuickAVServer", try XCTUnwrap(server), "-QuickAVProfile", "UITest", "-QuickAVPlaybackLog", "YES"]
+        app.launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 30), "home")
+        app.open(URL(string: "quickav://item/\(item)?play=1")!)
+        sleep(seconds)
+        snapshot("after \(seconds) s", app)
+        app.terminate()
+        // The device goes back to the server it is normally used with.
+        if let usual = environment["QUICKAV_USUAL_SERVER"] {
+            app.launchArguments = ["-QuickAVServer", usual]
+            app.launch()
+            sleep(5)
+            app.terminate()
+        }
+    }
+
     /// Closes the video player (its close button; Menu on Apple TV, where a first press may
     /// only hide the controls) and waits for the detail page.
     @MainActor
@@ -613,6 +658,45 @@ final class QuickAVUITests: XCTestCase {
 
     #if os(iOS)
     // Touch only: the player is closed with its close button.
+
+    /// Choosing Last plays the last video, and only that: when it has played to its end, the
+    /// video that becomes the last one does not start, and neither does anything else when
+    /// another video is played and closed later.
+    @MainActor
+    func testLastStartsNothingAfterTheEnd() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let app = try launch()
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        try await setPosition(10, of: "Long Movie")
+        try await Task.sleep(for: .seconds(1.5))  // The clip is the last one played.
+        try await setPosition(6, of: "Playback Clip")
+        addTeardownBlock { @MainActor in
+            try await self.setPosition(0, of: "Long Movie")
+            try await self.setPosition(0, of: "Playback Clip")
+        }
+        sleep(2)
+        let last = tab("Last", in: app)
+        try check(last.waitForExistence(timeout: 10), "Last tab")
+        last.tap()
+        sleep(20)  // Six seconds of video, then longer than the periodic save.
+        snapshot("after the end", app)
+        let clip = try await position(of: "Playback Clip")
+        XCTAssertLessThan(clip, 1, "the clip played to its end")
+        let untouched = try await position(of: "Long Movie")
+        XCTAssertEqual(untouched, 10, accuracy: 0.5, "the next one did not start")
+        try check(app.buttons["detail.play"].isHittable, "no player is open")
+
+        // Another video, played over the visited Last tab and closed: it stays closed.
+        let item = try await itemID("Long Movie")
+        app.open(URL(string: "quickav://item/\(item)?play=1")!)
+        _ = try await waitForPosition(of: "Long Movie", atLeast: 20, timeout: 40)
+        try leavePlayer(app)
+        sleep(2)
+        let closed = try await position(of: "Long Movie")
+        sleep(12)
+        let later = try await position(of: "Long Movie")
+        XCTAssertEqual(later, closed, accuracy: 0.5, "nothing plays after closing")
+    }
 
     /// Home (Design.md §5.1): category tiles and no rows; Last plays the last item from its
     /// position; closing the player while it plays stops the video (decided 2026-12-22), and
@@ -758,11 +842,11 @@ final class QuickAVUITests: XCTestCase {
         XCTAssertEqual(app.buttons["detail.play"].label, "Resume")
         snapshot("detail page started", app)
 
-        // A chapter plays: the fixture is 2 s long, so it plays to the end and is then
-        // watched; the page shows it after the player closes.
+        // A chapter plays: the fixture is 2 s long, so it plays to the end, the player closes
+        // by itself, and the page shows the movie as watched.
         app.buttons["detail.chapter"].firstMatch.tap()
         sleep(5)
-        closePlayer(app)
+        try check(app.buttons["Close Button"].waitForNonExistence(timeout: 10), "the player closed at the end")
         try check(waitFor(app.buttons["detail.watched"], label: "Mark as Unwatched"), "played to the end")
         XCTAssertEqual(app.buttons["detail.play"].label, "Play", "watched: played from the start")
     }

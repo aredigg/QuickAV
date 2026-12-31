@@ -140,15 +140,26 @@ struct CurrentView: View {
     @Environment(AppModel.self) private var model
     /// The music player.
     @Environment(MusicPlayer.self) private var music
+    /// The item that was the last one when the tab was chosen: only that one starts by itself.
+    /// When it has played to its end, or another video is played, a different item becomes the
+    /// last one; its page shows without playing.
+    @State private var chosen: Int?
 
     /// The playing track or the last item.
     var body: some View {
+        content
+            .onChange(of: model.lastItem?.id) { chosen = nil }
+            .onAppear { chosen = model.lastItem?.id }
+    }
+
+    /// The music screen, the last item's page, or a note that nothing was played.
+    @ViewBuilder private var content: some View {
         if let track = music.current {
             // While music plays, Current is the music screen of its album (Design.md §5.9).
             MusicScreen(artist: track.albumArtist ?? track.artist ?? "", album: track.album ?? "", start: track)
                 .id("\(track.albumArtist ?? track.artist ?? "")\u{1F}\(track.album ?? "")")
         } else if let last = model.lastItem {
-            ItemDetailView(item: last, autoplay: !Platform.isTV)
+            ItemDetailView(item: last, autoplay: !Platform.isTV && chosen == last.id)
                 .id(last.id)
         } else {
             ContentUnavailableView("Nothing played", systemImage: "play.circle")

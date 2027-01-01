@@ -70,9 +70,9 @@ struct MusicScreen: View {
                 if layout == .b {
                     // Layout B (Design.md §5.9.1): artwork (or the list) on the left; the
                     // album, the track and the controls on the right.
-                    HStack(alignment: .top, spacing: Platform.isTV ? 60 : 32) {
-                        cover
-                            .containerRelativeFrame(.horizontal) { width, _ in width * 0.42 }
+                    TwoColumns(leading: 0.42, spacing: Platform.isTV ? 60 : 32) {
+                        // A view also while nothing is loaded, so the columns keep their places.
+                        VStack(spacing: 0) { cover }
                         VStack(alignment: .leading, spacing: 16) {
                             albumLines
                             if let shown { lines(shown).padding(.top, 8) }

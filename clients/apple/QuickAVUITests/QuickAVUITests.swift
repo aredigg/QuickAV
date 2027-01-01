@@ -659,6 +659,61 @@ final class QuickAVUITests: XCTestCase {
     #if os(iOS)
     // Touch only: the player is closed with its close button.
 
+    /// Turning the phone on pages with little and with much on them, and while a video plays:
+    /// the app keeps answering and fills the screen. (Turning once froze the app for good,
+    /// with the page partly off the screen, on pages about as tall as the phone is wide.)
+    @MainActor
+    func testTurningThePhone() async throws {
+        continueAfterFailure = true  // Async tests stop by throwing instead.
+        let device = XCUIDevice.shared
+        let app = try launch()
+        addTeardownBlock { @MainActor in device.orientation = .portrait }
+        try check(app.scrollViews["home"].waitForExistence(timeout: 15), "home")
+        let play = app.buttons["detail.play"]
+        for title in ["Playback Clip", "Episode title", "Full Movie"] {
+            app.open(URL(string: "quickav://item/\(try await itemID(title))")!)
+            try check(play.waitForExistence(timeout: 10), "the page of \(title)")
+            for turn in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
+                try turnPhone(to: turn, app, "\(title)")
+            }
+            try check(play.isHittable, "\(title): Play is on the screen")
+            if title != "Full Movie" { app.buttons["Done"].firstMatch.tap() }
+        }
+        play.tap()
+        sleep(4)
+        for turn in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
+            try turnPhone(to: turn, app, "playing")
+        }
+        closePlayer(app)
+        try check(play.waitForExistence(timeout: 10) && play.isHittable, "the page after closing")
+        app.buttons["Done"].firstMatch.tap()
+
+        // The music screen has two columns sideways, too.
+        app.open(URL(string: "quickav://item/\(try await itemID("Track Three"))")!)
+        try check(app.buttons["music.playPause"].waitForExistence(timeout: 10), "the music screen")
+        for turn in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
+            try turnPhone(to: turn, app, "music")
+        }
+        try check(app.buttons["Done"].firstMatch.isHittable, "the music screen answers")
+    }
+
+    /// Turns the phone and checks that the app's window turned with it.
+    @MainActor
+    private func turnPhone(to orientation: UIDeviceOrientation, _ app: XCUIApplication, _ name: String) throws {
+        XCUIDevice.shared.orientation = orientation
+        sleep(1)
+        // The window gets its new size at the end of the turn. The largest one: while a video
+        // plays on an iPad there is an empty window too.
+        var size = CGSize.zero
+        for _ in 0..<10 {
+            size = app.windows.allElementsBoundByIndex.map(\.frame.size).max { $0.width * $0.height < $1.width * $1.height } ?? .zero
+            if (size.width > size.height) == orientation.isLandscape { break }
+            usleep(500_000)
+        }
+        try check((size.width > size.height) == orientation.isLandscape, "\(name): turned to \(orientation.rawValue), window \(size)")
+        snapshot("\(name) \(orientation.rawValue)", app)
+    }
+
     /// Choosing Last plays the last video, and only that: when it has played to its end, the
     /// video that becomes the last one does not start, and neither does anything else when
     /// another video is played and closed later.

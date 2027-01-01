@@ -35,11 +35,10 @@ struct DetailSummary: View {
     var body: some View {
         Group {
             if layout == .b {
-                HStack(alignment: .top, spacing: Platform.isTV ? 60 : 32) {
+                TwoColumns(leading: 0.62, spacing: Platform.isTV ? 60 : 32) {
                     VStack(alignment: .leading, spacing: 12) { textB }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     DetailArtwork(item: item)
-                        .containerRelativeFrame(.horizontal) { width, _ in width * 0.38 }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 12) {

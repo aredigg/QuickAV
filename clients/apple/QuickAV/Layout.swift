@@ -79,3 +79,41 @@ struct TileGrid<Content: View>: View {
         }
     }
 }
+
+/// Two views side by side from the top, sharing the width they are given (layout B's text
+/// and artwork). The widths come only from the proposed width: `containerRelativeFrame` in
+/// a scroll view reads the scroll view's size instead, and turning an iPhone could then
+/// make the two change each other forever, which froze the app.
+struct TwoColumns: Layout {
+    /// The first view's share of the width, 0 to 1 (the space between is taken from both).
+    var leading: CGFloat
+    /// The space between the views.
+    var spacing: CGFloat
+
+    /// The widths of the two columns in `width`.
+    private func widths(in width: CGFloat) -> [CGFloat] {
+        let available = max(width - spacing, 0)
+        return [available * leading, available * (1 - leading)]
+    }
+
+    /// The whole width, and the height of the taller column.
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 600, height: 0)).width
+        // An unlimited width has no shares: each view's own size then.
+        guard width.isFinite else {
+            let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            return CGSize(width: sizes.map(\.width).reduce(spacing, +), height: sizes.map(\.height).max() ?? 0)
+        }
+        let heights = zip(subviews, widths(in: width)).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }
+        return CGSize(width: width, height: heights.max() ?? 0)
+    }
+
+    /// Places the columns next to each other, at the top.
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, widths(in: bounds.width)) {
+            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: nil))
+            x += width + spacing
+        }
+    }
+}

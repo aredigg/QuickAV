@@ -652,6 +652,17 @@ screens, (4) Home, (5) category screens, (6) detail page, (7) music screen.
       picture and sound; simulators and the Mac show none of the AirPlay faults.
       `QUICKAV_TMP` puts the scripts' builds and temporary files on another drive.
 
+- **Turning the iPhone froze the app** (reported 2027-01-01: the video partly off the
+  screen, the app dead, the video playing on). The page behind the player turns too; in
+  layout B its artwork took its width from `containerRelativeFrame`, which reads the scroll
+  view's size, and during a turn the two changed each other forever. 15 watchdog reports on
+  the iPhone from 2026-12-31 show the app stuck in page layout, one of them inside the
+  rotation itself.
+  Detail page and music screen now use `TwoColumns` (`Layout.swift`), whose widths come only
+  from the proposed width. UI test `testTurningThePhone` (pages with little and much on
+  them, while playing, music) froze before the fix; `scripts/fixtures/full_movie.py` makes
+  its movie with real files' amount of metadata. To be confirmed on the iPhone.
+
 ## 2. Dependencies admitted
 
 Rule (Q-RUST-2): strictly well-known crates only; each one is listed here with its reason.
@@ -751,12 +762,16 @@ Setup steps for a new test machine:
 - The FreeBSD watcher is verified: `watch_os` tests pass on FreeBSD 15.1, and the live
   server on `blackduck` picks up files added to and removed from the ZFS media folder
   within seconds.
-- **Slow for three minutes after the restart of 2027-01-01** on `blackduck` (60 000 items):
-  one core was busy and other requests waited (there is one database connection behind a
-  mutex). Not the restart or the regrouping: the old and the new server, side by side on
-  copies of the database, were both ready in about 20 s and answered at once. The LG TV was
-  connected over DLNA at the time, and `cds.rs` reads whole folders (`Page::ALL`) for each
-  request; suspected, not yet reproduced.
+- **The server stood still for minutes** (fixed 2027-01-01, to be installed on `blackduck`).
+  Two faults: every read and write shared one database connection behind a mutex, so one
+  long read stopped everything; and the channel list for clients without PIN access (DLNA
+  always) searched by the index on `locked`, going through all 61 000 items once per
+  channel. Reads now have up to 16 read-only connections of their own (`readers.rs`, WAL),
+  and the condition is `+locked = 0`. On a copy of `blackduck`'s database on the Mac the
+  DLNA channel list went from 23.4 s to about 0.1 s, and small requests beside it from 23 s
+  to 2 ms at most. Tests: `concurrency_tests.rs` (two of them failed before).
+- Lists with `?playable=only` still decode the description of every item before paging
+  (`/recent`: 0.9 s on the Mac with 61 000 items); it no longer holds anyone else up.
 
 ### 3.5 Next
 

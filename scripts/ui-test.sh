@@ -33,6 +33,9 @@ done
 ffmpeg -v error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440 -t 60 \
     -c:v h264_videotoolbox -b:v 60k -c:a aac -b:a 32k -metadata title="Long Movie" \
     -movflags +faststart "$work/media/long_movie.mp4"
+# A movie with as much on its page as real files have (chapters, cast, long texts, many
+# languages, a poster): pages with little on them hide layout faults.
+python3 -I "$root/scripts/fixtures/full_movie.py" "$work" "$work/media/full_movie.m4v"
 port=$((20000 + RANDOM % 20000))
 printf '{"name": "UI Test", "media": ["%s/media"], "port": %d, "database": "%s/db/library.db", "dlna": false}' \
     "$work" "$port" "$work" > "$work/config.json"

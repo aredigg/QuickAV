@@ -149,7 +149,7 @@ final class PlaybackController {
                 let item = player.currentItem
                 let waiting = player.reasonForWaitingToPlay?.rawValue ?? "-"
                 let buffered = item?.loadedTimeRanges.last?.timeRangeValue.end.seconds ?? 0
-                let stalls = item?.accessLog()?.events.last?.numberOfStalls ?? 0
+                let stalls = await item?.accessLog?.events.last?.numberOfStalls ?? 0
                 let line = "\(Date.now.ISO8601Format()) phase=\(playback.phase) position=\(player.currentTime().seconds) status=\(player.timeControlStatus.rawValue) volume=\(player.volume) muted=\(player.isMuted) frames=\(sound.frames) loudest=\(sound.loudest) route=\(route) waiting=\(waiting) buffered=\(buffered) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) stalls=\(stalls)\n"
                 try? handle.write(contentsOf: Data(line.utf8))
                 try? await Task.sleep(for: .seconds(5))

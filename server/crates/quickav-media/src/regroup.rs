@@ -216,7 +216,7 @@ impl Regrouped {
 
 /// Reads parts of the source one after another into `buf`. Regrouped chunks are close
 /// together in the source, so the area around them is read once when it is small.
-fn read_parts<S: ReadAt + ?Sized>(
+pub(crate) fn read_parts<S: ReadAt + ?Sized>(
     source: &S,
     buf: &mut [u8],
     parts: &[(u64, u64)],

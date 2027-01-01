@@ -39,6 +39,11 @@ END=2000
 title=Ending
 CHAPTERS
 
+# Three chapters for the segmented video.
+{ echo ";FFMETADATA1"; for start in 0 7 14; do
+    printf '[CHAPTER]\nTIMEBASE=1/1\nSTART=%d\nEND=%d\ntitle=Part %d\n' "$start" "$((start + 6))" "$((start / 7 + 1))"
+done; } > "$work/hls_chapters.txt"
+
 video() { echo "testsrc2=s=$1:r=$2:d=2"; }
 tone() { echo "sine=f=440:r=48000:d=2"; }
 
@@ -130,6 +135,39 @@ ff -f lavfi -i "$(video 320x180 24)" -f lavfi -i "$(tone)" -f lavfi -i "sine=f=6
 ff -f lavfi -i "testsrc2=size=320x180:rate=24:duration=12" -f lavfi -i "sine=f=440:r=48000:d=12,volume=0.008" \
    -c:v h264_videotoolbox -b:v 60k -c:a aac -b:a 64k -ac 2 \
    -metadata title="Playback Clip" "$out/playback_12s.mp4"
+
+# 12. Streaming in segments (HLS): 20 seconds of H.264 with B-frames and a key frame every
+#     two seconds, sound in two formats and languages, two subtitle languages with styles
+#     and a pause, and chapters. The sound rises all the time, so a test can tell where in
+#     it a piece belongs.
+sweep() { echo "aevalsrc=0.008*sin(2*PI*($1*t+40*t*t)):s=$3:d=$2"; }
+printf '1\n00:00:01,000 --> 00:00:03,000\n<i>Hello</i> & <b>welcome</b>\n\n2\n00:00:05,000 --> 00:00:08,500\nAcross the border\nof two segments\n\n3\n00:00:15,000 --> 00:00:16,000\nBye\n' > "$work/hls_en.srt"
+printf '1\n00:00:01,000 --> 00:00:03,000\nVelkommen, kjære\n\n2\n00:00:15,000 --> 00:00:16,000\nHa det så bra\n' > "$work/hls_nb.srt"
+ff -f lavfi -i "testsrc2=s=320x180:r=30000/1001:d=20" -f lavfi -i "$(sweep 200 20 48000)" \
+   -f lavfi -i "$(sweep 400 20 48000)" -i "$work/hls_en.srt" -i "$work/hls_nb.srt" -i "$work/hls_chapters.txt" \
+   -map 0 -map 1 -map 2 -map 1 -map 3 -map 4 -map_chapters 5 \
+   -c:v h264_videotoolbox -profile:v high -bf 2 -g 60 -b:v 80k -c:a aac -b:a 32k -ac:a:0 2 -ac:a:1 2 \
+   -c:a:2 ac3 -b:a:2 192k -ac:a:2 6 -c:s mov_text \
+   -metadata:s:a:0 language=eng -metadata:s:a:0 handler_name=Stereo \
+   -metadata:s:a:1 language=nob -metadata:s:a:1 handler_name=Norsk \
+   -metadata:s:a:2 language=eng -metadata:s:a:2 handler_name=Surround \
+   -metadata:s:s:0 language=eng -metadata:s:s:0 handler_name=English \
+   -metadata:s:s:1 language=nob -metadata:s:s:1 handler_name=Norsk \
+   -disposition:a:0 default -disposition:a:1 0 -disposition:a:2 0 \
+   -metadata title="Segments H.264" "$out/hls_h264.m4v"
+# HEVC Main 10: HLG at 60 fps with E-AC-3 5.1, and HDR10 at 23.976 fps with Apple Lossless.
+ff -f lavfi -i "testsrc2=s=320x180:r=60:d=14,format=p010le" -f lavfi -i "$(sweep 200 14 48000)" \
+   -c:v hevc_videotoolbox -profile:v main10 -tag:v hvc1 -g 120 -b:v 80k \
+   -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc \
+   -c:a eac3 -b:a 192k -ac 6 -metadata title="Segments HLG" "$out/hls_hevc_hlg.mp4"
+ff -f lavfi -i "testsrc2=s=320x180:r=24000/1001:d=14,format=p010le" -f lavfi -i "$(sweep 200 14 44100)" \
+   -c:v hevc_videotoolbox -profile:v main10 -tag:v hvc1 -g 48 -b:v 80k \
+   -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc \
+   -c:a alac -ac 1 -metadata title="Segments HDR10" "$out/hls_hevc_hdr10.mp4"
+# More than three hours, one picture every five seconds: long enough to be streamed in
+# segments without asking for it.
+ff -f lavfi -i "color=c=navy:s=320x180:r=1/5:d=11400" -c:v h264_videotoolbox -g 1 -b:v 1k \
+   -metadata title="Long Course" "$out/hls_long.mp4"
 
 # 10. AV1 + AAC. The Mac's ffmpeg has no AV1 encoder, so this file is made where one exists
 #     (the Alpine VM: `apk add ffmpeg` from community, decision Q-TEST-3); elsewhere the

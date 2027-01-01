@@ -653,6 +653,9 @@ pub struct ItemDetail {
     /// Per-track playability for the session's client (only with a session).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playability: Option<Playability>,
+    /// Play it in segments (`hls/main.m3u8`) instead of from the file (left out when not).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hls: bool,
 }
 
 /// Builds the track list of an item.
@@ -812,6 +815,7 @@ impl ItemDetail {
                 })
                 .collect(),
             playability: None,
+            hls: quickav_media::Segmented::helps(info),
         }
     }
 }

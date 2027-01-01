@@ -18,6 +18,7 @@ mod credits;
 mod error;
 mod fragments;
 mod genres;
+mod hls;
 mod ilst;
 mod integrity;
 mod plist;
@@ -33,6 +34,7 @@ mod testutil;
 mod track;
 
 pub use error::{ProbeError, Result};
+pub use hls::{Segment, Segmented};
 pub use integrity::VerifyError;
 pub use probe::{Probe, ProbeLimits, Probed};
 pub use regroup::Regrouped;

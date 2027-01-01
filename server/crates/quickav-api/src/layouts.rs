@@ -1,4 +1,5 @@
-//! Regrouped orders of the files streamed last (see [`quickav_media::Regrouped`]).
+//! What was worked out for the files streamed last: their regrouped order
+//! ([`quickav_media::Regrouped`]) or their segments ([`quickav_media::Segmented`]).
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -6,52 +7,60 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-use quickav_media::{Probe, Regrouped};
-
 /// How many files are remembered. A long film takes some tens of megabytes at most.
 const REMEMBERED: usize = 8;
 
-/// The order of a file, or `None` when it is sent as it is. Empty while it is worked out.
-type Layout = Arc<OnceLock<Option<Arc<Regrouped>>>>;
+/// What was worked out for a file, or `None` when that is not possible or not needed. Empty
+/// while it is worked out.
+type Layout<T> = Arc<OnceLock<Option<Arc<T>>>>;
 
-/// The order worked out for one version of a file.
+/// What was worked out for one version of a file.
 #[derive(Debug)]
-struct Entry {
+struct Entry<T> {
     /// The file.
     path: PathBuf,
     /// Its size and modification time: a changed file is worked out again.
     version: (u64, Option<SystemTime>),
-    /// The order.
-    layout: Layout,
+    /// The result.
+    layout: Layout<T>,
 }
 
-/// Remembers the orders, because players ask for many small ranges of one file.
-#[derive(Debug, Default)]
-pub(crate) struct Layouts {
+/// Remembers what was worked out, because players ask for many small parts of one file.
+#[derive(Debug)]
+pub(crate) struct Layouts<T> {
     /// The files, the last used one first.
-    recent: Mutex<VecDeque<Entry>>,
+    recent: Mutex<VecDeque<Entry<T>>>,
 }
 
-impl Layouts {
-    /// Returns the regrouped order of an open file, or `None` when it is sent as it is
-    /// (also when its tables cannot be read). Blocks while the tables are read.
-    pub(crate) fn of(&self, path: &Path, file: &File) -> Option<Arc<Regrouped>> {
+impl<T> Default for Layouts<T> {
+    /// Nothing remembered yet.
+    fn default() -> Self {
+        Self {
+            recent: Mutex::default(),
+        }
+    }
+}
+
+impl<T> Layouts<T> {
+    /// Returns what `work` gives for an open file, from memory when it did before. Blocks
+    /// while it works.
+    pub(crate) fn of(
+        &self,
+        path: &Path,
+        file: &File,
+        work: impl FnOnce(&File) -> Option<T>,
+    ) -> Option<Arc<T>> {
         let metadata = file.metadata().ok()?;
         let version = (metadata.len(), metadata.modified().ok());
         self.entry(path, version)
-            .get_or_init(|| {
-                Regrouped::plan(file, Probe::default().limits())
-                    .ok()
-                    .flatten()
-                    .map(Arc::new)
-            })
+            .get_or_init(|| work(file).map(Arc::new))
             .clone()
     }
 
-    /// The place for the order of one version of a file. Working it out takes up to a second
+    /// The place for the result for one version of a file. Working it out takes up to a second
     /// for a very long video, so it happens outside the lock: requests for the same file wait
     /// for it (a player's first requests come together), those for other files do not.
-    fn entry(&self, path: &Path, version: (u64, Option<SystemTime>)) -> Layout {
+    fn entry(&self, path: &Path, version: (u64, Option<SystemTime>)) -> Layout<T> {
         let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
         let known = recent
             .iter()
@@ -83,7 +92,7 @@ mod tests {
     /// same file get the one answer.
     #[test]
     fn other_files_do_not_wait() {
-        let layouts = Layouts::default();
+        let layouts = Layouts::<()>::default();
         let long = Path::new("nine hours.m4v");
         std::thread::scope(|scope| {
             let (started, begun) = mpsc::channel();

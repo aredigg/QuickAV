@@ -24,6 +24,8 @@ impl Status {
     pub const NO_CONTENT: Self = Self(204);
     /// 206 Partial Content.
     pub const PARTIAL_CONTENT: Self = Self(206);
+    /// 302 Found: the content is at another address.
+    pub const FOUND: Self = Self(302);
     /// 304 Not Modified.
     pub const NOT_MODIFIED: Self = Self(304);
     /// 400 Bad Request.
@@ -70,6 +72,7 @@ impl Status {
             201 => "Created",
             204 => "No Content",
             206 => "Partial Content",
+            302 => "Found",
             304 => "Not Modified",
             400 => "Bad Request",
             403 => "Forbidden",

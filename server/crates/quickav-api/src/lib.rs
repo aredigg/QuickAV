@@ -10,6 +10,7 @@
 pub mod dto;
 pub mod events;
 pub mod guard;
+mod hls;
 mod layouts;
 mod router;
 pub mod session;

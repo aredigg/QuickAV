@@ -36,7 +36,7 @@ words) is in [`Design.md`](Design.md), with its own decisions (Q-UX-…).
 | 2026-12-05 | Q-LIB-3 | Live updates through OS file notifications where the OS supplies them; otherwise periodic rescan. |
 | 2026-12-05 | Q-LIB-4 | Metadata-driven views: **Movies**, **Shows**, **Standalone**, **Music** (§3.4). |
 | 2026-12-05 | Q-API-2 | Push change notifications, no polling (proposal: Server-Sent Events, §4.2). |
-| 2026-12-05 | Q-API-3 | No HLS — progressive MP4 + byte ranges is enough. |
+| 2026-12-05 | Q-API-3 | No HLS — progressive MP4 + byte ranges is enough. (Reversed for some videos: Q-API-10.) |
 | 2026-12-05 | Q-APPLE-2 | All features in v1 (proposed list in §6). |
 | 2026-12-05 | Q-APPLE-3 | Apple clients are pure Swift. |
 | 2026-12-05 | Q-FW-2 / Q-FW-3 | Windows/Android/Linux clients come later; decisions postponed. One third-party crate/tool is OK after a quality review. |
@@ -108,6 +108,7 @@ words) is in [`Design.md`](Design.md), with its own decisions (Q-UX-…).
 | 2026-12-19 | Q-MEDIA-7 | The server reads more for the detail and music screens (`Design.md` Q-UX-36…45): audio bit depth (ALAC), the content rating (`iTunEXTC`), work and movement (`©wrk`, `©mvn`, `©mvi`, `©mvc`, `shwm`), the freeform `involvedpeople` and `performer` tags, and character names in `iTunMOVI` cast entries when present (with Q-MEDIA-6). |
 | 2026-12-19 | Q-API-9 | The item detail API carries what the apps' tags need, already worked out by the server: per stream the display aspect ratio, resolution, whole-number frame rate, HDR kind, codec name (`AVC`, `HEVC`, `AV1`, `AAC`, `ALAC`, `AC3`, `EAC3`), language with country, channels, sample rate, bit depth and Atmos; per item the rating, people (role, name), work/movement and credits. The apps only map them to tag texts. |
 | 2027-01-01 | Q-HTTP-2 | Videos that switch between picture and sound more than five times a second are streamed with the same samples in groups of half a second: same length, no transcoding, the file untouched, only the order of the chunks in `mdat` and the tables that locate them differ (`quickav_media::Regrouped`). Each group is one chunk per track, so the index (`moov`) stays small; a `free` box fills the room it leaves. Apple's player keeps the index in memory and never started a 9-hour video with an index of 47 MB (now 15 MB). Over AirPlay, Apple's player reads the sound of such files minutes ahead once and never again, so it stops while the picture goes on. Only the native API; DLNA sends the file as it is. |
+| 2027-01-01 | Q-API-10 | HLS for very long and very heavy videos (reverses Q-API-3): from three hours, or from 25 Mbit/s, the item details say `hls` and the apps play `/items/{id}/hls/main.m3u8`. Never transcoded: the same samples, packed as fragmented MP4 segments of at most six seconds when they are asked for, nothing stored. Picture, each sound track and each subtitle track (as WebVTT) have playlists of their own. Apple's player keeps the whole index of a file in memory and does not start videos whose index is too large; segments need none. Everything else plays from the file as before, and so does a video whose segments cannot be made (302) or cannot start: Apple's player refuses HDR10 playlists while the screen is not showing HDR. |
 
 ---
 
@@ -145,7 +146,7 @@ words) is in [`Design.md`](Design.md), with its own decisions (Q-UX-…).
 
 ### Non-goals
 
-- Transcoding, remuxing, HLS packaging, image/photo libraries, authentication/TLS
+- Transcoding, remuxing (except into HLS segments, Q-API-10), image/photo libraries, authentication/TLS
   (decided — protected by external means; see §8.1).
 
 ---
@@ -562,7 +563,7 @@ Each phase: questions → failing tests → implementation → docs → `TODO.md
 - ✅ Q-API-2: Change notifications: SSE, WebSocket, or polling?
 - ✅ Q-API-3: Is HLS *packaging without re-encoding* (serving the MP4 as fMP4 segments + playlist)
   out of scope like transcoding? Progressive MP4 + byte ranges works with AVPlayer, so
-  recommended: out of scope.
+  recommended: out of scope. Reversed by Q-API-10 for very long and very heavy videos.
 - ✅ Q-API-4: Native discovery via Bonjour/DNS-SD, SSDP, or both?
 - ✅ Q-HTTP-1: hyper vs hand-written HTTP/1.1?
 

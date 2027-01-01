@@ -19,9 +19,9 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…47) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), and layout B (first version); next: trying it all with real files on devices, then the list of changes |
 
-Tests: 317 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 306 on Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 101
-QuickAVKit tests; UI tests on iPhone (17, layout A), iPad held sideways (17, layout B) and
+Tests: 337 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 306 on Alpine 3.25
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 109
+QuickAVKit tests; UI tests on iPhone (18, layout A), iPad held sideways (18, layout B) and
 Apple TV (10) simulators.
 
 UI/UX rework started 2026-12-17 (Q-UX-1): the design is written in [`Design.md`](Design.md)
@@ -787,10 +787,22 @@ Setup steps for a new test machine:
   has 1-20 s buffered. Test: `the_index_lists_groups`.
 - Working out the order of one long video held up the start of every other stream (one
   lock); only requests for the same file wait now. Test: `other_files_do_not_wait`.
-- Open: "Japan in 8K HDR" (8K, 60 fps, 49 Mbit/s) stalls about every 4 s on the Apple TV,
-  with a small index too. The player asks for 64 KB at a time, which the server answers in
-  about 2 ms. Cause not known.
-- Open: videos of 50-70 hours keep an index over 100 MB (the sizes of 17 million samples).
+- Videos of 50-70 hours kept an index over 100 MB and never started, and "Japan in 8K HDR"
+  (8K, 60 fps, 49 Mbit/s) stalled every 4 s. Both now play in segments (HLS, Q-API-10;
+  `quickav_media::Segmented`), like all videos from three hours or 25 Mbit/s (1814 now).
+  On the Apple TV: 65 and 70 hours start at once, also 55 hours in, with 10-15 minutes
+  buffered; 8K HDR has 50 s buffered and no stalls; Dolby Vision, HDR10 and E-AC-3 5.1 with
+  subtitles play. 86 of them, of all 26 codec combinations, answered without an error
+  (preparing one takes 0.7 s, at most 6.5 s).
+- blackduck runs this server since 2027-01-01 15:47 (backup `quickav-backup-2027-01-01e`).
+- What Apple's player needs of segments, found by the tests: the `roll` boxes, or AAC is 44 ms
+  off; a picture output, or it never fetches pictures (tests must add one); an HDR screen for
+  HDR10 (else the app plays the file); and chapters set by the app
+  (`navigationMarkerGroups`, Apple TV only). On iPhone and Mac the player shows no chapters
+  for these videos; the detail page does.
+- Tests: server `hls/tests.rs` (every sample, time and playlist), `streams_in_segments`,
+  `segments_only_where_they_help`; apps `SegmentTests` (pictures and sound across segments
+  and jumps, sound to the millisecond, languages, subtitles, lock, fallback, three hours).
 - Lists with `?playable=only` still decode the description of every item before paging
   (`/recent`: 0.9 s on the Mac with 61 000 items); it no longer holds anyone else up.
 

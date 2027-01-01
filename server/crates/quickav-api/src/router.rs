@@ -9,6 +9,7 @@ use quickav_library::{
     Access, BackgroundScope, ItemId, ItemSummary, Library, LibraryError, ListOptions, Page,
     ProfileId, Sort, StateUpdate,
 };
+use quickav_media::{Probe, Regrouped, Segmented};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{broadcast, mpsc};
@@ -20,6 +21,7 @@ use crate::dto::{
 };
 use crate::events::{Event, EventHub, sse_message};
 use crate::guard::{HostPolicy, is_json_write};
+use crate::hls;
 use crate::layouts::Layouts;
 use crate::session::SessionStore;
 use crate::unlock::{UNLOCK_DURATION, UnlockStore};
@@ -219,6 +221,36 @@ fn number<T: std::str::FromStr>(segment: &str, what: &str) -> Result<T, ApiError
     segment.parse().map_err(|_| ApiError::not_found(what))
 }
 
+/// Answers with content of `size` bytes, or the part of it the request asks for. `body` gives
+/// the bytes from an offset with a length.
+fn ranged(
+    request: &Request,
+    content_type: &str,
+    size: u64,
+    body: impl FnOnce(u64, u64) -> Body,
+) -> Response {
+    let mut response = match range::evaluate(request.headers.get("range"), size) {
+        range::RangeOutcome::Full => {
+            let mut response = Response::new(Status::OK);
+            response.body = body(0, size);
+            response
+        }
+        range::RangeOutcome::Partial { start, end } => {
+            let mut response = Response::new(Status::PARTIAL_CONTENT)
+                .header("Content-Range", format!("bytes {start}-{end}/{size}"));
+            response.body = body(start, end - start + 1);
+            response
+        }
+        range::RangeOutcome::Unsatisfiable => {
+            return Response::new(Status::RANGE_NOT_SATISFIABLE)
+                .header("Content-Range", format!("bytes */{size}"));
+        }
+    };
+    response.headers.set("Content-Type", content_type);
+    response.headers.set("Accept-Ranges", "bytes");
+    response
+}
+
 /// Splits the raw request target into percent-decoded path segments (decoding after
 /// splitting keeps an encoded `/` inside a show or album name).
 fn segments(target: &str) -> Vec<String> {
@@ -246,7 +278,9 @@ pub struct Api {
     /// PIN unlock tokens.
     unlocks: UnlockStore,
     /// Regrouped orders of the files streamed last.
-    layouts: Arc<Layouts>,
+    layouts: Arc<Layouts<Regrouped>>,
+    /// Segments of the videos streamed last.
+    segmented: Arc<Layouts<Segmented>>,
     /// Identity and policies.
     config: ApiConfig,
 }
@@ -262,6 +296,7 @@ impl Api {
             events,
             unlocks: UnlockStore::default(),
             layouts: Arc::default(),
+            segmented: Arc::default(),
             config,
         }
     }
@@ -579,6 +614,10 @@ impl Api {
             }
             (_, ["items", id, "stream"]) if get => {
                 self.stream(request, ItemId(number(id, "item")?), access)
+                    .await
+            }
+            (_, ["items", id, "hls", address @ ..]) if get => {
+                self.hls(request, ItemId(number(id, "item")?), address, access)
                     .await
             }
             (_, ["items", id, "artwork"]) if get => {
@@ -1017,7 +1056,11 @@ impl Api {
         let layouts = Arc::clone(&self.layouts);
         let (file, layout) = tokio::task::spawn_blocking(move || {
             let file = std::fs::File::open(&path)?;
-            let layout = layouts.of(&path, &file);
+            let layout = layouts.of(&path, &file, |file| {
+                Regrouped::plan(file, Probe::default().limits())
+                    .ok()
+                    .flatten()
+            });
             Ok::<_, std::io::Error>((file, layout))
         })
         .await
@@ -1041,26 +1084,60 @@ impl Api {
                 length,
             },
         };
-        let mut response = match range::evaluate(request.headers.get("range"), size) {
-            range::RangeOutcome::Full => {
-                let mut response = Response::new(Status::OK);
-                response.body = body(0, size);
-                response
+        Ok(ranged(request, content_type, size, body))
+    }
+
+    /// `GET /api/v1/items/{id}/hls/…`: the video in segments (HTTP Live Streaming), for
+    /// players that cannot take the file: playlists, segments, subtitles and chapters.
+    ///
+    /// Nothing is transcoded (see [`quickav_media::Segmented`]). When a file turns out not to
+    /// be fit for it, the main playlist's address leads to the file itself.
+    async fn hls(
+        &self,
+        request: &Request,
+        id: ItemId,
+        address: &[&str],
+        access: Access,
+    ) -> ApiResult {
+        let item = self
+            .blocking(move |library| library.item(id, access))
+            .await?
+            .ok_or_else(|| ApiError::not_found("item"))?;
+        let segmented = Arc::clone(&self.segmented);
+        let wanted: Vec<String> = address.iter().map(|&part| part.to_owned()).collect();
+        let part = tokio::task::spawn_blocking(move || {
+            let file = std::fs::File::open(&item.path)?;
+            let video = segmented.of(&item.path, &file, |file| {
+                Segmented::plan(file, &item.info, Probe::default().limits())
+                    .ok()
+                    .flatten()
+            });
+            let Some(video) = video else {
+                return Ok::<_, std::io::Error>(None);
+            };
+            let address: Vec<&str> = wanted.iter().map(String::as_str).collect();
+            let part = hls::part(&video, file, &address).map_err(std::io::Error::other)?;
+            Ok(Some(part))
+        })
+        .await
+        .map_err(|_| ApiError::new(Status::INTERNAL_ERROR, "internal", "segment task failed"))?
+        .map_err(|_| ApiError::not_found("media file"))?;
+        match part {
+            Some(Some(part)) => Ok(ranged(
+                request,
+                part.content_type,
+                part.length,
+                |offset, length| Body::Source {
+                    source: part.source,
+                    offset,
+                    length,
+                },
+            )),
+            None if address == ["main.m3u8"] => {
+                Ok(Response::new(Status::FOUND).header("Location", "../stream"))
             }
-            range::RangeOutcome::Partial { start, end } => {
-                let mut response = Response::new(Status::PARTIAL_CONTENT)
-                    .header("Content-Range", format!("bytes {start}-{end}/{size}"));
-                response.body = body(start, end - start + 1);
-                response
-            }
-            range::RangeOutcome::Unsatisfiable => {
-                return Ok(Response::new(Status::RANGE_NOT_SATISFIABLE)
-                    .header("Content-Range", format!("bytes */{size}")));
-            }
-        };
-        response.headers.set("Content-Type", content_type);
-        response.headers.set("Accept-Ranges", "bytes");
-        Ok(response)
+            _ => Err(ApiError::not_found("segment")),
+        }
     }
 
     /// `GET /api/v1/items/{id}/artwork[?index=n]`: an embedded cover image.

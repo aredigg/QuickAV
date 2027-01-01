@@ -909,15 +909,22 @@ async fn event_stream() {
 
 /// Players send the unlock token as a cookie, among others that may be there.
 async fn unlocks_by_cookie(addr: SocketAddr, movie: i64, token: &str) {
-    let stream = format!("/api/v1/items/{movie}/stream");
-    for (cookie, status) in [
-        (format!("QuickAV-Unlock={token}"), 200),
-        (format!("theme=dark; QuickAV-Unlock={token}; a=b"), 200),
-        ("QuickAV-Unlock=wrong".to_owned(), 404),
-        (format!("Other-QuickAV-Unlock={token}"), 404),
-    ] {
-        let response = get(addr, &stream, &[("Cookie", cookie.as_str())]).await;
-        assert_eq!(response.status, status, "{cookie}");
+    for address in ["stream", "hls/main.m3u8", "hls/1/index.m3u8", "hls/1/0.m4s"] {
+        let stream = format!("/api/v1/items/{movie}/{address}");
+        assert_eq!(
+            get(addr, &stream, &[]).await.status,
+            404,
+            "{address} is locked"
+        );
+        for (cookie, status) in [
+            (format!("QuickAV-Unlock={token}"), 200),
+            (format!("theme=dark; QuickAV-Unlock={token}; a=b"), 200),
+            ("QuickAV-Unlock=wrong".to_owned(), 404),
+            (format!("Other-QuickAV-Unlock={token}"), 404),
+        ] {
+            let response = get(addr, &stream, &[("Cookie", cookie.as_str())]).await;
+            assert_eq!(response.status, status, "{address} {cookie}");
+        }
     }
 }
 
@@ -1168,5 +1175,95 @@ async fn golden_fixtures() {
         "error-not-found",
         get(addr, "/api/v1/items/999", &[]).await.json(),
     );
+    fixture.server.stop().await;
+}
+
+/// The address of an item found by its title.
+async fn item_path(addr: SocketAddr, title: &str) -> String {
+    let found = get(addr, &format!("/api/v1/search?q={title}"), &[]).await;
+    format!("/api/v1/items/{}", found.json()[0]["id"])
+}
+
+/// A video in segments: everything the playlists name is there, with its type, and can be
+/// fetched in parts. What is not named is not there.
+#[tokio::test]
+async fn streams_in_segments() {
+    let fixture = Fixture::start();
+    copy_fixture(&fixture.media, "hls_h264.m4v");
+    fixture.library.scan_all().unwrap();
+    let addr = fixture.addr();
+    let item = item_path(addr, "segments%20h").await;
+    let base = format!("{item}/hls");
+    let main = get(addr, &format!("{base}/main.m3u8"), &[]).await;
+    assert_eq!(main.status, 200);
+    let playlist_type = Some("application/vnd.apple.mpegurl");
+    assert_eq!(main.header("content-type").as_deref(), playlist_type);
+    let main = String::from_utf8(main.body).unwrap();
+
+    let chapters = get(addr, &format!("{base}/chapters.json"), &[]).await;
+    assert_eq!(chapters.json()[1]["start-time"], 7.0);
+    assert_eq!(chapters.json()[1]["titles"][0]["title"], "Part 2");
+
+    let mut tracks = 0;
+    for list in main
+        .split(['"', '\n'])
+        .filter(|name| name.ends_with("/index.m3u8"))
+    {
+        tracks += 1;
+        let answer = get(addr, &format!("{base}/{list}"), &[]).await;
+        assert_eq!(answer.header("content-type").as_deref(), playlist_type);
+        let text = String::from_utf8(answer.body).unwrap();
+        let folder = list.trim_end_matches("index.m3u8");
+        let names = text.split(['"', '\n']).filter(|name| {
+            [".mp4", ".m4s", ".vtt"]
+                .iter()
+                .any(|suffix| name.ends_with(suffix))
+        });
+        let mut segments = 0;
+        for name in names {
+            segments += 1;
+            let path = format!("{base}/{folder}{name}");
+            let whole = get(addr, &path, &[]).await;
+            assert_eq!(whole.status, 200, "{path}");
+            let wanted = if name.ends_with("vtt") {
+                "text/vtt"
+            } else {
+                "video/mp4"
+            };
+            assert_eq!(whole.header("content-type").as_deref(), Some(wanted));
+            let part = get(addr, &path, &[("Range", "bytes=10-40")]).await;
+            assert_eq!(part.status, 206);
+            assert_eq!(part.body, whole.body[10..=40], "{path}");
+        }
+        assert!(segments > 0, "{list}");
+        for missing in ["999.m4s", "999.vtt", "x.m4s", "other"] {
+            let answer = get(addr, &format!("{base}/{folder}{missing}"), &[]).await;
+            assert_eq!(answer.status, 404, "{missing}");
+        }
+    }
+    assert_eq!(tracks, 6, "the picture, three sounds and two subtitles");
+    for missing in ["", "/x.m3u8", "/99/index.m3u8", "/x/index.m3u8", "/1/2/3"] {
+        let answer = get(addr, &format!("{base}{missing}"), &[]).await;
+        assert_eq!(answer.status, 404, "{missing}");
+    }
+    fixture.server.stop().await;
+}
+
+/// Short, light videos are played from the file, and the item says so. A file that cannot be
+/// cut into segments leads to the file itself.
+#[tokio::test]
+async fn segments_only_where_they_help() {
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let movie = item_path(addr, "test%20movie").await;
+    assert!(get(addr, &movie, &[]).await.json().get("hls").is_none());
+    let music = get(addr, "/api/v1/categories/music/items", &[])
+        .await
+        .json()[0]["id"]
+        .clone();
+    let path = format!("/api/v1/items/{music}/hls/main.m3u8");
+    let answer = get(addr, &path, &[]).await;
+    assert_eq!(answer.status, 302);
+    assert_eq!(answer.header("location").as_deref(), Some("../stream"));
     fixture.server.stop().await;
 }

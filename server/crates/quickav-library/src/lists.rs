@@ -188,7 +188,7 @@ impl Library {
         sql: &str,
         params: Vec<Value>,
     ) -> Result<Vec<ItemSummary>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(&restrict(sql, access))?;
         let rows = statement.query_map(rusqlite::params_from_iter(params), summary_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -277,7 +277,7 @@ impl Library {
         );
         let mut params = vec![Value::Text(category.id().to_owned())];
         params.extend(filter.params);
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(&restrict(&sql, access))?;
         let rows = statement.query_map(rusqlite::params_from_iter(params), |row| {
             Ok(Group {
@@ -389,7 +389,7 @@ impl Library {
     /// Fails on database errors.
     pub fn filter_choices(&self, category: Category, access: Access) -> Result<FilterChoices> {
         const VISIBLE: &str = "items.path IS NOT NULL AND items.hidden = 0 AND items.category = ?1";
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let id = category.id();
         let strings = |sql: &str| -> Result<Vec<String>> {
             let mut statement = conn.prepare(&restrict(sql, access))?;

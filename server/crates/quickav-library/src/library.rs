@@ -20,6 +20,7 @@ use crate::lists::ListOptions;
 use crate::model::{
     Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, Page, ScanReport,
 };
+use crate::readers::{Reader, Readers};
 use crate::scan::{ScannedFile, Scanner};
 
 /// A source of the current time, injectable so tests control retention and timestamps.
@@ -83,11 +84,14 @@ enum ProbeOutcome {
 /// for [`LibraryOptions::missing_retention_secs`]. Every change is logged with a sequence
 /// number for push notifications.
 ///
-/// All methods take `&self`; the database connection is guarded internally, so a
-/// `Library` can be shared between threads (the server wraps it in an `Arc`).
+/// All methods take `&self`, so a `Library` can be shared between threads (the server wraps
+/// it in an `Arc`). Writes go one after the other over one connection; reads have
+/// connections of their own and wait neither for writes nor for each other.
 pub struct Library {
-    /// The index connection.
+    /// The index connection that writes.
     pub(crate) conn: Mutex<Connection>,
+    /// The connections that read; `None` for an index in memory, which has only `conn`.
+    readers: Option<Readers>,
     /// The filesystem the media lives on.
     pub(crate) fs: Arc<dyn FileSystem>,
     /// The configured media roots (as given).
@@ -114,7 +118,9 @@ impl Library {
         clock: Arc<dyn Clock>,
         options: LibraryOptions,
     ) -> Result<Self> {
-        Self::with_connection(index::open(Some(database))?, roots, fs, clock, options)
+        let conn = index::open(Some(database))?;
+        let readers = Some(Readers::new(database));
+        Self::with_connection(conn, readers, roots, fs, clock, options)
     }
 
     /// Opens a library with a private in-memory index (tests, throw-away use).
@@ -128,13 +134,14 @@ impl Library {
         clock: Arc<dyn Clock>,
         options: LibraryOptions,
     ) -> Result<Self> {
-        Self::with_connection(index::open(None)?, roots, fs, clock, options)
+        Self::with_connection(index::open(None)?, None, roots, fs, clock, options)
     }
 
     /// Builds the library around an opened connection.
     #[expect(clippy::unnecessary_wraps, reason = "keeps the constructors uniform")]
     fn with_connection(
         conn: Connection,
+        readers: Option<Readers>,
         roots: Vec<PathBuf>,
         fs: Arc<dyn FileSystem>,
         clock: Arc<dyn Clock>,
@@ -142,6 +149,7 @@ impl Library {
     ) -> Result<Self> {
         Ok(Self {
             conn: Mutex::new(conn),
+            readers,
             fs,
             roots,
             probe: Probe::default(),
@@ -150,7 +158,15 @@ impl Library {
         })
     }
 
-    /// Locks the connection.
+    /// A connection to read with: the last committed state, without waiting for writes.
+    pub(crate) fn read(&self) -> Result<Reader<'_>> {
+        match &self.readers {
+            Some(readers) => readers.get(),
+            None => self.conn().map(Reader::Writer),
+        }
+    }
+
+    /// Locks the connection that writes. For writes only: reads use [`read`](Self::read).
     pub(crate) fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
         self.conn.lock().map_err(|_| LibraryError::Poisoned)
     }
@@ -180,7 +196,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn has_present_fingerprint(&self, fingerprint: &Fingerprint) -> Result<bool> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         index::present_with_fingerprint(&conn, fingerprint)
     }
 
@@ -255,7 +271,7 @@ impl Library {
         };
 
         let (known, failures) = {
-            let conn = self.conn()?;
+            let conn = self.read()?;
             (
                 index::known_under(&conn, scopes)?,
                 index::failures_under(&conn, scopes)?,
@@ -455,7 +471,7 @@ impl Library {
         sql: &str,
         params: &[&dyn rusqlite::ToSql],
     ) -> Result<Vec<ItemSummary>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(&restrict(sql, access))?;
         let rows = statement.query_map(params, summary_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -468,7 +484,7 @@ impl Library {
         sql: &str,
         params: &[&dyn rusqlite::ToSql],
     ) -> Result<Vec<Group>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(&restrict(sql, access))?;
         let rows = statement.query_map(params, |row| {
             Ok(Group {
@@ -490,7 +506,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn category_counts(&self, access: Access) -> Result<Vec<(Category, u32)>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(&restrict(
             "SELECT category, COUNT(*) FROM items WHERE path IS NOT NULL AND hidden = 0 GROUP BY category",
             access,
@@ -604,7 +620,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn albums(&self, page: Page, access: Access) -> Result<Vec<Album>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(&restrict(
             "SELECT album_artist, album, COUNT(*), MAX(year), MIN(id), MAX(explicit),
                  SUM(duration_ms), MIN(genre) FROM items
@@ -752,9 +768,9 @@ impl Library {
     ///
     /// Fails on database errors or when the stored description cannot be decoded.
     pub fn item(&self, id: ItemId, access: Access) -> Result<Option<LibraryItem>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let lock = if access == Access::Restricted {
-            " AND locked = 0"
+            " AND +locked = 0"
         } else {
             ""
         };
@@ -798,7 +814,7 @@ impl Library {
     ///
     /// Fails on database errors or when a stored description cannot be decoded.
     pub fn media_infos(&self, ids: &[ItemId]) -> Result<HashMap<ItemId, quickav_core::MediaInfo>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement =
             conn.prepare("SELECT info FROM items WHERE id = ?1 AND path IS NOT NULL")?;
         let mut infos = HashMap::with_capacity(ids.len());
@@ -820,11 +836,11 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn duplicates(&self, access: Access) -> Result<Vec<Vec<ItemSummary>>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         // Hidden items are included on purpose (so they can be un-hidden); locked ones are
         // not, in the restricted view.
         let lock = if access == Access::Restricted {
-            " AND locked = 0"
+            " AND +locked = 0"
         } else {
             ""
         };
@@ -880,7 +896,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn stats(&self) -> Result<crate::model::LibraryStats> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let count = |sql: &str| -> Result<u64> {
             let value: i64 = conn.query_row(sql, [], |row| row.get(0))?;
             Ok(u64::try_from(value).unwrap_or(0))
@@ -902,7 +918,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn update_id(&self) -> Result<u64> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let seq: Option<i64> =
             conn.query_row("SELECT MAX(seq) FROM changes", [], |row| row.get(0))?;
         Ok(seq.map_or(0, |seq| u64::try_from(seq).unwrap_or(0)))
@@ -916,7 +932,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn changes_since(&self, after: u64, limit: u32) -> Result<Vec<Change>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(
             "SELECT seq, item_id, kind, at FROM changes WHERE seq > ?1 ORDER BY seq LIMIT ?2",
         )?;

@@ -167,7 +167,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn profiles(&self) -> Result<Vec<Profile>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(
             "SELECT id, name, emoji, created_at FROM profiles ORDER BY name COLLATE NOCASE",
         )?;
@@ -285,7 +285,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn profile(&self, id: ProfileId) -> Result<Option<Profile>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         Ok(conn
             .query_row(
                 "SELECT id, name, emoji, created_at FROM profiles WHERE id = ?1",
@@ -301,7 +301,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn item_state(&self, profile: ProfileId, item: ItemId) -> Result<ItemState> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         Ok(conn
             .query_row(
                 "SELECT position_ms, watched, favorite, updated_at FROM item_state
@@ -463,7 +463,7 @@ impl Library {
         sql: &str,
         params: &[&dyn rusqlite::ToSql],
     ) -> Result<Vec<(ItemSummary, ItemState)>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(&restrict(sql, access))?;
         let rows = statement.query_map(params, |row| {
             Ok((
@@ -535,7 +535,7 @@ impl Library {
         limit: u32,
         access: Access,
     ) -> Result<Vec<ItemSummary>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let sql = format!(
             "WITH last AS (
                  SELECT items.category, items.show, items.season, items.episode, s.updated_at,
@@ -568,7 +568,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn codecs(&self, access: Access) -> Result<BTreeSet<String>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare(&restrict(
             "SELECT DISTINCT codecs FROM items WHERE path IS NOT NULL AND hidden = 0",
             access,

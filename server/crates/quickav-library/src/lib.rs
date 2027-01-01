@@ -11,6 +11,8 @@
 
 mod access;
 mod background;
+#[cfg(test)]
+mod concurrency_tests;
 mod error;
 mod fs;
 mod import;
@@ -19,6 +21,7 @@ mod library;
 mod lists;
 mod model;
 mod pin;
+mod readers;
 mod scan;
 mod state;
 mod watch;

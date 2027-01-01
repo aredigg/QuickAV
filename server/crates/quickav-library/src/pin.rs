@@ -86,7 +86,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn has_pin(&self) -> Result<bool> {
-        Ok(setting(&*self.conn()?, "pin_hash")?.is_some())
+        Ok(setting(&*self.read()?, "pin_hash")?.is_some())
     }
 
     /// Sets (or, with `None`, removes) the server PIN. Removing it unlocks everything.
@@ -123,7 +123,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn verify_pin(&self, pin: &str) -> Result<bool> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let (Some(salt), Some(hash)) = (setting(&conn, "pin_salt")?, setting(&conn, "pin_hash")?)
         else {
             return Ok(false);
@@ -137,7 +137,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn locks(&self) -> Result<Vec<PathBuf>> {
-        let conn = self.conn()?;
+        let conn = self.read()?;
         let mut statement = conn.prepare("SELECT path FROM locks ORDER BY path")?;
         let rows = statement.query_map([], |row| row.get::<_, Vec<u8>>(0))?;
         Ok(rows
@@ -209,7 +209,7 @@ impl Library {
     ///
     /// Fails on database errors.
     pub fn lock_explicit(&self) -> Result<bool> {
-        Ok(setting(&*self.conn()?, "lock_explicit")?.as_deref() == Some("1"))
+        Ok(setting(&*self.read()?, "lock_explicit")?.as_deref() == Some("1"))
     }
 
     /// Locks or unlocks every item tagged explicit.

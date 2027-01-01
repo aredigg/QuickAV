@@ -306,7 +306,8 @@ Design:
 - `Library` object with injected `FileSystem` trait (real + in-memory fake for tests).
 - Recursive scan, dot-file/non-MP4 skip (carried from Apus), concurrency-capped probing.
 - Persistence (decided): SQLite via `rusqlite`, linked against the system `libsqlite3`
-  (decided Q-LIB-11; the minimum SQLite version is checked at startup and in tests). Schema migrations versioned and tested. Also holds per-device state (resume position,
+  (decided Q-LIB-11; the minimum SQLite version is checked at startup and in tests). One connection writes; reads have read-only connections of their own (WAL), so no
+  request waits for a scan or for another read. Schema migrations versioned and tested. Also holds per-device state (resume position,
   watched, favorites) for the v1 Apple features.
 - Identity (decided Q-LIB-5): match by path first; when the path is new, match a fingerprint
   (sampled media data, see Q-LIB-12) against items whose path disappeared, and carry the ID

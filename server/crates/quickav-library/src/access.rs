@@ -16,8 +16,9 @@ pub enum Access {
 const VISIBLE: &str = "hidden = 0";
 
 /// Adapts a view query to the access level: in [`Access::Restricted`], each
-/// `[alias.]hidden = 0` condition gets `AND [alias.]locked = 0` added, with the same table
-/// alias. Queries without the condition are returned unchanged.
+/// `[alias.]hidden = 0` condition gets `AND +[alias.]locked = 0` added, with the same table
+/// alias. The `+` keeps SQLite from searching by the index on `locked`, which finds nearly
+/// every item. Queries without the condition are returned unchanged.
 #[must_use]
 pub(crate) fn restrict(sql: &str, access: Access) -> Cow<'_, str> {
     if access == Access::Full || !sql.contains(VISIBLE) {
@@ -35,7 +36,7 @@ pub(crate) fn restrict(sql: &str, access: Access) -> Cow<'_, str> {
         });
         out.push_str(before);
         out.push_str(VISIBLE);
-        out.push_str(" AND ");
+        out.push_str(" AND +");
         out.push_str(alias);
         out.push_str("locked = 0");
         rest = &rest[index + VISIBLE.len()..];
@@ -55,7 +56,7 @@ mod tests {
         let sql = "SELECT * FROM items WHERE hidden = 0 AND (SELECT 1 FROM items i2 WHERE i2.hidden = 0) AND items.hidden = 0";
         assert_eq!(
             restrict(sql, Access::Restricted),
-            "SELECT * FROM items WHERE hidden = 0 AND locked = 0 AND (SELECT 1 FROM items i2 WHERE i2.hidden = 0 AND i2.locked = 0) AND items.hidden = 0 AND items.locked = 0"
+            "SELECT * FROM items WHERE hidden = 0 AND +locked = 0 AND (SELECT 1 FROM items i2 WHERE i2.hidden = 0 AND +i2.locked = 0) AND items.hidden = 0 AND +items.locked = 0"
         );
         assert_eq!(restrict(sql, Access::Full), sql);
         assert_eq!(restrict("SELECT 1", Access::Restricted), "SELECT 1");

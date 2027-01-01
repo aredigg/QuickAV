@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use quickav_core::{Category, Fingerprint, MediaInfo, MediaKind};
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 
 use crate::error::{LibraryError, Result};
 use crate::model::{ChangeKind, ItemId, ItemSummary};
@@ -77,6 +77,20 @@ pub(crate) fn open(path: Option<&Path>) -> Result<Connection> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(Duration::from_secs(5))?;
     migrate(&conn)?;
+    Ok(conn)
+}
+
+/// Opens another connection to an index [`open`] has prepared, for reading only.
+///
+/// # Errors
+///
+/// Fails when the file cannot be opened.
+pub(crate) fn open_reader(path: &Path) -> Result<Connection> {
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(Duration::from_secs(5))?;
     Ok(conn)
 }
 

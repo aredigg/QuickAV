@@ -30,6 +30,9 @@ pub const API_VERSION: u32 = 1;
 pub const SESSION_HEADER: &str = "X-QuickAV-Session";
 /// The request header carrying a PIN unlock token.
 pub const UNLOCK_HEADER: &str = "X-QuickAV-Unlock";
+/// The cookie carrying a PIN unlock token, for players: they let an app add cookies to
+/// their requests, but not headers. The server never sets it, so browsers never have it.
+pub const UNLOCK_COOKIE: &str = "QuickAV-Unlock";
 /// Default page size of list endpoints.
 const DEFAULT_LIMIT: u32 = 100;
 /// Largest page size a client may request.
@@ -774,14 +777,25 @@ impl Api {
         Ok(json(Status::OK, &serde_json::json!({ "marked": marked })))
     }
 
+    /// Whether a request carries a valid unlock token, as a header or as a cookie.
+    fn is_unlocked(&self, request: &Request) -> bool {
+        let header = request.headers.get(UNLOCK_HEADER);
+        let cookie = request.headers.get("Cookie").and_then(|cookies| {
+            cookies
+                .split(';')
+                .filter_map(|cookie| cookie.trim().split_once('='))
+                .find_map(|(name, value)| (name == UNLOCK_COOKIE).then_some(value))
+        });
+        [header, cookie]
+            .into_iter()
+            .flatten()
+            .any(|token| self.unlocks.is_valid(token))
+    }
+
     /// Decides the access level of a request: full when no PIN is set or the request
     /// carries a valid unlock token, restricted otherwise.
     async fn access(&self, request: &Request) -> Result<Access, ApiError> {
-        let unlocked = request
-            .headers
-            .get(UNLOCK_HEADER)
-            .is_some_and(|token| self.unlocks.is_valid(token));
-        if unlocked {
+        if self.is_unlocked(request) {
             return Ok(Access::Full);
         }
         let pin = self.blocking(Library::has_pin).await?;
@@ -833,10 +847,7 @@ impl Api {
     async fn server_info(&self, request: &Request) -> ApiResult {
         let update_id = self.blocking(Library::update_id).await?;
         let pin_required = self.blocking(Library::has_pin).await?;
-        let unlocked = request
-            .headers
-            .get(UNLOCK_HEADER)
-            .is_some_and(|token| self.unlocks.is_valid(token));
+        let unlocked = self.is_unlocked(request);
         Ok(json(
             Status::OK,
             &ServerInfo {

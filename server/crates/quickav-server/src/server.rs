@@ -1,5 +1,6 @@
 //! `MediaServer`: composition and lifecycle of the whole server.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -39,7 +40,7 @@ pub enum StartError {
         /// The cause.
         source: io::Error,
     },
-    /// The library database could not be opened or scanned.
+    /// The library database could not be opened.
     #[error("library: {0}")]
     Library(#[from] LibraryError),
     /// The HTTP port could not be bound (e.g. in use).
@@ -114,16 +115,137 @@ struct Watcher {
     thread: JoinHandle<()>,
 }
 
+/// Runs scans and tells the clients and the log what they changed.
+struct Scans {
+    /// The library.
+    library: Arc<Library>,
+    /// Receives the changes.
+    events: Arc<EventHub>,
+    /// Receives the results.
+    logger: Arc<dyn Logger>,
+    /// The codecs in the library, as last published.
+    codecs: BTreeSet<String>,
+    /// The library's update ID, as last published.
+    published: u64,
+}
+
+impl Scans {
+    /// Starts from the library as it is.
+    fn new(library: Arc<Library>, events: Arc<EventHub>, logger: Arc<dyn Logger>) -> Self {
+        let codecs = library.codecs(Access::Full).unwrap_or_default();
+        let published = library.update_id().unwrap_or(0);
+        Self {
+            library,
+            events,
+            logger,
+            codecs,
+            published,
+        }
+    }
+
+    /// The scan at startup: finds what changed while the server was not running.
+    fn first(&mut self) {
+        match self.library.scan_all() {
+            Ok(report) => {
+                self.logger.log(
+                    LogLevel::Info,
+                    &format!(
+                        "initial scan: {} added, {} updated, {} moved, {} removed, {} unchanged, {} failed",
+                        report.added,
+                        report.updated,
+                        report.moved,
+                        report.removed,
+                        report.unchanged,
+                        report.failed.len()
+                    ),
+                );
+                for (path, error) in &report.failed {
+                    self.logger.log(
+                        LogLevel::Debug,
+                        &format!("cannot use {}: {error}", path.display()),
+                    );
+                }
+                if report.changed() {
+                    self.publish();
+                }
+            }
+            Err(error) => self.failed(&error),
+        }
+    }
+
+    /// Scans what a batch of changes names.
+    fn run(&mut self, batch: &ChangeBatch) {
+        let result = if batch.rescan_all {
+            self.library.scan_all()
+        } else {
+            self.library.scan_paths(&batch.paths)
+        };
+        match result {
+            Ok(report) if report.changed() => {
+                self.logger.log(
+                    LogLevel::Info,
+                    &format!(
+                        "library changed: {} added, {} updated, {} moved, {} removed",
+                        report.added, report.updated, report.moved, report.removed
+                    ),
+                );
+                self.publish();
+            }
+            Ok(_) => self.logger.log(
+                LogLevel::Debug,
+                &format!("{} paths checked, no change", batch.paths.len()),
+            ),
+            Err(error) => self.failed(&error),
+        }
+    }
+
+    /// Logs why a scan failed (not when the server ended it).
+    fn failed(&self, error: &LibraryError) {
+        if !matches!(error, LibraryError::Stopped) {
+            self.logger
+                .log(LogLevel::Info, &format!("scan failed: {error}"));
+        }
+    }
+
+    /// Tells the clients about a changed library.
+    fn publish(&mut self) {
+        if let Ok(update_id) = self.library.update_id() {
+            self.published = update_id;
+            self.events.publish(Event::Library(update_id));
+        }
+        let now = self.library.codecs(Access::Full).unwrap_or_default();
+        if now != self.codecs {
+            self.codecs = now;
+            self.events.publish(Event::Codecs);
+        }
+    }
+
+    /// Tells the clients about changes made by another process (quickav-admin: locks, PIN,
+    /// hiding), which show up as a newer update ID.
+    fn publish_foreign_changes(&mut self) {
+        if let Ok(update_id) = self.library.update_id()
+            && update_id > self.published
+        {
+            self.published = update_id;
+            self.events.publish(Event::Library(update_id));
+        }
+    }
+}
+
 /// The running QuickAV server.
 ///
-/// Lifecycle (as in ApusDLNA): [`start`](Self::start) opens and scans the library, binds
-/// the port, starts change detection, and returns; the caller then prints
-/// [`ready_line`](Self::ready_line). [`stop`](Self::stop) reverses everything. Startup
+/// Lifecycle: [`start`](Self::start) opens the library, binds the port, starts change
+/// detection, and returns; the caller then prints [`ready_line`](Self::ready_line). The
+/// server answers from the library as it was known right away, while the change-detection
+/// thread scans the media folders for what changed meanwhile. [`stop`](Self::stop)
+/// reverses everything, without waiting for a scan to finish. Startup
 /// fails hard — a missing media folder, an unusable database or a taken port is an error,
 /// not a degraded server.
 pub struct MediaServer {
     /// The HTTP server.
     http: RunningServer,
+    /// The library, for ending a running scan.
+    library: Arc<Library>,
     /// Change detection.
     watcher: Watcher,
     /// The address shown in the ready line.
@@ -168,12 +290,12 @@ pub fn host_name() -> String {
 }
 
 impl MediaServer {
-    /// Starts the server.
+    /// Starts the server. Called on a tokio runtime, which then runs it.
     ///
     /// # Errors
     ///
     /// See [`StartError`].
-    pub async fn start(settings: Settings, logger: Arc<dyn Logger>) -> Result<Self, StartError> {
+    pub fn start(settings: &Settings, logger: Arc<dyn Logger>) -> Result<Self, StartError> {
         let roots: Vec<PathBuf> = settings
             .media
             .iter()
@@ -183,7 +305,7 @@ impl MediaServer {
         if roots.is_empty() {
             return Err(StartError::NoMediaFolder(settings.media.clone()));
         }
-        let (library, id) = Self::open_library(&settings, &roots, logger.as_ref()).await?;
+        let (library, id) = Self::open_library(settings, &roots)?;
         let events = Arc::new(EventHub::default());
         let mut names = vec![host_name()];
         names.extend(settings.hostnames.iter().cloned());
@@ -252,14 +374,15 @@ impl MediaServer {
             None
         };
         let bonjour = if settings.announce {
-            Self::announce(&settings, &id, announce, logger.as_ref())
+            Self::announce(settings, &id, announce, logger.as_ref())
         } else {
             None
         };
         let (watcher, watch_mode, import) =
-            Self::start_change_detection(&roots, library, events, logger);
+            Self::start_change_detection(&roots, Arc::clone(&library), events, logger);
         Ok(Self {
             http,
+            library,
             watcher,
             announce,
             watch_mode,
@@ -292,12 +415,10 @@ impl MediaServer {
         (watcher, watch_mode, import)
     }
 
-    /// Prepares the database folder and identity, opens the library and runs the initial
-    /// scan.
-    async fn open_library(
+    /// Prepares the database folder and identity, and opens the library.
+    fn open_library(
         settings: &Settings,
         roots: &[PathBuf],
-        logger: &dyn Logger,
     ) -> Result<(Arc<Library>, String), StartError> {
         if let Some(folder) = settings
             .database
@@ -317,29 +438,6 @@ impl MediaServer {
             Arc::new(SystemClock),
             LibraryOptions::default(),
         )?);
-        let scan_library = Arc::clone(&library);
-        let report = tokio::task::spawn_blocking(move || scan_library.scan_all())
-            .await
-            .map_err(|_| StartError::Library(LibraryError::Poisoned))??;
-        logger.log(
-            LogLevel::Info,
-            &format!(
-                "initial scan: {} added, {} updated, {} moved, {} removed, {} unchanged, {} failed",
-                report.added,
-                report.updated,
-                report.moved,
-                report.removed,
-                report.unchanged,
-                report.failed.len()
-            ),
-        );
-        for (path, error) in &report.failed {
-            logger.log(
-                LogLevel::Debug,
-                &format!("cannot use {}: {error}", path.display()),
-            );
-        }
-
         Ok((library, id))
     }
 
@@ -461,8 +559,10 @@ impl MediaServer {
         ))
     }
 
-    /// Starts the thread that turns change batches into scans and events, wakes the
-    /// import thread for changes in the import folder, and scans files it moved.
+    /// Starts the thread that scans the media folders once and then turns change batches
+    /// into scans and events, wakes the import thread for changes in the import folder, and
+    /// scans files it moved. Watching has begun before the first scan, so a change during
+    /// it is not missed.
     fn spawn_watcher(
         mut watch: Watch,
         library: Arc<Library>,
@@ -474,8 +574,11 @@ impl MediaServer {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         let thread = std::thread::spawn(move || {
-            let mut codecs = library.codecs(Access::Full).unwrap_or_default();
-            let mut published = library.update_id().unwrap_or(0);
+            let mut scans = Scans::new(library, events, logger);
+            scans.first();
+            if let Some(import) = &import {
+                import.wake();
+            }
             while !stopping.load(Ordering::Relaxed) {
                 let mut batch = watch.next_batch(Duration::from_millis(500));
                 // Files the importer moved are scanned right away (also without OS
@@ -491,46 +594,10 @@ impl MediaServer {
                     import.changed(&batch.paths, batch.rescan_all);
                 }
                 let Some(batch) = batch else {
-                    // Changes made by another process (quickav-admin: locks, PIN, hiding)
-                    // show up as a newer update ID; tell the clients.
-                    if let Ok(update_id) = library.update_id()
-                        && update_id > published
-                    {
-                        published = update_id;
-                        events.publish(Event::Library(update_id));
-                    }
+                    scans.publish_foreign_changes();
                     continue;
                 };
-                let result = if batch.rescan_all {
-                    library.scan_all()
-                } else {
-                    library.scan_paths(&batch.paths)
-                };
-                match result {
-                    Ok(report) if report.changed() => {
-                        logger.log(
-                            LogLevel::Info,
-                            &format!(
-                                "library changed: {} added, {} updated, {} moved, {} removed",
-                                report.added, report.updated, report.moved, report.removed
-                            ),
-                        );
-                        if let Ok(update_id) = library.update_id() {
-                            published = update_id;
-                            events.publish(Event::Library(update_id));
-                        }
-                        let now = library.codecs(Access::Full).unwrap_or_default();
-                        if now != codecs {
-                            codecs = now;
-                            events.publish(Event::Codecs);
-                        }
-                    }
-                    Ok(_) => logger.log(
-                        LogLevel::Debug,
-                        &format!("{} paths checked, no change", batch.paths.len()),
-                    ),
-                    Err(error) => logger.log(LogLevel::Info, &format!("scan failed: {error}")),
-                }
+                scans.run(&batch);
             }
         });
         Watcher { stop, thread }
@@ -567,6 +634,7 @@ impl MediaServer {
             ssdp.stop().await;
         }
         self.http.stop().await;
+        self.library.stop_scanning();
         if let Some(import) = self.import {
             let _ = tokio::task::spawn_blocking(move || import.stop()).await;
         }

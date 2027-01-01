@@ -2,16 +2,19 @@
 
 #![allow(clippy::unwrap_used, reason = "a panic is the test failure")]
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use quickav_core::Category;
+use quickav_media::ReadAt;
 
+use crate::fs::{DirEntry, FileMeta, FileSystem};
 use crate::{
-    Access, ItemId, Library, LibraryOptions, ListOptions, MemoryFileSystem, Page, ProfileId,
-    StateUpdate, SystemClock,
+    Access, ItemId, Library, LibraryError, LibraryOptions, ListOptions, MemoryFileSystem, Page,
+    ProfileId, StateUpdate, SystemClock,
 };
 
 /// How long a read may wait before it counts as blocked.
@@ -200,4 +203,65 @@ fn many_reads_share_the_connections() {
         l.update_id().unwrap();
     });
     drop(held);
+}
+
+/// A filesystem in memory that stops the library's scan at the first folder it lists, once
+/// it knows the library.
+struct StoppingFileSystem {
+    /// The files.
+    files: MemoryFileSystem,
+    /// The library to stop.
+    library: OnceLock<Weak<Library>>,
+}
+
+impl FileSystem for StoppingFileSystem {
+    fn read_dir(&self, dir: &Path) -> io::Result<Vec<DirEntry>> {
+        if let Some(library) = self.library.get().and_then(Weak::upgrade) {
+            library.stop_scanning();
+        }
+        self.files.read_dir(dir)
+    }
+
+    fn metadata(&self, path: &Path) -> io::Result<FileMeta> {
+        self.files.metadata(path)
+    }
+
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        self.files.canonicalize(path)
+    }
+
+    fn open(&self, path: &Path) -> io::Result<Box<dyn ReadAt + Send>> {
+        self.files.open(path)
+    }
+}
+
+/// A stopped scan keeps nothing: above all, the files it did not get to are not gone.
+#[test]
+fn a_stopped_scan_changes_nothing() {
+    let files = MemoryFileSystem::new();
+    let movie = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../quickav-media/tests/fixtures/movie_h264_aac.mp4"
+    );
+    files.add_file("/media/a/movie.mp4", std::fs::read(movie).unwrap(), 1);
+    let fs = Arc::new(StoppingFileSystem {
+        files,
+        library: OnceLock::new(),
+    });
+    let library = Arc::new(
+        Library::open_in_memory(
+            vec![PathBuf::from("/media")],
+            Arc::clone(&fs) as Arc<dyn FileSystem>,
+            Arc::new(SystemClock),
+            LibraryOptions::default(),
+        )
+        .unwrap(),
+    );
+    assert_eq!(library.scan_all().unwrap().added, 1);
+    let known = library.update_id().unwrap();
+
+    fs.library.set(Arc::downgrade(&library)).unwrap();
+    assert!(matches!(library.scan_all(), Err(LibraryError::Stopped)));
+    assert!(library.item(ItemId(1), Access::Full).unwrap().is_some());
+    assert_eq!(library.update_id().unwrap(), known);
 }

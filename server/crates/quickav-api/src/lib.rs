@@ -17,4 +17,6 @@ pub mod unlock;
 
 pub use events::{Event, EventHub};
 pub use guard::HostPolicy;
-pub use router::{API_VERSION, Api, ApiConfig, ApiError, SESSION_HEADER, UNLOCK_HEADER};
+pub use router::{
+    API_VERSION, Api, ApiConfig, ApiError, SESSION_HEADER, UNLOCK_COOKIE, UNLOCK_HEADER,
+};

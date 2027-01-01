@@ -132,7 +132,7 @@ async fn run(config: Option<PathBuf>) -> ExitCode {
     let logger = Arc::new(StderrLogger {
         level: settings.log,
     });
-    let server = match MediaServer::start(settings, logger).await {
+    let server = match MediaServer::start(&settings, logger) {
         Ok(server) => server,
         Err(error) => {
             eprintln!("{}: {error}", build_info::DAEMON_NAME);

@@ -52,16 +52,23 @@ pub(crate) struct ImportWaker {
 }
 
 impl ImportWaker {
+    /// Wakes the thread.
+    pub(crate) fn wake(&self) {
+        let _ = self.sender.send(Message::Wake);
+    }
+
     /// Wakes the thread when any path lies in the import folder (or a full rescan ran).
     pub(crate) fn changed(&self, paths: &[PathBuf], rescan_all: bool) {
         if rescan_all || paths.iter().any(|path| path.starts_with(&self.folder)) {
-            let _ = self.sender.send(Message::Wake);
+            self.wake();
         }
     }
 }
 
 impl ImportThread {
-    /// Starts the thread; it runs the importer once right away. Moved files are sent to
+    /// Starts the thread. It imports nothing before it is woken for the first time, after
+    /// the startup scan: until then, a file the library has already could look new. Moved
+    /// files are sent to
     /// `scan` for the watcher thread to scan.
     pub(crate) fn spawn(
         importer: Importer,
@@ -117,6 +124,10 @@ fn run(
         .folder()
         .parent()
         .map_or_else(PathBuf::new, Path::to_path_buf);
+    // The first wake-up, after the startup scan.
+    if !matches!(receiver.recv(), Ok(Message::Wake)) {
+        return;
+    }
     let mut due = Some(SystemTime::now());
     loop {
         let wait = match due {

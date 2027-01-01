@@ -20,10 +20,14 @@ info:
     behind one server PIN. Until a client unlocks with `POST /unlock`, locked media does
     not exist for it: it is not listed, counted, searchable or streamable. The unlock
     token lasts 24 hours and is sent as `X-QuickAV-Unlock`; keep it across app restarts.
+    Players that cannot add headers send it as the cookie `QuickAV-Unlock` instead.
     `GET /server` tells whether a PIN is set (`pinRequired`) and whether the request was
     unlocked.
 
-    **Changes.** `GET /events` is a Server-Sent Events stream; see its description.
+    **Changes.** `GET /events` is a Server-Sent Events stream; see its description. Right
+    after the server starts it answers from the library as it was known, and looks for
+    changes in the background; what it finds arrives as a `library` event (on a server's
+    very first start the library is empty until then).
 
     **Names in paths** (shows, channels, albums, artists) are percent-encoded; an encoded
     `/` (`%2F`) stays part of the name.

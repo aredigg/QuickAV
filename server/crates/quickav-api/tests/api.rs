@@ -907,6 +907,20 @@ async fn event_stream() {
     fixture.server.stop().await;
 }
 
+/// Players send the unlock token as a cookie, among others that may be there.
+async fn unlocks_by_cookie(addr: SocketAddr, movie: i64, token: &str) {
+    let stream = format!("/api/v1/items/{movie}/stream");
+    for (cookie, status) in [
+        (format!("QuickAV-Unlock={token}"), 200),
+        (format!("theme=dark; QuickAV-Unlock={token}; a=b"), 200),
+        ("QuickAV-Unlock=wrong".to_owned(), 404),
+        (format!("Other-QuickAV-Unlock={token}"), 404),
+    ] {
+        let response = get(addr, &stream, &[("Cookie", cookie.as_str())]).await;
+        assert_eq!(response.status, status, "{cookie}");
+    }
+}
+
 /// PIN locks: hidden until unlocked; wrong PINs are refused and then throttled.
 #[tokio::test]
 async fn pin_unlock_flow() {
@@ -986,6 +1000,7 @@ async fn pin_unlock_flow() {
             .status,
         200
     );
+    unlocks_by_cookie(addr, movie, &token).await;
 
     for _ in 0..5 {
         request(

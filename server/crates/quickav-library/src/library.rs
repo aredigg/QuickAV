@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -21,7 +22,7 @@ use crate::model::{
     Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, Page, ScanReport,
 };
 use crate::readers::{Reader, Readers};
-use crate::scan::{ScannedFile, Scanner};
+use crate::scan::{ScanResult, ScannedFile, Scanner};
 
 /// A source of the current time, injectable so tests control retention and timestamps.
 pub trait Clock: Send + Sync {
@@ -102,6 +103,19 @@ pub struct Library {
     pub(crate) clock: Arc<dyn Clock>,
     /// Behaviour options.
     pub(crate) options: LibraryOptions,
+    /// Set when no scan should go on (the server is stopping).
+    stop_scanning: AtomicBool,
+}
+
+/// The paths that a scan did not find.
+fn missing_from<'a>(
+    seen: &HashSet<&Path>,
+    paths: impl Iterator<Item = &'a PathBuf>,
+) -> Vec<PathBuf> {
+    paths
+        .filter(|path| !seen.contains(path.as_path()))
+        .cloned()
+        .collect()
 }
 
 impl Library {
@@ -155,6 +169,7 @@ impl Library {
             probe: Probe::default(),
             clock,
             options,
+            stop_scanning: AtomicBool::new(false),
         })
     }
 
@@ -181,7 +196,7 @@ impl Library {
     /// `None` when no root exists.
     #[must_use]
     pub fn import_folder(&self) -> Option<PathBuf> {
-        let scanner = Scanner::new(self.fs.as_ref(), &self.roots);
+        let scanner = Scanner::new(self.fs.as_ref(), &self.roots).stopping(&self.stop_scanning);
         scanner
             .roots()
             .first()
@@ -200,14 +215,29 @@ impl Library {
         index::present_with_fingerprint(&conn, fingerprint)
     }
 
+    /// Ends the running scan, and every later one, with [`LibraryError::Stopped`]: for
+    /// closing the library without waiting for a long scan. Nothing of a stopped scan is
+    /// kept; the next time the library opens, a scan finds the same files again.
+    pub fn stop_scanning(&self) {
+        self.stop_scanning.store(true, Ordering::Relaxed);
+    }
+
+    /// Fails once scanning was stopped.
+    fn check_scanning(&self) -> Result<()> {
+        if self.stop_scanning.load(Ordering::Relaxed) {
+            return Err(LibraryError::Stopped);
+        }
+        Ok(())
+    }
+
     /// Scans all media roots.
     ///
     /// # Errors
     ///
-    /// Fails on database errors; unreadable files and directories are reported in the
-    /// [`ScanReport`] instead.
+    /// Fails on database errors and when [stopped](Self::stop_scanning); unreadable files
+    /// and directories are reported in the [`ScanReport`] instead.
     pub fn scan_all(&self) -> Result<ScanReport> {
-        let scanner = Scanner::new(self.fs.as_ref(), &self.roots);
+        let scanner = Scanner::new(self.fs.as_ref(), &self.roots).stopping(&self.stop_scanning);
         let scopes = scanner.roots().to_vec();
         self.reconcile(&scanner, &scopes)
     }
@@ -217,9 +247,9 @@ impl Library {
     ///
     /// # Errors
     ///
-    /// Fails on database errors.
+    /// Fails on database errors and when [stopped](Self::stop_scanning).
     pub fn scan_paths(&self, paths: &[PathBuf]) -> Result<ScanReport> {
-        let scanner = Scanner::new(self.fs.as_ref(), &self.roots);
+        let scanner = Scanner::new(self.fs.as_ref(), &self.roots).stopping(&self.stop_scanning);
         let mut scopes: Vec<PathBuf> = paths
             .iter()
             .filter_map(|path| self.normalize(path))
@@ -261,9 +291,17 @@ impl Library {
         }
     }
 
+    /// Finds the files below `scopes`. Fails when scanning was stopped: a walk cut short
+    /// must not count as files gone.
+    fn walk(&self, scanner: &Scanner<'_>, scopes: &[PathBuf]) -> Result<ScanResult> {
+        let found = scanner.scan(scopes);
+        self.check_scanning()?;
+        Ok(found)
+    }
+
     /// Reconciles the files found below `scopes` with the index.
     fn reconcile(&self, scanner: &Scanner<'_>, scopes: &[PathBuf]) -> Result<ScanReport> {
-        let found = scanner.scan(scopes);
+        let found = self.walk(scanner, scopes)?;
         let mut report = ScanReport {
             unreadable: found.unreadable,
             skipped_links: found.skipped_links,
@@ -291,7 +329,7 @@ impl Library {
         }
 
         // Probing reads files and can take a while; the database is not locked meanwhile.
-        let outcomes = self.probe_files(&to_probe);
+        let outcomes = self.probe_files(&to_probe)?;
 
         let now = self.clock.now();
         let mut conn = self.conn()?;
@@ -342,6 +380,7 @@ impl Library {
         // New paths second: the vanished set is complete, so a rename inside this scan
         // finds its old item, before items are marked missing.
         for (state, probed, fields) in new_files {
+            self.check_scanning()?;
             let reused = vanished.get_mut(&state.fingerprint).and_then(Vec::pop);
             let reused = match reused {
                 Some(id) => Some(id),
@@ -359,11 +398,7 @@ impl Library {
                 report.added += 1;
             }
         }
-        let gone_failures: Vec<PathBuf> = failures
-            .keys()
-            .filter(|path| !seen.contains(path.as_path()))
-            .cloned()
-            .collect();
+        let gone_failures = missing_from(&seen, failures.keys());
         self.finish_scan(
             &tx,
             vanished.into_values().flatten(),
@@ -402,8 +437,8 @@ impl Library {
     }
 
     /// Probes files on up to [`LibraryOptions::probe_threads`] threads, returning the
-    /// outcomes in input order.
-    fn probe_files(&self, files: &[&ScannedFile]) -> Vec<ProbeOutcome> {
+    /// outcomes in input order. Fails when scanning was stopped.
+    fn probe_files(&self, files: &[&ScannedFile]) -> Result<Vec<ProbeOutcome>> {
         let threads = self
             .options
             .probe_threads
@@ -415,7 +450,7 @@ impl Library {
         std::thread::scope(|scope| {
             for _ in 0..threads {
                 scope.spawn(|| {
-                    loop {
+                    while self.check_scanning().is_ok() {
                         let index = {
                             let mut next = next
                                 .lock()
@@ -434,12 +469,13 @@ impl Library {
                 });
             }
         });
-        results
+        self.check_scanning()?;
+        Ok(results
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .into_iter()
             .map(|outcome| outcome.unwrap_or_else(|| ProbeOutcome::Failed("not probed".to_owned())))
-            .collect()
+            .collect())
     }
 
     /// Opens and probes one file, deciding its category.

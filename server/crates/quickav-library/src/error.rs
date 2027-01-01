@@ -52,6 +52,10 @@ pub enum LibraryError {
     /// A PIN must be 4 to 8 digits.
     #[error("a PIN must be 4 to 8 digits")]
     InvalidPin,
+    /// The scan was ended by [`Library::stop_scanning`](crate::Library::stop_scanning);
+    /// nothing of it was kept.
+    #[error("the scan was stopped")]
+    Stopped,
     /// The database lock was poisoned by a panic in another thread.
     #[error("the library is unusable after a panic in another thread")]
     Poisoned,

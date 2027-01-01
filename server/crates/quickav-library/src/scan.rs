@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::fs::{EntryKind, FileSystem};
 
@@ -50,6 +51,8 @@ pub struct Scanner<'a> {
     roots: Vec<PathBuf>,
     /// The import folder of the first root, left out of the library.
     import: Option<PathBuf>,
+    /// Ends a walk early when set.
+    stop: Option<&'a AtomicBool>,
 }
 
 impl<'a> Scanner<'a> {
@@ -61,7 +64,19 @@ impl<'a> Scanner<'a> {
             .filter_map(|root| fs.canonicalize(root).ok())
             .collect::<Vec<_>>();
         let import = roots.first().map(|root| root.join(IMPORT_FOLDER));
-        Self { fs, roots, import }
+        Self {
+            fs,
+            roots,
+            import,
+            stop: None,
+        }
+    }
+
+    /// Ends a walk early, with an incomplete result, once `stop` is set.
+    #[must_use]
+    pub const fn stopping(mut self, stop: &'a AtomicBool) -> Self {
+        self.stop = Some(stop);
+        self
     }
 
     /// Returns whether a canonical path lies in the import folder (and so is not part of
@@ -121,7 +136,7 @@ impl<'a> Scanner<'a> {
         // Symlinks wait until every real entry has been walked, so a file's real path wins
         // over any link to it.
         let mut links: Vec<PathBuf> = Vec::new();
-        loop {
+        while !self.stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
             let (path, via_link) = match stack.pop() {
                 Some(path) => (path, false),
                 None => match links.pop() {

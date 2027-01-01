@@ -13,7 +13,7 @@ enum Platform {
     /// How this client describes itself when registering with a server.
     static var clientInfo: ClientInfo {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        return ClientInfo(name: ProcessInfo.processInfo.hostName, platform: "\(name) \(ProcessInfo.processInfo.operatingSystemVersionString)", appVersion: version)
+        return ClientInfo(name: ProcessInfo.processInfo.hostName, platform: "\(name) \(ProcessInfo.processInfo.operatingSystemVersionString)", appVersion: version, device: ClientInfo.deviceID())
     }
 
     /// The platform name.

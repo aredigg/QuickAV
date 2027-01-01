@@ -1,5 +1,5 @@
 import AVFoundation
-#if os(tvOS)
+#if os(iOS) || os(tvOS)
 import AVKit
 #endif
 import Observation
@@ -48,6 +48,19 @@ public final class VideoPlayback {
     @ObservationIgnored private let prepare: @MainActor (AVPlayerItem) -> Void
     /// Waits for the screen once the video is known (Apple TV switches the TV's mode).
     @ObservationIgnored private let screenReady: @MainActor () async -> Void
+    /// Told how each stream played, when it ends or is changed for another.
+    @ObservationIgnored private let report: @MainActor (PlaybackReport) -> Void
+    /// How the current stream has played.
+    @ObservationIgnored private var playing = PlaybackReport()
+    /// How long the current stream has played, and since when it does (`nil`: it does not).
+    @ObservationIgnored private var played: (time: Duration, since: ContinuousClock.Instant?) = (.zero, nil)
+    /// When the user last jumped in the video.
+    @ObservationIgnored private var lastJump: ContinuousClock.Instant?
+    /// A position, and how long the stream had played when it was there. Playing on from it
+    /// leads to known positions; being anywhere else is a jump.
+    @ObservationIgnored private var mark: (position: Double, played: Duration) = (0, .zero)
+    /// Waiting for data this soon after a jump is no stall.
+    static let jumpTime = Duration.seconds(10)
     #if DEBUG
     /// Measures the sound of this playback, when set before it begins.
     @ObservationIgnored public var meter: SoundMeter?
@@ -75,17 +88,20 @@ public final class VideoPlayback {
         start: Double = 0,
         activateAudio: @escaping @MainActor () async -> Void = {},
         prepare: @escaping @MainActor (AVPlayerItem) -> Void = { _ in },
-        screenReady: @escaping @MainActor () async -> Void = {}
+        screenReady: @escaping @MainActor () async -> Void = {},
+        report: @escaping @MainActor (PlaybackReport) -> Void = { _ in }
     ) {
         self.stream = stream
         self.start = start
         self.activateAudio = activateAudio
         self.prepare = prepare
         self.screenReady = screenReady
+        self.report = report
         player.volume = 0
-        following = Task { [player] in
+        following = Task { [player, weak self] in
             for await (status, waiting) in Observations({ (player.timeControlStatus, player.reasonForWaitingToPlay) }) {
                 Self.log.info("player status \(status.rawValue), waiting: \(waiting?.rawValue ?? "-", privacy: .public)")
+                self?.count(playing: status == .playing)
             }
         }
     }
@@ -99,13 +115,13 @@ public final class VideoPlayback {
     }
 
     /// Loads the video and starts it at `position`.
-    private func begin(at position: Double) {
+    private func begin(at position: Double, going on: Choices? = nil) {
         starting?.cancel()
-        starting = Task { await load(at: position) }
+        starting = Task { await load(at: position, going: on) }
     }
 
     /// Everything that must be ready before the first frame moves, in order.
-    private func load(at position: Double) async {
+    private func load(at position: Double, going on: Choices? = nil) async {
         await Self.leaving?.value
         let asset = stream.asset()
         // AVKit reads the metadata at once and expects it loaded.
@@ -117,7 +133,7 @@ public final class VideoPlayback {
         let item = AVPlayerItem(asset: asset)
         prepare(item)
         #if os(tvOS)
-        if !stream.chapters.isEmpty {
+        if stream.isSegments, !stream.chapters.isEmpty {
             item.navigationMarkerGroups = [AVNavigationMarkersGroup(title: nil, timedNavigationMarkers: Chapter.markers(stream.chapters, until: duration))]
         }
         #endif
@@ -133,18 +149,22 @@ public final class VideoPlayback {
             Self.log.error("cannot play: \(String(describing: item.error), privacy: .public)")
             if let file = stream.fallback {
                 stream = file
-                return await load(at: position)
+                return await load(at: position, going: on)
             }
             phase = .failed
             return
         }
+        await on?.select(in: item)
         if position > 0 {
-            await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 2, preferredTimescale: 600))
+            // A video that goes on does so exactly where it was.
+            let tolerance = CMTime(seconds: on == nil ? 2 : 0, preferredTimescale: 600)
+            await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: tolerance)
         }
         await screenReady()
         guard !Task.isCancelled, phase != .stopped else { return }
         fadeBeforeTheEnd(duration)
         phase = .started
+        setMark()
         player.play()
         fade(to: 1, over: Self.fadeIn)
     }
@@ -166,8 +186,8 @@ public final class VideoPlayback {
             let error = String(describing: note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey])
             Self.log.error("stopped before the end: \(error, privacy: .public)")
         })
-        observers.append(center.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { _ in
-            Self.log.error("stalled")
+        observers.append(center.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stalled() }
         })
         observers.append(center.addObserver(forName: AVPlayerItem.timeJumpedNotification, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.jumped() }
@@ -212,16 +232,70 @@ public final class VideoPlayback {
         begin(at: position.isFinite && position > 0 ? position : start)
     }
 
+    /// Keeps count of how long the current stream plays.
+    private func count(playing: Bool) {
+        let now = ContinuousClock.now
+        if let since = played.since { played.time += now - since }
+        played.since = playing ? now : nil
+    }
+
+    /// How long the current stream has played until now.
+    private var playedNow: Duration { played.time + (played.since.map { .now - $0 } ?? .zero) }
+
+    /// Remembers the position now.
+    private func setMark() {
+        mark = (player.currentTime().seconds, playedNow)
+    }
+
+    /// Reports how the current stream played, and begins counting for the next one.
+    private func finishReport() {
+        count(playing: false)
+        playing.seconds = Int(played.time.components.seconds)
+        playing.segments = stream.isSegments
+        if playing.seconds > 0 || playing.stalls > 0 { report(playing) }
+        playing = PlaybackReport()
+        played = (.zero, nil)
+    }
+
+    /// The video had to wait for data. From the file, it goes on in segments where it was, as
+    /// the player keeps more of those ahead; once, and not back again. Waiting after a jump is
+    /// to be expected and changes nothing.
+    private func stalled() {
+        guard phase == .started, let item = player.currentItem else { return }
+        if let lastJump, ContinuousClock.now - lastJump < Self.jumpTime { return }
+        playing.stalls += 1
+        Self.log.error("stalled at \(item.currentTime().seconds), in segments: \(self.stream.isSegments)")
+        guard let segments = stream.afterStall else { return }
+        finishReport()
+        stream = segments
+        let position = item.currentTime().seconds
+        phase = .loading
+        starting?.cancel()
+        starting = Task {
+            let choices = await Choices(of: item)
+            guard !Task.isCancelled, phase != .stopped else { return }
+            player.pause()
+            player.volume = 0
+            await load(at: position, going: choices)
+        }
+    }
+
     /// The video played to its end.
     private func ended() {
         guard phase == .started else { return }
         phase = .finished
+        finishReport()
     }
 
     /// The position jumped (the user moved in the video): sound that was fading before the
     /// end comes back.
     private func jumped() {
-        guard phase == .started, player.volume < 1, let item = player.currentItem,
+        guard phase == .started else { return }
+        // The player also says so whenever it begins to play.
+        let played = playedNow - mark.played
+        if abs(player.currentTime().seconds - mark.position - played / .seconds(1)) > 1 { lastJump = .now }
+        setMark()
+        guard player.volume < 1, let item = player.currentItem,
               item.duration.isNumeric, item.duration.seconds - item.currentTime().seconds > Self.fadeOut else { return }
         fade(to: 1, over: Self.fadeIn)
     }
@@ -256,6 +330,7 @@ public final class VideoPlayback {
     public func stop() {
         guard phase != .stopped else { return }
         let audible = player.timeControlStatus == .playing && player.volume > 0
+        if phase == .started { finishReport() }
         phase = .stopped
         starting?.cancel()
         removeObservers()
@@ -280,5 +355,44 @@ public final class VideoPlayback {
         messages = []
         if let endFadeObserver { player.removeTimeObserver(endFadeObserver) }
         endFadeObserver = nil
+    }
+}
+
+/// The sound and subtitles the user chose, and the info panel, to keep when a video goes on
+/// in another stream: both list the file's tracks in the same order.
+@MainActor
+private struct Choices {
+    /// The number of the chosen option of each kind; -1 for none (subtitles off).
+    private var chosen: [AVMediaCharacteristic: Int] = [:]
+    #if os(iOS) || os(tvOS)
+    /// Title, description and artwork.
+    private let infoPanel: [AVMetadataItem]
+    #endif
+
+    /// The choices made for an item.
+    init(of item: AVPlayerItem) async {
+        #if os(iOS) || os(tvOS)
+        infoPanel = item.externalMetadata
+        #endif
+        for kind in [AVMediaCharacteristic.audible, .legible] {
+            guard let group = try? await item.asset.loadMediaSelectionGroup(for: kind) else { continue }
+            let option = item.currentMediaSelection.selectedMediaOption(in: group)
+            chosen[kind] = option.flatMap(group.options.firstIndex) ?? -1
+        }
+    }
+
+    /// Makes the same choices for another item of the same video.
+    func select(in item: AVPlayerItem) async {
+        #if os(iOS) || os(tvOS)
+        item.externalMetadata = infoPanel
+        #endif
+        for (kind, number) in chosen {
+            guard let group = try? await item.asset.loadMediaSelectionGroup(for: kind) else { continue }
+            if group.options.indices.contains(number) {
+                item.select(group.options[number], in: group)
+            } else if number < 0, group.allowsEmptySelection {
+                item.select(nil, in: group)
+            }
+        }
     }
 }

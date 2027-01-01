@@ -7,12 +7,14 @@ public struct MediaStream: Sendable {
     public let url: URL
     /// The cookies sent with every request for it.
     public let cookies: [HTTPCookie]
-    /// Chapters to give the player, where it does not find them in the stream itself: it
-    /// does not in segments.
+    /// The chapters, for the player when it gets segments: it does not find them there.
     public var chapters: [Chapter] = []
     /// The address of the file itself, to play when this stream cannot start. Apple's player
     /// refuses HDR10 in segments, but not from the file, when the screen is not showing HDR.
     public var file: URL?
+    /// The address of the same video in segments, to go on with when this stream stalls: the
+    /// player keeps much more of those ahead.
+    public var segments: URL?
 
     /// A stream at `url`, unlocked with `unlockToken` when there is one.
     public init(url: URL, unlockToken: String? = nil) {
@@ -30,6 +32,18 @@ public struct MediaStream: Sendable {
     var fallback: MediaStream? {
         file.map { MediaStream(url: $0, cookies: cookies) }
     }
+
+    /// The segments to go on with when this stream stalls; the file again if they cannot start.
+    var afterStall: MediaStream? {
+        guard let segments else { return nil }
+        var stream = MediaStream(url: segments, cookies: cookies)
+        stream.file = url
+        stream.chapters = chapters
+        return stream
+    }
+
+    /// Whether this is a video in segments.
+    var isSegments: Bool { file != nil }
 
     /// A stream at `url` with the cookies of another.
     private init(url: URL, cookies: [HTTPCookie]) {

@@ -43,6 +43,11 @@ public struct ProbingSessionProvider: SessionProvider {
 
     /// Probes the codec list and returns the registration.
     public func registration(for codecs: [String]) async -> SessionRequest {
-        SessionRequest(client: client, capabilities: probe.capabilities(for: codecs))
+        var client = client
+        client.network = await network()
+        return SessionRequest(client: client, capabilities: probe.capabilities(for: codecs))
     }
+
+    /// The network the device is on now.
+    public func network() async -> NetworkKind { await .current() }
 }

@@ -5,6 +5,14 @@ import Foundation
 public protocol SessionProvider: Sendable {
     /// Returns the registration, given the server's current codec list.
     func registration(for codecs: [String]) async -> SessionRequest
+    /// The network the device is on now. The server keeps what it learns about playing per
+    /// network, so the client registers again when this changes.
+    func network() async -> NetworkKind
+}
+
+extension SessionProvider {
+    /// Not known.
+    public func network() async -> NetworkKind { .other }
 }
 
 /// Talks to one `quickavd` server.
@@ -22,6 +30,8 @@ public actor APIClient {
     private let provider: (any SessionProvider)?
     /// The current session token.
     private var sessionToken: String?
+    /// The network the session was registered on.
+    private var sessionNetwork: NetworkKind?
     /// The current unlock token.
     private var unlockToken: String?
     /// How long a request may take (the URL session's default is 60 s).
@@ -103,12 +113,22 @@ public actor APIClient {
     }
 
     /// The best stream for watching a video: in segments where the server says so, or else
-    /// the file.
+    /// the file (going on in segments if that stalls).
     public func video(item: Int) async -> MediaStream {
-        guard let detail = try? await self.item(item), detail.hls else { return stream(item: item) }
-        var stream = segments(item: item)
+        if let provider, let sessionNetwork, await provider.network() != sessionNetwork { sessionToken = nil }
+        var stream = stream(item: item)
+        guard let detail = try? await self.item(item), detail.hls || detail.hlsPossible else { return stream }
+        var inSegments = segments(item: item)
+        inSegments.chapters = detail.chapters
+        if detail.hls { return inSegments }
+        stream.segments = inSegments.url
         stream.chapters = detail.chapters
         return stream
+    }
+
+    /// `POST /items/{id}/playback`: tells the server how a video played on this device.
+    public func report(_ playback: PlaybackReport, item: Int) async throws {
+        try await writeIgnoringResult(Endpoint("items", String(item), "playback"), method: "POST", body: playback)
     }
 
     /// The headers for loading pictures (unlock token).
@@ -194,6 +214,7 @@ public actor APIClient {
         let registration = await provider.registration(for: codecs)
         let data = try await perform(Endpoint("sessions"), method: "POST", body: try encoder.encode(registration))
         sessionToken = try decode(SessionCreated.self, from: data).session
+        sessionNetwork = registration.client.network
     }
 
     // MARK: Server

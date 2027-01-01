@@ -399,6 +399,11 @@ public final class AppModel {
         _ = try? await client.updateState(profile: profile.id, item: item, change: StateChange(positionSeconds: seconds))
     }
 
+    /// Tells the server how a video played on this device.
+    public func report(_ playback: PlaybackReport, item: Int) async {
+        try? await client?.report(playback, item: item)
+    }
+
     /// Sets the watched or favourite flag of an item for the current profile.
     public func update(item: Int, watched: Bool? = nil, favorite: Bool? = nil) async {
         guard let client, let profile else { return }

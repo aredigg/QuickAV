@@ -55,7 +55,10 @@ final class PlaybackController {
                 item.externalMetadata = Self.infoPanel(for: request, artwork: nil)
                 #endif
             },
-            screenReady: { await Platform.displayModeSettled() }
+            screenReady: { await Platform.displayModeSettled() },
+            report: { report in
+                withBackgroundTime("Report playback") { await model.report(report, item: request.item.id) }
+            }
         )
         player.isMuted = AppAudio.shared.muted
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak self] time in
@@ -234,6 +237,7 @@ struct PlayerView: View {
             Color.black.ignoresSafeArea()
             if let controller {
                 SystemPlayer(player: controller.player, covered: controller.playback.phase != .started).ignoresSafeArea()
+                if controller.playback.phase == .loading { LoadingSign() }
             }
             #if os(macOS)
             Button("Close", systemImage: "xmark") { dismiss() }
@@ -264,6 +268,27 @@ struct PlayerView: View {
             if old == .active && new != .active { controller?.leavingForeground() }
             if new == .active && old != .active { controller?.returnedToForeground() }
         }
+    }
+}
+
+/// Shows that a video is being loaded, when that takes more than a moment (a slow
+/// connection).
+private struct LoadingSign: View {
+    /// Whether it has taken more than a moment.
+    @State private var late = false
+
+    /// The system's spinner in the middle of the screen; it takes no clicks or focus.
+    var body: some View {
+        ProgressView()
+            .tint(.white)
+            .opacity(late ? 1 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(!late)
+            .task {
+                try? await Task.sleep(for: .seconds(1.5))
+                late = !Task.isCancelled
+            }
     }
 }
 

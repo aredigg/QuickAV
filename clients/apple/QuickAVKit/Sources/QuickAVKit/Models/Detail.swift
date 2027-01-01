@@ -302,6 +302,8 @@ public struct ItemDetail: Decodable, Sendable, Equatable {
     /// Whether to play it in segments (HTTP Live Streaming) instead of from the file: the
     /// server says so for very long and very heavy videos.
     public let hls: Bool
+    /// Whether it can be played in segments, should the file not play smoothly.
+    public let hlsPossible: Bool
 
     /// The detail-only JSON keys.
     private enum CodingKeys: String, CodingKey {
@@ -321,6 +323,8 @@ public struct ItemDetail: Decodable, Sendable, Equatable {
         case tags
         /// Segments.
         case hls
+        /// Segments possible.
+        case hlsPossible
     }
 
     /// Decodes the flattened object: list fields plus details.
@@ -335,6 +339,7 @@ public struct ItemDetail: Decodable, Sendable, Equatable {
         playability = try container.decodeIfPresent(Playability.self, forKey: .playability)
         tags = try container.decodeIfPresent(ItemTags.self, forKey: .tags) ?? ItemTags()
         hls = try container.decodeIfPresent(Bool.self, forKey: .hls) ?? false
+        hlsPossible = try container.decodeIfPresent(Bool.self, forKey: .hlsPossible) ?? false
     }
 
     /// The video tracks.

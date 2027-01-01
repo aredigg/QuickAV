@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// `GET /api/v1/server`: who the server is and how current its library is.
 public struct ServerInfo: Codable, Sendable, Equatable {
@@ -63,12 +64,57 @@ public struct ClientInfo: Codable, Sendable, Equatable {
     public var platform: String
     /// App version.
     public var appVersion: String
+    /// A random ID of this app on this device: what the server learns about playing here is
+    /// kept under it.
+    public var device: String
+    /// The kind of network the device is on.
+    public var network = NetworkKind.other
 
     /// Creates client information.
-    public init(name: String, platform: String, appVersion: String) {
+    public init(name: String, platform: String, appVersion: String, device: String = "") {
         self.name = name
         self.platform = platform
         self.appVersion = appVersion
+        self.device = device
+    }
+
+    /// The ID of this app on this device, made once and kept in `defaults`.
+    public static func deviceID(in defaults: UserDefaults = .standard) -> String {
+        let key = "deviceID"
+        if let known = defaults.string(forKey: key) { return known }
+        let new = UUID().uuidString
+        defaults.set(new, forKey: key)
+        return new
+    }
+}
+
+/// The kinds of network a device can be on.
+public enum NetworkKind: String, Codable, Sendable {
+    /// A cable.
+    case wired
+    /// Wi-Fi.
+    case wifi
+    /// A mobile network.
+    case mobile
+    /// Something else, or none.
+    case other
+
+    /// The kind used for a connection made now.
+    public static func current() async -> NetworkKind {
+        for await path in NWPathMonitor() { return NetworkKind(path.availableInterfaces.map(\.type)) }
+        return .other
+    }
+
+    /// The first known kind among interfaces, the preferred one first (a VPN is none).
+    init(_ interfaces: [NWInterface.InterfaceType]) {
+        self = interfaces.lazy.compactMap {
+            switch $0 {
+            case .wiredEthernet: .wired
+            case .wifi: .wifi
+            case .cellular: .mobile
+            default: nil
+            }
+        }.first ?? .other
     }
 }
 
@@ -92,6 +138,16 @@ public struct SessionCreated: Codable, Sendable, Equatable {
     public let session: String
     /// Seconds without requests after which the server forgets the session.
     public let idleExpirySeconds: Int
+}
+
+/// `POST /api/v1/items/{id}/playback` body: how a video played.
+public struct PlaybackReport: Codable, Sendable, Equatable {
+    /// Seconds played.
+    public var seconds = 0
+    /// How often it stopped to wait for data.
+    public var stalls = 0
+    /// Whether it was played in segments.
+    public var segments = false
 }
 
 /// `POST /api/v1/unlock` answer.

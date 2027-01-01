@@ -778,6 +778,19 @@ Setup steps for a new test machine:
   finds arrives as a `library` event; on a server's very first start the library is empty
   until then. Tests: `answers_during_the_first_scan`, `stops_during_the_first_scan` (both
   failed before), `a_stopped_scan_changes_nothing`.
+- **Very long videos did not start on the Apple TV** (reported, fixed and
+  installed on `blackduck` 2027-01-01). Videos of 4½ and 9 hours had an index (`moov`) of 25 and
+  47 MB, most of it the place of every single frame (`stsc`, `co64`). AVPlayer keeps the
+  index in memory, had no room left for media, fetched the same pieces again and again, and
+  then stopped asking. Regrouped streams (Q-HTTP-2) now list each half-second group once:
+  8 and 15 MB. Measured on the Apple TV: both start and play without stalls; the 9-hour one
+  has 1-20 s buffered. Test: `the_index_lists_groups`.
+- Working out the order of one long video held up the start of every other stream (one
+  lock); only requests for the same file wait now. Test: `other_files_do_not_wait`.
+- Open: "Japan in 8K HDR" (8K, 60 fps, 49 Mbit/s) stalls about every 4 s on the Apple TV,
+  with a small index too. The player asks for 64 KB at a time, which the server answers in
+  about 2 ms. Cause not known.
+- Open: videos of 50-70 hours keep an index over 100 MB (the sizes of 17 million samples).
 - Lists with `?playable=only` still decode the description of every item before paging
   (`/recent`: 0.9 s on the Mac with 61 000 items); it no longer holds anyone else up.
 

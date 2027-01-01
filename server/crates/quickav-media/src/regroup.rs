@@ -3,13 +3,17 @@
 //! Many MP4 files switch between picture and sound for every frame. Apple's player loses the
 //! sound of such files over `AirPlay`: it reads the sound minutes ahead once and never again.
 //! With the same samples in groups of half a second it keeps reading. [`Regrouped`] presents a
-//! file in that order without touching or copying it: the length, every box and every sample
-//! stay the same; only the order of the chunks inside `mdat` and their offsets in
-//! `stco`/`co64` differ.
+//! file in that order without touching or copying it: the length and every sample stay the
+//! same; only the order of the chunks inside `mdat` and the tables that locate them differ.
+//!
+//! Each group becomes one chunk per track, so the index (`moov`) no longer lists every frame
+//! on its own. Apple's player keeps the index in memory: with the 47 MB of a nine-hour video
+//! it had no room left for the media and never started. The room this leaves in the file is
+//! a `free` box, so everything else stays where it was.
 
 use std::io;
 
-use crate::atom::{Atom, BoxHeader};
+use crate::atom::{Atom, Atoms, BoxHeader};
 use crate::error::{ProbeError, Result};
 use crate::probe::ProbeLimits;
 use crate::sample_table::SampleTable;
@@ -31,14 +35,37 @@ struct Chunk {
     group: u64,
     /// Picture (0), sound (1) or other data (2): the order within a group.
     kind: u8,
+    /// The track, counted from 0.
+    track: u32,
+    /// Its place in the track, counted from 0.
+    number: u32,
+    /// How many samples it has.
+    samples: u32,
     /// Offset in the source.
     offset: u64,
     /// Length in bytes.
     length: u64,
-    /// Where its entry of `stco`/`co64` is, from the start of the `moov` body.
-    entry: usize,
-    /// Whether the entry has 64 bits.
+}
+
+/// How the chunks of one track are listed.
+#[derive(Clone, Copy, Debug)]
+struct Listing {
+    /// Whether offsets have 64 bits (`co64`).
     wide: bool,
+    /// The sample description all chunks use, or `None` when they differ (such chunks are
+    /// never joined).
+    description: Option<u32>,
+    /// Size of the contents of `stsc`.
+    runs_size: usize,
+}
+
+/// The new tables of one track.
+#[derive(Debug)]
+struct Tables {
+    /// The contents of `stsc`, or `None` when it stays as it is.
+    runs: Option<Vec<u8>>,
+    /// The contents of `stco`/`co64`.
+    offsets: Vec<u8>,
 }
 
 /// A run of bytes that is contiguous in the source and in the regrouped file. It ends where
@@ -56,10 +83,11 @@ struct Run {
 pub struct Regrouped {
     /// Length of the file, in bytes.
     length: u64,
-    /// Offset of the `moov` body.
-    moov_at: u64,
-    /// The `moov` body with the new chunk offsets.
-    moov: Vec<u8>,
+    /// Where the index is: the start and end of the `moov` box in the source.
+    place: (u64, u64),
+    /// The new `moov` box and the header of the `free` box that fills its place; the rest
+    /// of the place reads as zeros.
+    index: Vec<u8>,
     /// All bytes of the file in their new order, without gaps from offset 0.
     runs: Vec<Run>,
 }
@@ -74,10 +102,10 @@ impl Regrouped {
     /// I/O errors of the source, and errors for damaged boxes.
     pub fn plan<S: ReadAt + ?Sized>(source: &S, limits: ProbeLimits) -> Result<Option<Self>> {
         let length = source.len()?;
-        let Some((moov_at, moov, media)) = locate(source, length, limits)? else {
+        let Some((place, moov, media)) = locate(source, length, limits)? else {
             return Ok(None);
         };
-        let Some(mut chunks) = chunks(moov_at, &moov, limits)? else {
+        let Some((mut chunks, listings)) = chunks(&moov, limits)? else {
             return Ok(None);
         };
         chunks.sort_unstable_by_key(|chunk| chunk.offset);
@@ -105,22 +133,17 @@ impl Regrouped {
         // The rest of the media box stays where it is, after the last chunk.
         let rest = end;
 
-        chunks.sort_by_key(|chunk| (chunk.group, chunk.kind, chunk.offset));
-        let mut moov = moov;
+        chunks.sort_unstable_by_key(|chunk| (chunk.group, chunk.kind, chunk.track, chunk.number));
         let mut runs = vec![Run { at: 0, from: 0 }];
         let mut at = media.0;
-        for chunk in &chunks {
+        for chunk in &mut chunks {
             push(&mut runs, at, chunk.offset);
-            if chunk.wide {
-                moov[chunk.entry..chunk.entry + 8].copy_from_slice(&at.to_be_bytes());
-            } else {
-                let Ok(narrow) = u32::try_from(at) else {
-                    return Ok(None);
-                };
-                moov[chunk.entry..chunk.entry + 4].copy_from_slice(&narrow.to_be_bytes());
-            }
+            chunk.offset = at;
             at += chunk.length;
         }
+        let Some(index) = new_index(&moov, &chunks, &listings)? else {
+            return Ok(None);
+        };
         for (from, size) in unused {
             push(&mut runs, at, from);
             at += size;
@@ -128,8 +151,8 @@ impl Regrouped {
         push(&mut runs, rest, rest);
         Ok(Some(Self {
             length,
-            moov_at,
-            moov,
+            place,
+            index,
             runs,
         }))
     }
@@ -178,13 +201,14 @@ impl Regrouped {
         }
         read_parts(source, buf, &parts)?;
 
-        // The offsets in `moov` are the new ones.
-        let moov_end = self.moov_at + self.moov.len() as u64;
-        let (from, to) = (offset.max(self.moov_at), end.min(moov_end));
+        // The index is the new one, and zeros after it up to the end of its place.
+        let (from, to) = (offset.max(self.place.0), end.min(self.place.1));
         if from < to {
-            let target = index(from - offset)?..index(to - offset)?;
-            let patched = index(from - self.moov_at)?..index(to - self.moov_at)?;
-            buf[target].copy_from_slice(&self.moov[patched]);
+            let target = &mut buf[index(from - offset)?..index(to - offset)?];
+            let start = index(from - self.place.0)?.min(self.index.len());
+            let known = target.len().min(self.index.len() - start);
+            target[..known].copy_from_slice(&self.index[start..start + known]);
+            target[known..].fill(0);
         }
         Ok(())
     }
@@ -241,10 +265,10 @@ fn push(runs: &mut Vec<Run>, at: u64, from: u64) {
     runs.push(Run { at, from });
 }
 
-/// The offset and content of the `moov` body, and the start and end of the media.
-type Located = (u64, Vec<u8>, (u64, u64));
+/// The start and end of the `moov` box, that whole box, and the start and end of the media.
+type Located = ((u64, u64), Vec<u8>, (u64, u64));
 
-/// Finds the `moov` body and the only `mdat` body with any content.
+/// Finds the `moov` box and the only `mdat` body with any content.
 fn locate<S: ReadAt + ?Sized>(
     source: &S,
     length: u64,
@@ -279,9 +303,9 @@ fn locate<S: ReadAt + ?Sized>(
                         limit: limits.max_moov_size,
                     });
                 }
-                let mut body = vec![0; index(end - start)?];
-                source.read_exact_at(&mut body, start)?;
-                if moov.replace((start, body)).is_some() {
+                let mut whole = vec![0; index(size)?];
+                source.read_exact_at(&mut whole, offset)?;
+                if moov.replace(((offset, end), whole)).is_some() {
                     return Ok(None);
                 }
             }
@@ -291,19 +315,16 @@ fn locate<S: ReadAt + ?Sized>(
     }
     Ok(moov
         .zip(media)
-        .map(|((start, body), media)| (start, body, media)))
+        .map(|((place, whole), media)| (place, whole, media)))
 }
 
-/// Lists the chunks of all tracks, or `None` when the tables do not add up or the file is
-/// fragmented.
-fn chunks(moov_at: u64, moov: &[u8], limits: ProbeLimits) -> Result<Option<Vec<Chunk>>> {
-    let movie = Atom {
-        kind: quickav_core::FourCc::new(*b"moov"),
-        body: moov,
-        offset: moov_at,
+/// Lists the chunks of all tracks and how each track lists them, or `None` when the tables do
+/// not add up or the file is fragmented.
+fn chunks(moov: &[u8], limits: ProbeLimits) -> Result<Option<(Vec<Chunk>, Vec<Listing>)>> {
+    let Some(movie) = Atoms::new(moov, 0).next().transpose()? else {
+        return Ok(None);
     };
-    let mut chunks = Vec::new();
-    let mut tracks = 0;
+    let (mut chunks, mut listings) = (Vec::new(), Vec::new());
     for atom in movie.children() {
         let atom = atom?;
         if atom.kind.0 == *b"mvex" {
@@ -312,16 +333,22 @@ fn chunks(moov_at: u64, moov: &[u8], limits: ProbeLimits) -> Result<Option<Vec<C
         if atom.kind.0 != *b"trak" {
             continue;
         }
-        tracks += 1;
-        if tracks > limits.max_tracks || track_chunks(&atom, moov_at, &mut chunks)?.is_none() {
+        if listings.len() >= limits.max_tracks {
             return Ok(None);
         }
+        let Ok(track) = u32::try_from(listings.len()) else {
+            return Ok(None);
+        };
+        let Some(listing) = track_chunks(&atom, track, &mut chunks)? else {
+            return Ok(None);
+        };
+        listings.push(listing);
     }
-    Ok(Some(chunks))
+    Ok(Some((chunks, listings)))
 }
 
 /// Adds the chunks of one track; `None` when its tables do not add up.
-fn track_chunks(trak: &Atom<'_>, moov_at: u64, chunks: &mut Vec<Chunk>) -> Result<Option<()>> {
+fn track_chunks(trak: &Atom<'_>, track: u32, chunks: &mut Vec<Chunk>) -> Result<Option<Listing>> {
     let Some(mdia) = trak.child(*b"mdia") else {
         return Ok(None);
     };
@@ -348,15 +375,9 @@ fn track_chunks(trak: &Atom<'_>, moov_at: u64, chunks: &mut Vec<Chunk>) -> Resul
         b"soun" => 1,
         _ => 2,
     };
-    let (Some((offsets, wide)), true) = (
-        stbl.child(*b"co64")
-            .map(|atom| (atom, true))
-            .or_else(|| stbl.child(*b"stco").map(|atom| (atom, false))),
-        timescale > 0,
-    ) else {
+    let (Some(listing), true) = (listing(&stbl)?, timescale > 0) else {
         return Ok(None);
     };
-    let entries = index(offsets.offset - moov_at)? + 8;
     let table = SampleTable::parse(&stbl)?;
 
     let mut sizes = table.sizes.iter();
@@ -402,17 +423,201 @@ fn track_chunks(trak: &Atom<'_>, moov_at: u64, chunks: &mut Vec<Chunk>) -> Resul
             left -= step;
             remaining -= step;
         }
-        let width = if wide { 8 } else { 4 };
+        let Ok(number) = u32::try_from(number) else {
+            return Ok(None);
+        };
         chunks.push(Chunk {
             group,
             kind,
+            track,
+            number,
+            samples: count,
             offset,
             length,
-            entry: entries + number * width,
-            wide,
         });
     }
-    Ok((samples == u64::from(table.sample_count)).then_some(()))
+    Ok((samples == u64::from(table.sample_count)).then_some(listing))
+}
+
+/// How a track lists its chunks; `None` unless it has exactly one table of each sort (or it
+/// is not clear which one counts).
+fn listing(stbl: &Atom<'_>) -> Result<Option<Listing>> {
+    let (mut runs, mut wide) = (None, None);
+    for atom in stbl.children() {
+        let atom = atom?;
+        let twice = match &atom.kind.0 {
+            b"stsc" => runs.replace(atom).is_some(),
+            b"stco" => wide.replace(false).is_some(),
+            b"co64" => wide.replace(true).is_some(),
+            _ => false,
+        };
+        if twice {
+            return Ok(None);
+        }
+    }
+    let Some((runs, wide)) = runs.zip(wide) else {
+        return Ok(None);
+    };
+    Ok(Some(Listing {
+        wide,
+        description: only_description(&runs)?,
+        runs_size: runs.body.len(),
+    }))
+}
+
+/// The sample description all entries of an `stsc` box name, or `None` when they differ.
+fn only_description(runs: &Atom<'_>) -> Result<Option<u32>> {
+    let mut reader = runs.reader("stsc");
+    reader.full_box_header()?;
+    let count = reader.u32()?;
+    let mut only = None;
+    for _ in 0..count {
+        reader.skip(8)?;
+        let description = reader.u32()?;
+        if only.is_some_and(|only| only != description) {
+            return Ok(None);
+        }
+        only = Some(description);
+    }
+    Ok(only)
+}
+
+/// The `moov` box with the tables for chunks in their new order, and the header of the `free`
+/// box after it when it became smaller. `None` when an offset does not fit in its table.
+fn new_index(moov: &[u8], chunks: &[Chunk], listings: &[Listing]) -> Result<Option<Vec<u8>>> {
+    for join in [true, false] {
+        let mut tables = Vec::with_capacity(listings.len());
+        for (track, listing) in listings.iter().enumerate() {
+            let of_track = chunks.iter().filter(|chunk| chunk.track as usize == track);
+            let Some(new) = track_tables(of_track, *listing, join) else {
+                return Ok(None);
+            };
+            tables.push(new);
+        }
+        let mut index = Vec::new();
+        rebuild(moov, &mut tables.iter(), None, &mut index)?;
+        match moov.len().checked_sub(index.len()) {
+            Some(0) => return Ok(Some(index)),
+            Some(left @ 8..) => {
+                let Ok(left) = u32::try_from(left) else {
+                    return Ok(None);
+                };
+                index.extend_from_slice(&left.to_be_bytes());
+                index.extend_from_slice(b"free");
+                return Ok(Some(index));
+            }
+            // No room for a box: list every chunk on its own, which keeps the size.
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
+/// The tables of one track for its chunks in order. With `join`, its chunks of one group,
+/// which lie one after another, become one, unless that makes the tables larger.
+fn track_tables<'a>(
+    chunks: impl Iterator<Item = &'a Chunk> + Clone,
+    listing: Listing,
+    join: bool,
+) -> Option<Tables> {
+    let offsets = |offsets: &mut dyn Iterator<Item = u64>| {
+        let mut body = vec![0; 8];
+        let mut count = 0_u32;
+        for offset in offsets {
+            if listing.wide {
+                body.extend_from_slice(&offset.to_be_bytes());
+            } else {
+                body.extend_from_slice(&u32::try_from(offset).ok()?.to_be_bytes());
+            }
+            count += 1;
+        }
+        body[4..8].copy_from_slice(&count.to_be_bytes());
+        Some(body)
+    };
+    let separate = offsets(&mut chunks.clone().map(|chunk| chunk.offset))?;
+    if let (true, Some(description)) = (join, listing.description) {
+        // (group, offset, samples)
+        let mut joined: Vec<(u64, u64, u32)> = Vec::new();
+        for chunk in chunks {
+            match joined.last_mut() {
+                Some(last) if last.0 == chunk.group => {
+                    last.2 = last.2.checked_add(chunk.samples)?;
+                }
+                _ => joined.push((chunk.group, chunk.offset, chunk.samples)),
+            }
+        }
+        let mut runs = vec![0; 8];
+        let (mut count, mut last) = (0_u32, None);
+        for (number, &(_, _, samples)) in (1_u32..).zip(&joined) {
+            if last != Some(samples) {
+                for value in [number, samples, description] {
+                    runs.extend_from_slice(&value.to_be_bytes());
+                }
+                count += 1;
+                last = Some(samples);
+            }
+        }
+        runs[4..8].copy_from_slice(&count.to_be_bytes());
+        let fewer = offsets(&mut joined.iter().map(|chunk| chunk.1))?;
+        if runs.len() + fewer.len() < listing.runs_size + separate.len() {
+            return Some(Tables {
+                runs: Some(runs),
+                offsets: fewer,
+            });
+        }
+    }
+    Some(Tables {
+        runs: None,
+        offsets: separate,
+    })
+}
+
+/// Copies boxes to `out` with the new tables in place of the old ones. `track` has the tables
+/// of the track the boxes belong to, `tables` those of the tracks to come.
+fn rebuild<'a>(
+    data: &[u8],
+    tables: &mut impl Iterator<Item = &'a Tables>,
+    track: Option<&'a Tables>,
+    out: &mut Vec<u8>,
+) -> Result<()> {
+    let mut end = 0;
+    for atom in Atoms::new(data, 0) {
+        let atom = atom?;
+        let header = end;
+        let body = index(atom.offset)?;
+        end = body + atom.body.len();
+        let start = out.len();
+        out.extend_from_slice(&data[header..body]);
+        match (&atom.kind.0, track) {
+            (b"moov", None) => rebuild(atom.body, tables, None, out)?,
+            (b"trak", None) => {
+                let track = tables.next();
+                rebuild(atom.body, tables, track, out)?;
+            }
+            (b"mdia" | b"minf" | b"stbl", Some(_)) => rebuild(atom.body, tables, track, out)?,
+            (
+                b"stsc",
+                Some(Tables {
+                    runs: Some(runs), ..
+                }),
+            ) => out.extend_from_slice(runs),
+            (b"stco" | b"co64", Some(track)) => out.extend_from_slice(&track.offsets),
+            _ => {
+                out.extend_from_slice(atom.body);
+                continue;
+            }
+        }
+        // The size, in the form it had: 64 bits, or 32 (also for a box up to the end).
+        let size = (out.len() - start) as u64;
+        if data[header..header + 4] == 1_u32.to_be_bytes() {
+            out[start + 8..start + 16].copy_from_slice(&size.to_be_bytes());
+        } else {
+            let size = u32::try_from(size).map_err(|_| ProbeError::Malformed("box size"))?;
+            out[start..start + 4].copy_from_slice(&size.to_be_bytes());
+        }
+    }
+    out.extend_from_slice(&data[end..]);
+    Ok(())
 }
 
 /// Whether picture and sound alternate more often than [`MAX_SWITCHES_PER_SECOND`], for
@@ -435,8 +640,10 @@ fn alternates_often(chunks: &[Chunk]) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::{Regrouped, alternates_often, chunks, locate};
+    use super::{Regrouped, alternates_often, locate};
+    use crate::atom::{Atoms, find};
     use crate::probe::{Probe, ProbeLimits};
+    use crate::sample_table::SampleTable;
 
     /// Reads a fixture.
     fn fixture(name: &str) -> Vec<u8> {
@@ -452,19 +659,69 @@ mod tests {
         Some(out)
     }
 
-    /// The media bytes of every chunk, track by track in table order.
-    fn media(data: &[u8]) -> Vec<Vec<u8>> {
-        let limits = ProbeLimits::default();
-        let (at, moov, _) = locate(data, data.len() as u64, limits).unwrap().unwrap();
-        chunks(at, &moov, limits)
-            .unwrap()
-            .unwrap()
-            .iter()
-            .map(|chunk| {
-                let start = usize::try_from(chunk.offset).unwrap();
-                data[start..start + usize::try_from(chunk.length).unwrap()].to_vec()
+    /// The sample tables of every track, read as a player does.
+    fn tables(data: &[u8]) -> Vec<SampleTable> {
+        let moov = find(Atoms::new(data, 0), *b"moov").unwrap();
+        moov.children()
+            .map(Result::unwrap)
+            .filter(|atom| atom.kind.0 == *b"trak")
+            .map(|trak| {
+                let minf = trak.child(*b"mdia").unwrap().child(*b"minf").unwrap();
+                SampleTable::parse(&minf.child(*b"stbl").unwrap()).unwrap()
             })
             .collect()
+    }
+
+    /// The bytes and start time of every sample, track by track, found through the tables.
+    fn media(data: &[u8]) -> Vec<Vec<(Vec<u8>, u64)>> {
+        tables(data)
+            .iter()
+            .map(|table| {
+                let samples = table.locations(usize::MAX);
+                assert_eq!(samples.len(), table.sample_count as usize);
+                samples
+                    .iter()
+                    .map(|&(offset, size, time)| {
+                        let start = usize::try_from(offset).unwrap();
+                        (data[start..start + size as usize].to_vec(), time)
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The index lists each half-second group once per track instead of every frame: players
+    /// keep the whole index in memory, and Apple's stops for good when it gets too large
+    /// (films of many hours). The room it leaves is a `free` box, so nothing else moves.
+    #[test]
+    fn the_index_lists_groups() {
+        for name in ["playback_12s.mp4", "movie_two_audio.mp4"] {
+            let data = fixture(name);
+            let out = regroup(&data).unwrap();
+            for (before, after) in tables(&data).iter().zip(tables(&out)) {
+                assert!(
+                    after.chunk_offsets.len() <= before.chunk_offsets.len().div_ceil(4).max(8),
+                    "{name}: {} chunks, before {}",
+                    after.chunk_offsets.len(),
+                    before.chunk_offsets.len()
+                );
+            }
+            let boxes = |data: &[u8]| -> Vec<_> {
+                Atoms::new(data, 0)
+                    .map(Result::unwrap)
+                    .map(|atom| (atom.kind.0, atom.offset, atom.body.len()))
+                    .collect()
+            };
+            let (before, after) = (boxes(&data), boxes(&out));
+            let moov = after.iter().position(|atom| atom.0 == *b"moov").unwrap();
+            assert!(after[moov].2 < before[moov].2, "{name}: a smaller index");
+            assert_eq!(after[moov + 1].0, *b"free", "{name}");
+            let others = |mut boxes: Vec<_>, count| {
+                boxes.drain(moov..moov + count);
+                boxes
+            };
+            assert_eq!(others(before, 1), others(after, 2), "{name}");
+        }
     }
 
     /// Every chunk keeps its bytes, the description stays the same, and the result needs no
@@ -481,12 +738,19 @@ mod tests {
             assert_eq!(out.len(), data.len(), "{name}");
             assert_ne!(out, data, "{name}");
             assert_eq!(media(&out), media(&data), "{name}");
-            let probe = Probe::default();
-            assert_eq!(
-                probe.probe(out.as_slice()).unwrap(),
-                probe.probe(data.as_slice()).unwrap(),
-                "{name}"
-            );
+            // The artwork lies in the index, so it may have moved: its bytes count.
+            let described = |data: &[u8]| {
+                let mut info = Probe::default().probe(data).unwrap();
+                let mut pictures = Vec::new();
+                for art in &mut info.metadata.artwork {
+                    let start = usize::try_from(art.offset).unwrap();
+                    let length = usize::try_from(art.length).unwrap();
+                    pictures.push(data[start..start + length].to_vec());
+                    art.offset = 0;
+                }
+                (info, pictures)
+            };
+            assert_eq!(described(&out), described(&data), "{name}");
             assert!(regroup(&out).is_none(), "{name} is regrouped once");
         }
     }
@@ -529,11 +793,12 @@ mod tests {
     #[test]
     fn damage_does_not_panic() {
         let data = fixture("movie_h264_aac.mp4");
-        let (at, moov, _) = locate(data.as_slice(), data.len() as u64, ProbeLimits::default())
+        let (place, _, _) = locate(data.as_slice(), data.len() as u64, ProbeLimits::default())
             .unwrap()
             .unwrap();
-        let start = usize::try_from(at).unwrap() - 8;
-        for position in start..start + moov.len() + 8 {
+        let start = usize::try_from(place.0).unwrap();
+        let end = usize::try_from(place.1).unwrap();
+        for position in start..end {
             for value in [0, 0x7F, 0xFF] {
                 let mut damaged = data.clone();
                 damaged[position] = value;

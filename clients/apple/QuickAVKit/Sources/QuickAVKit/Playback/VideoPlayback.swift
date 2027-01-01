@@ -1,4 +1,7 @@
 import AVFoundation
+#if os(tvOS)
+import AVKit
+#endif
 import Observation
 import os
 
@@ -35,8 +38,8 @@ public final class VideoPlayback {
     /// Where playback is.
     public private(set) var phase = Phase.loading
 
-    /// The stream.
-    @ObservationIgnored private let stream: MediaStream
+    /// The stream; the file, once its segments could not start.
+    @ObservationIgnored private var stream: MediaStream
     /// Where to start, in seconds.
     @ObservationIgnored private let start: Double
     /// Activates the audio session (nothing on the Mac).
@@ -113,6 +116,11 @@ public final class VideoPlayback {
 
         let item = AVPlayerItem(asset: asset)
         prepare(item)
+        #if os(tvOS)
+        if !stream.chapters.isEmpty {
+            item.navigationMarkerGroups = [AVNavigationMarkersGroup(title: nil, timedNavigationMarkers: Chapter.markers(stream.chapters, until: duration))]
+        }
+        #endif
         #if DEBUG
         if let meter, let track = try? await asset.loadTracks(withMediaType: .audio).first {
             meter.attach(to: item, track: track)
@@ -123,6 +131,10 @@ public final class VideoPlayback {
         guard await Self.isReady(item) else {
             guard phase != .stopped, !Task.isCancelled else { return }
             Self.log.error("cannot play: \(String(describing: item.error), privacy: .public)")
+            if let file = stream.fallback {
+                stream = file
+                return await load(at: position)
+            }
             phase = .failed
             return
         }

@@ -90,9 +90,25 @@ public actor APIClient {
         Endpoint("items", String(item), "artwork", query: index == 0 ? [] : [("index", String(index))]).url(base: baseURL)
     }
 
-    /// An item's stream, for playing it or taking pictures from it.
+    /// An item's file, for playing music or taking pictures from a video.
     public func stream(item: Int) -> MediaStream {
         MediaStream(url: streamURL(item: item), unlockToken: unlockToken)
+    }
+
+    /// A video in segments (HTTP Live Streaming), or from the file when those cannot start.
+    public func segments(item: Int) -> MediaStream {
+        var stream = MediaStream(url: Endpoint("items", String(item), "hls", "main.m3u8").url(base: baseURL), unlockToken: unlockToken)
+        stream.file = streamURL(item: item)
+        return stream
+    }
+
+    /// The best stream for watching a video: in segments where the server says so, or else
+    /// the file.
+    public func video(item: Int) async -> MediaStream {
+        guard let detail = try? await self.item(item), detail.hls else { return stream(item: item) }
+        var stream = segments(item: item)
+        stream.chapters = detail.chapters
+        return stream
     }
 
     /// The headers for loading pictures (unlock token).

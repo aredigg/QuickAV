@@ -83,7 +83,7 @@ struct ItemDetailView: View {
         Task {
             playing = PlaybackRequest(
                 item: current,
-                stream: await client.stream(item: item.id),
+                stream: await client.video(item: item.id),
                 start: position,
                 description: detail?.metadata.longDescription ?? detail?.metadata.description
             )

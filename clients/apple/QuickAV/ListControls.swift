@@ -131,7 +131,7 @@ struct WatchedToggle: View {
 func playbackRequest(for item: Item, model: AppModel, from position: Double? = nil) async -> PlaybackRequest? {
     guard let client = model.client else { return nil }
     let start = position ?? (item.state?.watched == true ? 0 : item.state?.positionSeconds ?? 0)
-    return PlaybackRequest(item: item, stream: await client.stream(item: item.id), start: start)
+    return PlaybackRequest(item: item, stream: await client.video(item: item.id), start: start)
 }
 
 extension View {

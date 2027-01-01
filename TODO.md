@@ -762,7 +762,7 @@ Setup steps for a new test machine:
 - The FreeBSD watcher is verified: `watch_os` tests pass on FreeBSD 15.1, and the live
   server on `blackduck` picks up files added to and removed from the ZFS media folder
   within seconds.
-- **The server stood still for minutes** (fixed 2027-01-01, to be installed on `blackduck`).
+- **The server stood still for minutes** (fixed and installed on `blackduck` 2027-01-01).
   Two faults: every read and write shared one database connection behind a mutex, so one
   long read stopped everything; and the channel list for clients without PIN access (DLNA
   always) searched by the index on `locked`, going through all 61 000 items once per

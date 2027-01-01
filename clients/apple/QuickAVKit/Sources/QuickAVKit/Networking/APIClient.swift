@@ -90,8 +90,13 @@ public actor APIClient {
         Endpoint("items", String(item), "artwork", query: index == 0 ? [] : [("index", String(index))]).url(base: baseURL)
     }
 
-    /// The headers a player must send (unlock token), for `AVURLAsset` options.
-    public func playbackHeaders() -> [String: String] {
+    /// An item's stream, for playing it or taking pictures from it.
+    public func stream(item: Int) -> MediaStream {
+        MediaStream(url: streamURL(item: item), unlockToken: unlockToken)
+    }
+
+    /// The headers for loading pictures (unlock token).
+    public func pictureHeaders() -> [String: String] {
         unlockToken.map { ["X-QuickAV-Unlock": $0] } ?? [:]
     }
 

@@ -8,7 +8,7 @@ struct HomeView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// The music player.
-    @Environment(MusicPlayer.self) private var music
+    @Environment(MusicPlayback.self) private var music
     /// The library's selected tab (the music Current tile opens the Current tab).
     @Binding var tab: LibraryTab
     /// The video player, when open from the first tile.

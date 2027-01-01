@@ -9,7 +9,7 @@ struct ItemDetailView: View {
     /// The layout: a column in A, the whole width in B.
     @Environment(\.screenLayout) private var layout
     /// The music player (audio items play there).
-    @Environment(MusicPlayer.self) private var music
+    @Environment(MusicPlayback.self) private var music
     /// The item from the list.
     let item: Item
     /// Start playing (resuming) as soon as the details are loaded (Top Shelf play button).
@@ -83,8 +83,7 @@ struct ItemDetailView: View {
         Task {
             playing = PlaybackRequest(
                 item: current,
-                url: client.streamURL(item: item.id),
-                headers: await client.playbackHeaders(),
+                stream: await client.stream(item: item.id),
                 start: position,
                 description: detail?.metadata.longDescription ?? detail?.metadata.description
             )

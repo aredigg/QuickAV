@@ -131,7 +131,7 @@ struct WatchedToggle: View {
 func playbackRequest(for item: Item, model: AppModel, from position: Double? = nil) async -> PlaybackRequest? {
     guard let client = model.client else { return nil }
     let start = position ?? (item.state?.watched == true ? 0 : item.state?.positionSeconds ?? 0)
-    return PlaybackRequest(item: item, url: client.streamURL(item: item.id), headers: await client.playbackHeaders(), start: start)
+    return PlaybackRequest(item: item, stream: await client.stream(item: item.id), start: start)
 }
 
 extension View {
@@ -189,7 +189,7 @@ struct StreamFrameView: View {
             return
         }
         do {
-            let data = try await FrameGrabber.jpeg(url: client.streamURL(item: item.id), headers: await client.playbackHeaders(), at: position)
+            let data = try await FrameGrabber.jpeg(of: await client.stream(item: item.id), at: position)
             try? store.save(data, server: server, item: item.id, position: position)
             frame = platformImage(data)
             failed = frame == nil
@@ -234,7 +234,7 @@ struct PageBackground: View {
         .ignoresSafeArea()
         .task(id: item) {
             guard let item, let client = model.client else { return }
-            image = await ArtworkCache.shared.image(for: client.backgroundURL(item: item, for: scope), headers: await client.playbackHeaders(), size: .background)
+            image = await ArtworkCache.shared.image(for: client.backgroundURL(item: item, for: scope), headers: await client.pictureHeaders(), size: .background)
         }
     }
 }

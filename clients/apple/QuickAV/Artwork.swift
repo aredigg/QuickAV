@@ -46,7 +46,7 @@ struct ArtworkView: View {
             .clipped()
         .task(id: item) {
             guard let client = model.client else { return }
-            image = await ArtworkCache.shared.image(for: client.artworkURL(item: item), headers: await client.playbackHeaders(), size: size)
+            image = await ArtworkCache.shared.image(for: client.artworkURL(item: item), headers: await client.pictureHeaders(), size: size)
         }
     }
 }

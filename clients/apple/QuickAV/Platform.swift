@@ -3,7 +3,6 @@ import AVFoundation
 import AVKit
 #endif
 import Foundation
-import os
 import QuickAVKit
 #if canImport(UIKit)
 import UIKit
@@ -130,28 +129,6 @@ extension Platform {
         }
         #endif
     }
-}
-
-/// What is about to play, for the audio session's mode.
-enum PlaybackKind {
-    /// A video.
-    case movie
-    /// Music.
-    case music
-}
-
-/// Sets up the audio session for playback and activates it without blocking the main
-/// thread (iOS, tvOS; macOS has no audio session).
-func activatePlaybackAudio(for kind: PlaybackKind) async {
-    #if os(iOS) || os(tvOS)
-    let session = AVAudioSession.sharedInstance()
-    do {
-        try session.setCategory(.playback, mode: kind == .movie ? .moviePlayback : .default)
-        _ = try await session.activate(options: [])
-    } catch {
-        Logger(subsystem: "com.jackalworks.quickav", category: "playback").error("audio session: \(error, privacy: .public)")
-    }
-    #endif
 }
 
 extension View {

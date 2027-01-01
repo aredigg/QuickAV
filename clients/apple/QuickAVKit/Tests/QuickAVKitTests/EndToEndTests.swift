@@ -21,8 +21,8 @@ final class RunningServer: Sendable {
     /// The configuration file.
     private let config: URL
 
-    /// Starts the server with the given fixtures and waits for its ready line.
-    init(fixtures: [String]) async throws {
+    /// Starts the server with the given fixtures and waits until it has found them.
+    init(fixtures: [String], name: String = "E2E") async throws {
         directory = FileManager.default.temporaryDirectory.appending(path: "quickav-e2e-\(UUID().uuidString)")
         media = directory.appending(path: "media")
         try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
@@ -31,13 +31,20 @@ final class RunningServer: Sendable {
         }
         let port = Int.random(in: 20_000..<40_000)
         config = directory.appending(path: "config.json")
-        let json = #"{"name": "E2E", "media": ["\#(media.path)"], "port": \#(port), "database": "\#(directory.path)/db/library.db", "dlna": false}"#
+        let json = #"{"name": "\#(name)", "media": ["\#(media.path)"], "port": \#(port), "database": "\#(directory.path)/db/library.db", "dlna": false}"#
         try Data(json.utf8).write(to: config)
         url = URL(string: "http://127.0.0.1:\(port)")!
         try await start()
+        // The server answers at once and scans in the background.
+        let client = APIClient(baseURL: url)
+        let deadline = ContinuousClock.now + .seconds(20)
+        while try await client.serverInfo().updateId == 0, !fixtures.isEmpty {
+            try #require(ContinuousClock.now < deadline, "the server found no media")
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 
-    /// Starts the server process and waits until it is ready (startup scan included).
+    /// Starts the server process and waits until it answers.
     func start() async throws {
         let process = Process()
         process.executableURL = serverBinary
@@ -59,17 +66,52 @@ final class RunningServer: Sendable {
         #expect(String(decoding: line, as: UTF8.self).contains("ready"))
     }
 
-    /// Stops the server process (the files and database stay).
-    func stop() {
+    /// Runs `quickav-admin` on the server's library, as its owner would.
+    /// `input` is what they would type.
+    func admin(_ arguments: String..., input: String = "") throws {
+        let process = Process()
+        process.executableURL = serverBinary.deletingLastPathComponent().appending(path: "quickav-admin")
+        process.arguments = ["--config", config.path] + arguments
+        process.standardOutput = FileHandle.nullDevice
+        let typed = Pipe()
+        process.standardInput = typed
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        try process.run()
+        try typed.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+        try typed.fileHandleForWriting.close()
+        #expect(exited.wait(timeout: .now() + 10) == .success)
+        #expect(process.terminationStatus == 0, "quickav-admin \(arguments)")
+    }
+
+    /// Stops the server process (the files and database stay) and waits until it has
+    /// stopped, without keeping the caller's thread: a blocked main thread would disturb
+    /// what other tests measure.
+    func stop() async {
+        await withCheckedContinuation { continuation in
+            end { continuation.resume() }
+        }
+    }
+
+    /// Stops the server process in the background, at the end of a test.
+    func discard() { end {} }
+
+    /// Ends the process, then calls `done` on a background thread.
+    private func end(then done: @escaping @Sendable () -> Void) {
         let running = process.withLock { process in
             defer { process = nil }
             return process
         }
-        guard let (process, exited) = running else { return }
-        process.terminate()
-        if exited.wait(timeout: .now() + 10) == .timedOut {
-            kill(process.processIdentifier, SIGKILL)
-            _ = exited.wait(timeout: .now() + 5)
+        // Right away: at the end of the last test nothing may run in the background.
+        running?.0.terminate()
+        DispatchQueue.global().async {
+            if let (process, exited) = running {
+                if exited.wait(timeout: .now() + 10) == .timedOut {
+                    kill(process.processIdentifier, SIGKILL)
+                    _ = exited.wait(timeout: .now() + 5)
+                }
+            }
+            done()
         }
     }
 
@@ -80,8 +122,7 @@ final class RunningServer: Sendable {
 
     /// Stops the server and removes the temporary files.
     deinit {
-        stop()
-        try? FileManager.default.removeItem(at: directory)
+        end { [directory] in try? FileManager.default.removeItem(at: directory) }
     }
 }
 

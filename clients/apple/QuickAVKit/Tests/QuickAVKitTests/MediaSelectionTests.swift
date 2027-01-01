@@ -25,6 +25,7 @@ struct MediaSelectionTests {
 
         // Choosing the Norwegian track is accepted by a player item.
         let norwegian = try #require(audible.options.first { $0.locale?.language.languageCode?.identifier == "nb" })
+        ObservablePlayer.enable()
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.select(norwegian, in: audible)
         #expect(playerItem.currentMediaSelection.selectedMediaOption(in: audible) == norwegian)

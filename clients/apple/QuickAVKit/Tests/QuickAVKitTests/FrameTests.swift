@@ -48,10 +48,10 @@ struct FrameGrabberTests {
     /// A JPEG of the video at the asked position, no larger than asked.
     @Test func grabsAFrameFromTheStream() async throws {
         let server = try await RunningServer(fixtures: ["movie_h264_aac.mp4"])
-        defer { server.stop() }
+        defer { server.discard() }
         let client = APIClient(baseURL: server.url)
         let movie = try #require(try await client.items(in: .movies).first)
-        let jpeg = try await FrameGrabber.jpeg(url: client.streamURL(item: movie.id), headers: await client.playbackHeaders(), at: 1, maxPixelSize: 160)
+        let jpeg = try await FrameGrabber.jpeg(of: await client.stream(item: movie.id), at: 1, maxPixelSize: 160)
         let source = try #require(CGImageSourceCreateWithData(jpeg as CFData, nil))
         #expect(CGImageSourceGetType(source) as String? == "public.jpeg")
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
@@ -62,7 +62,7 @@ struct FrameGrabberTests {
     /// A stream that cannot be read throws rather than returning an empty image.
     @Test func unreadableStreamThrows() async throws {
         await #expect(throws: (any Error).self) {
-            _ = try await FrameGrabber.jpeg(url: URL(string: "http://127.0.0.1:1/none.mp4")!, headers: [:], at: 1)
+            _ = try await FrameGrabber.jpeg(of: MediaStream(url: URL(string: "http://127.0.0.1:1/none.mp4")!), at: 1)
         }
     }
 }

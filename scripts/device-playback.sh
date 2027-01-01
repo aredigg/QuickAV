@@ -23,7 +23,11 @@ printf '{"name": "Playback Test", "media": ["%s/media"], "port": %d, "database":
 (cd "$root/server" && cargo build -q --release -p quickavd)
 "$root/server/target/release/quickavd" --config "$work/config.json" > "$work/server.log" 2>&1 &
 server=$!
-sleep 3
+# The server answers at once and scans in the background: wait for the media.
+for _ in $(seq 100); do
+    curl -s "http://127.0.0.1:$port/api/v1/server" | grep -q '"updateId":[1-9]' && break
+    sleep 0.2
+done
 item="$(curl -s "http://127.0.0.1:$port/api/v1/recent" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')"
 cd "$root/clients/apple"
 status=0

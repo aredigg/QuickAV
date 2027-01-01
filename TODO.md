@@ -19,8 +19,8 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…47) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), and layout B (first version); next: trying it all with real files on devices, then the list of changes |
 
-Tests: 310 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 306 on Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 93
+Tests: 317 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 306 on Alpine 3.25
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 101
 QuickAVKit tests; UI tests on iPhone (17, layout A), iPad held sideways (17, layout B) and
 Apple TV (10) simulators.
 
@@ -770,10 +770,38 @@ Setup steps for a new test machine:
   and the condition is `+locked = 0`. On a copy of `blackduck`'s database on the Mac the
   DLNA channel list went from 23.4 s to about 0.1 s, and small requests beside it from 23 s
   to 2 ms at most. Tests: `concurrency_tests.rs` (two of them failed before).
+- **The server answers at once after a start** (2027-01-01): it opens its port with the
+  library it knows, and the change-detection thread does the startup scan, while watching
+  already runs. Before, `blackduck` refused connections for about 22 s per restart; now for
+  0.4 s, with the scan (26 s) behind it. Importing waits for that scan (a duplicate could
+  look new until then), and stopping ends a scan without keeping any of it. What a scan
+  finds arrives as a `library` event; on a server's very first start the library is empty
+  until then. Tests: `answers_during_the_first_scan`, `stops_during_the_first_scan` (both
+  failed before), `a_stopped_scan_changes_nothing`.
 - Lists with `?playable=only` still decode the description of every item before paging
   (`/recent`: 0.9 s on the Mac with 61 000 items); it no longer holds anyone else up.
 
-### 3.5 Next
+### 3.5 Older Apple interfaces replaced (2027-01-01)
+
+The apps need OS 27, so nothing older is kept where Apple has a successor:
+
+- Streams of locked media: the unlock token goes as a cookie (`AVURLAssetHTTPCookiesKey`)
+  instead of the undocumented header option; the server takes either (`MediaStream`).
+- Lock screen and remote controls: the `NowPlaying` framework (`MediaSession`) instead of
+  `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`. The music player moved into
+  QuickAVKit (`MusicPlayback`) and has tests against a real server. The Mac now gets
+  artwork there too. Simulators do not show Now Playing at all: check on a device.
+- Finding servers: `NetworkBrowser` and `NetworkConnection`. Found on the way, and older
+  than this change: on a Mac on cable and Wi-Fi at once, connecting to a found server could
+  fail, because the system stayed with a network where the server is heard but not
+  reachable. All networks it was found on are now tried at once.
+- Players are followed with Swift's Observation (`ObservablePlayer`), and audio
+  interruptions with typed messages. Notifications without a typed form stay as they are.
+- Kept: `MPVolumeView` (the only system volume slider, not deprecated), and the
+  completion-handler form in the Top Shelf extension, since TVServices' content types are
+  not `Sendable` (tried again with SDK 27.3: the `async` form does not compile).
+
+### 3.6 Next
 
 1. Phase 3: Apple TV device check (user), macOS UI tests when convenient.
 2. Phase 5: soak test result; macOS system service and QuickAV Server.app tried by the

@@ -97,7 +97,8 @@ struct APIClientTests {
         let granted = try await client.unlock(pin: "2468")
         #expect(granted.token == "granted")
         #expect(await client.currentUnlockToken == "granted")
-        #expect(await client.playbackHeaders() == ["X-QuickAV-Unlock": "granted"])
+        #expect(await client.pictureHeaders() == ["X-QuickAV-Unlock": "granted"])
+        #expect(await client.stream(item: 7).cookies.map(\.value) == ["granted"])
         _ = try await client.serverInfo()
         #expect(StubProtocol.seen(host: host).last?.value(forHTTPHeaderField: "X-QuickAV-Unlock") == "granted")
     }

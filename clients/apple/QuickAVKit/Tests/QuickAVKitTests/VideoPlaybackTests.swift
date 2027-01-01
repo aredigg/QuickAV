@@ -21,7 +21,7 @@ struct VideoPlaybackTests {
     private func playback(_ server: RunningServer, start: Double = 0, prepare: @escaping @MainActor (AVPlayerItem) -> Void = { _ in }, screenReady: @escaping @MainActor () async -> Void = {}) async throws -> VideoPlayback {
         let client = APIClient(baseURL: server.url)
         let clip = try #require(try await client.items(in: .standalone).first)
-        let playback = VideoPlayback(url: client.streamURL(item: clip.id), headers: await client.playbackHeaders(), start: start, prepare: prepare, screenReady: screenReady)
+        let playback = VideoPlayback(stream: await client.stream(item: clip.id), start: start, prepare: prepare, screenReady: screenReady)
         return playback
     }
 
@@ -29,7 +29,7 @@ struct VideoPlaybackTests {
     /// sound comes up from silence.
     @Test func startsAtTheSavedPositionAndFadesIn() async throws {
         let server = try await RunningServer(fixtures: ["playback_12s.mp4"])
-        defer { server.stop() }
+        defer { server.discard() }
         /// What the player was doing when the screen became ready.
         @MainActor final class Seen { var playback: VideoPlayback?; var position = -1.0; var rate: Float = -1 }
         let seen = Seen()
@@ -56,7 +56,7 @@ struct VideoPlaybackTests {
     /// player closes.
     @Test func soundLastsToTheEndAndTheEndIsReported() async throws {
         let server = try await RunningServer(fixtures: ["playback_12s.mp4"])
-        defer { server.stop() }
+        defer { server.discard() }
         let playback = try await playback(server)
         let meter = SoundMeter()
         playback.meter = meter
@@ -85,7 +85,7 @@ struct VideoPlaybackTests {
     /// the second starts, so they are never heard together and nothing is left behind.
     @Test func theNextVideoWaitsForThePreviousOne() async throws {
         let server = try await RunningServer(fixtures: ["playback_12s.mp4"])
-        defer { server.stop() }
+        defer { server.discard() }
         let first = try await playback(server), second = try await playback(server, start: 3)
         first.begin()
         try await wait("the first plays") { first.player.volume == 1 && first.player.currentTime().seconds > 1 }
@@ -106,7 +106,7 @@ struct VideoPlaybackTests {
     /// Going back during the fade before the end brings the sound back.
     @Test func goingBackNearTheEndBringsTheSoundBack() async throws {
         let server = try await RunningServer(fixtures: ["playback_12s.mp4"])
-        defer { server.stop() }
+        defer { server.discard() }
         let playback = try await playback(server, start: 10)
         playback.begin()
         try await wait("fading out") { playback.player.currentTime().seconds > 11.3 && playback.player.volume < 0.8 }
@@ -120,7 +120,7 @@ struct VideoPlaybackTests {
     /// Closing while the video still loads never starts it.
     @Test func closingWhileLoadingNeverPlays() async throws {
         let server = try await RunningServer(fixtures: ["playback_12s.mp4"])
-        defer { server.stop() }
+        defer { server.discard() }
         let playback = try await playback(server) { _ in } screenReady: { try? await Task.sleep(for: .milliseconds(500)) }
         playback.begin()
         try await wait("loading") { playback.player.currentItem != nil }
@@ -133,10 +133,37 @@ struct VideoPlaybackTests {
 
     /// A stream that cannot be played is reported, not waited for forever.
     @Test func unplayableStreamsFail() async throws {
-        let playback = VideoPlayback(url: URL(string: "http://127.0.0.1:9/none")!, headers: [:])
+        let playback = VideoPlayback(stream: MediaStream(url: URL(string: "http://127.0.0.1:9/none")!))
         playback.begin()
         try await wait("fails") { playback.phase == .failed }
         playback.stop()
+        await VideoPlayback.settle()
+    }
+
+    /// Locked media plays, and gives its picture, only with the unlock token; whether the
+    /// server is known by its address or its name.
+    @Test(arguments: ["127.0.0.1", "localhost"]) func lockedVideosPlayWhenUnlocked(host: String) async throws {
+        let server = try await RunningServer(fixtures: ["playback_12s.mp4"])
+        defer { server.discard() }
+        try server.admin("lock", "add", server.media.path)
+        try server.admin("pin", "set", input: "2468\n2468\n")
+        let client = APIClient(baseURL: try #require(URL(string: "http://\(host):\(server.url.port ?? 0)")))
+        #expect(try await client.items(in: .standalone).isEmpty)
+        _ = try await client.unlock(pin: "2468")
+        let clip = try #require(try await client.items(in: .standalone).first)
+
+        let stream = await client.stream(item: clip.id)
+        let playback = VideoPlayback(stream: stream)
+        playback.begin()
+        try await wait("plays") { playback.phase == .started && playback.player.currentTime().seconds > 0.5 }
+        playback.stop()
+        await VideoPlayback.settle()
+        #expect(try await FrameGrabber.jpeg(of: stream, at: 1).isEmpty == false)
+
+        let locked = VideoPlayback(stream: MediaStream(url: stream.url))
+        locked.begin()
+        try await wait("stays locked") { locked.phase == .failed }
+        locked.stop()
         await VideoPlayback.settle()
     }
 }

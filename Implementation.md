@@ -157,7 +157,7 @@ ApusDLNA (`aredigg/ApusDLNA`) is the structural template. Mapping:
 | ApusDLNA (Swift) | QuickAV server (Rust) | Notes |
 |---|---|---|
 | `ApusSrv` library + `ApusDLNA` executable | `quickav-*` library crates + `quickavd` binary | Library is reusable and fully tested; binary is a thin composition root. |
-| `MediaServer` actor (lifecycle: start → scan → bind → announce → ready) | `quickav-server::MediaServer` | Same lifecycle and same *fail-hard on startup* policy (no interface / port in use / multicast join fails → error, not silent degradation). |
+| `MediaServer` actor (lifecycle: start → scan → bind → announce → ready) | `quickav-server::MediaServer` | The scan runs after everything else, in the background, so the server always answers; same *fail-hard on startup* policy (no interface / port in use / multicast join fails → error, not silent degradation). |
 | `HTTP/` (`Server`, `Request`, `Response`, `Interface`) | `quickav-http` (own HTTP/1.1 on tokio) | Keep-alive, `HEAD`, ranges, `Connection: close` honored, header cap. |
 | `Concurrency/DataChannel` (bounded, backpressured pipe) | Bounded streaming bodies (tokio bounded channels feeding our own response writer) | Same invariant: a slow client throttles the file reader; nothing buffers without bound, nothing drops. Memory-bound test carried over. |
 | `Concurrency/AsyncSemaphore` | `tokio::sync::Semaphore` | Used for probe concurrency cap (Apus used 8). |
@@ -444,10 +444,10 @@ Client                                   Server
 
 Pure Swift (decided). Swift 6.4 strict concurrency, macOS / iOS / iPadOS / tvOS 27.
 
-- **`QuickAVKit`** (SwiftPM): `ServerDiscovery` (Bonjour `NWBrowser` + manual address),
+- **`QuickAVKit`** (SwiftPM): `ServerDiscovery` (Bonjour `NetworkBrowser` + manual address),
   `APIClient` (async/await, `Codable` models tested against `protocol/fixtures`),
   `EventStream` (SSE), `CapabilityProbe`, `PlaybackController` (AVPlayer/AVKit),
-  `MusicPlayer` (queue), `Library` model (observable).
+  `MusicPlayback` (queue, Now Playing), `Library` model (observable).
 - **App**: multiplatform SwiftUI (macOS, iOS/iPadOS, tvOS). Its screens, layouts and the
   v1 feature list (Q-APPLE-4) are in [`Design.md`](Design.md).
 - Tests: swift-testing, structure mirroring ApusDLNA (one file per area), `URLProtocol` stubs,

@@ -19,7 +19,7 @@ struct LifecycleTests {
                 if case .hello = event, !restarted {
                     restarted = true
                     // The server goes away; a file is added; it comes back.
-                    server.stop()
+                    await server.stop()
                     try? FileManager.default.copyItem(at: RunningServer.fixtureFile("music_alac.m4a"), to: server.media.appending(path: "music_alac.m4a"))
                     try? await server.start()
                 } else if restarted, case .item(_, _, "added") = event {
@@ -52,7 +52,7 @@ struct LifecycleTests {
         let version = model.libraryVersion
 
         model.suspend()
-        server.stop()
+        await server.stop()
         try FileManager.default.copyItem(at: RunningServer.fixtureFile("music_alac.m4a"), to: server.media.appending(path: "music_alac.m4a"))
         try await server.start()
         // Another device saves a position.
@@ -85,7 +85,7 @@ struct LifecycleTests {
         #expect(model.categories.first { $0.id == "movies" }?.count == 1)
 
         model.suspend()
-        server.stop()
+        await server.stop()
         try await server.start()
         await model.resume()
         #expect(!model.isUnlocked)

@@ -19,7 +19,7 @@ final class AppAudio {
     }
 
     /// The music player, once the library has made it.
-    @ObservationIgnored weak var music: MusicPlayer?
+    @ObservationIgnored weak var music: MusicPlayback?
 }
 
 /// The buttons at the top right of every library screen (Design.md §3.2): PIN unlock (only
@@ -139,7 +139,7 @@ struct CurrentView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// The music player.
-    @Environment(MusicPlayer.self) private var music
+    @Environment(MusicPlayback.self) private var music
     /// The item that was the last one when the tab was chosen: only that one starts by itself.
     /// When it has played to its end, or another video is played, a different item becomes the
     /// last one; its page shows without playing.

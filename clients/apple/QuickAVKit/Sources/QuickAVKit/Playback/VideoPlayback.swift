@@ -31,14 +31,12 @@ public final class VideoPlayback {
     public static let closingFade = 0.3
 
     /// The player.
-    public let player = AVPlayer()
+    public let player = ObservablePlayer.make()
     /// Where playback is.
     public private(set) var phase = Phase.loading
 
     /// The stream.
-    @ObservationIgnored private let url: URL
-    /// HTTP headers for the stream.
-    @ObservationIgnored private let headers: [String: String]
+    @ObservationIgnored private let stream: MediaStream
     /// Where to start, in seconds.
     @ObservationIgnored private let start: Double
     /// Activates the audio session (nothing on the Mac).
@@ -57,10 +55,12 @@ public final class VideoPlayback {
     @ObservationIgnored private var fading: Task<Void, Never>?
     /// Notification and time observers of the current item.
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
+    /// Observers of the audio session's messages.
+    @ObservationIgnored private var messages: [NotificationCenter.ObservationToken] = []
     /// The observer that starts the fade before the end.
     @ObservationIgnored private var endFadeObserver: Any?
     /// Follows the player's play/pause/waiting state for the log.
-    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var following: Task<Void, Never>?
     /// The last stopped video, fading out.
     private static var leaving: Task<Void, Never>?
     /// The playback log (Console: subsystem `com.jackalworks.quickav`, category `playback`).
@@ -68,25 +68,27 @@ public final class VideoPlayback {
 
     /// Prepares playback of a stream from `start` seconds.
     public init(
-        url: URL,
-        headers: [String: String],
+        stream: MediaStream,
         start: Double = 0,
         activateAudio: @escaping @MainActor () async -> Void = {},
         prepare: @escaping @MainActor (AVPlayerItem) -> Void = { _ in },
         screenReady: @escaping @MainActor () async -> Void = {}
     ) {
-        self.url = url
-        self.headers = headers
+        self.stream = stream
         self.start = start
         self.activateAudio = activateAudio
         self.prepare = prepare
         self.screenReady = screenReady
         player.volume = 0
-        statusObservation = player.observe(\.timeControlStatus) { player, _ in
-            let reason = player.reasonForWaitingToPlay?.rawValue ?? "-"
-            Self.log.info("player status \(player.timeControlStatus.rawValue), waiting: \(reason, privacy: .public)")
+        following = Task { [player] in
+            for await (status, waiting) in Observations({ (player.timeControlStatus, player.reasonForWaitingToPlay) }) {
+                Self.log.info("player status \(status.rawValue), waiting: \(waiting?.rawValue ?? "-", privacy: .public)")
+            }
         }
     }
+
+    /// Stops following the player.
+    isolated deinit { following?.cancel() }
 
     /// Loads the video and starts it.
     public func begin() {
@@ -102,7 +104,7 @@ public final class VideoPlayback {
     /// Everything that must be ready before the first frame moves, in order.
     private func load(at position: Double) async {
         await Self.leaving?.value
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let asset = stream.asset()
         // AVKit reads the metadata at once and expects it loaded.
         _ = try? await asset.load(.commonMetadata, .metadata)
         let duration = (try? await asset.load(.duration).seconds) ?? 0
@@ -137,10 +139,7 @@ public final class VideoPlayback {
 
     /// Waits until an item can play; `false` when it cannot, or when the start is cancelled.
     private static func isReady(_ item: AVPlayerItem) async -> Bool {
-        let (statuses, continuation) = AsyncStream.makeStream(of: AVPlayerItem.Status.self)
-        let observation = item.observe(\.status, options: [.initial, .new]) { item, _ in continuation.yield(item.status) }
-        defer { observation.invalidate() }
-        for await status in statuses where status != .unknown { return status == .readyToPlay }
+        for await status in Observations({ item.status }) where status != .unknown { return status == .readyToPlay }
         return false
     }
 
@@ -171,15 +170,13 @@ public final class VideoPlayback {
             let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue).joined(separator: ",")
             Self.log.notice("audio route changed, reason \(reason), now \(outputs, privacy: .public)")
         })
-        observers.append(center.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: .main) { note in
-            let context = note.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext
-            Self.log.notice("audio session inactive, source \(context?.source.rawValue ?? 0), interruption \(context?.interruptionContext.map { Int($0.reason.rawValue) } ?? -1)")
+        let session = AVAudioSession.sharedInstance()
+        messages.append(center.addObserver(of: session, for: .didBecomeInactive) { message in
+            Self.log.notice("audio session inactive: \(String(describing: message.deactivationResult), privacy: .public)")
         })
-        observers.append(center.addObserver(forName: AVAudioSession.resumptionRecommendationNotification, object: nil, queue: .main) { [weak self] note in
-            let context = note.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext
-            Self.log.notice("audio may resume: \(context?.recommendation == .shouldResume)")
-            guard context?.recommendation == .shouldResume else { return }
-            MainActor.assumeIsolated { self?.resumeAfterInterruption() }
+        messages.append(center.addObserver(of: session, for: .resumptionRecommendation) { [weak self] message in
+            Self.log.notice("audio may resume: \(String(describing: message.recommendation), privacy: .public)")
+            if case .shouldResume = message.recommendation { self?.resumeAfterInterruption() }
         })
         #endif
     }
@@ -267,6 +264,8 @@ public final class VideoPlayback {
     private func removeObservers() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        messages.forEach(NotificationCenter.default.removeObserver)
+        messages = []
         if let endFadeObserver { player.removeTimeObserver(endFadeObserver) }
         endFadeObserver = nil
     }

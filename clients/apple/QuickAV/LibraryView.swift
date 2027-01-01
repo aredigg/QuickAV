@@ -31,7 +31,7 @@ struct LibraryView: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// The music player, shared by all tabs.
-    @State private var music = MusicPlayer()
+    @State private var music = MusicPlayback()
     /// The search text, kept here so it survives switching tabs.
     @State private var searchText = ""
     /// The item opened from a link, if any.

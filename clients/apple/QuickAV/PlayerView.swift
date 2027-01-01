@@ -3,15 +3,12 @@ import AVKit
 import QuickAVKit
 import SwiftUI
 
-/// What to play: the item, its stream URL, the headers the server needs (unlock token) and
-/// where to start.
+/// What to play: the item, its stream and where to start.
 struct PlaybackRequest: Identifiable {
     /// The item.
     let item: Item
-    /// The stream URL.
-    let url: URL
-    /// HTTP headers for the stream.
-    let headers: [String: String]
+    /// The stream.
+    let stream: MediaStream
     /// Start position in seconds.
     let start: Double
     /// The description, for the player's info panel.
@@ -19,11 +16,6 @@ struct PlaybackRequest: Identifiable {
 
     /// `Identifiable` conformance: the item ID.
     var id: Int { item.id }
-}
-
-/// Creates a player item that sends the server headers (unlock token) with every request.
-func playerItem(url: URL, headers: [String: String]) -> AVPlayerItem {
-    AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
 }
 
 /// Plays an item for the current profile: saves progress every 10 seconds, when closed and
@@ -55,8 +47,7 @@ final class PlaybackController {
         self.request = request
         self.model = model
         playback = VideoPlayback(
-            url: request.url,
-            headers: request.headers,
+            stream: request.stream,
             start: request.start,
             activateAudio: { await activatePlaybackAudio(for: .movie) },
             prepare: { item in
@@ -101,9 +92,9 @@ final class PlaybackController {
     }
 
     /// The item's artwork as the server sends it; `nil` without one.
-    private nonisolated static func artwork(of item: Int, client: APIClient?, headers: [String: String]) async -> Data? {
+    private nonisolated static func artwork(of item: Int, client: APIClient?) async -> Data? {
         guard let client else { return nil }
-        return await ArtworkCache.download(client.artworkURL(item: item), headers: headers)
+        return await ArtworkCache.download(client.artworkURL(item: item), headers: await client.pictureHeaders())
     }
     #endif
 
@@ -117,7 +108,7 @@ final class PlaybackController {
         playback.begin()
         #if os(iOS) || os(tvOS)
         Task {
-            guard let artwork = await Self.artwork(of: item.id, client: model.client, headers: request.headers) else { return }
+            guard let artwork = await Self.artwork(of: item.id, client: model.client) else { return }
             // The item is there once playback started.
             while playback.phase == .loading { try? await Task.sleep(for: .milliseconds(200)) }
             player.currentItem?.externalMetadata = Self.infoPanel(for: request, artwork: artwork)

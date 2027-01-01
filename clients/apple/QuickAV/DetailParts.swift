@@ -131,7 +131,7 @@ struct DetailArtwork: View {
         .accessibilityHidden(true)
         .task(id: item.id) {
             guard let client = model.client else { return }
-            image = await ArtworkCache.shared.image(for: client.artworkURL(item: item.id), headers: await client.playbackHeaders(), size: .large)
+            image = await ArtworkCache.shared.image(for: client.artworkURL(item: item.id), headers: await client.pictureHeaders(), size: .large)
         }
     }
 }

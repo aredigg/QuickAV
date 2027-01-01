@@ -62,9 +62,8 @@ public enum FrameGrabber {
 
     /// A JPEG of the video at `seconds` (the nearest frame within two seconds), scaled to
     /// fit `maxPixelSize` on its longer side, with the track's rotation applied.
-    public static func jpeg(url: URL, headers: [String: String], at seconds: Double, maxPixelSize: Int = 1280) async throws -> Data {
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
-        let generator = AVAssetImageGenerator(asset: asset)
+    public static func jpeg(of stream: MediaStream, at seconds: Double, maxPixelSize: Int = 1280) async throws -> Data {
+        let generator = AVAssetImageGenerator(asset: stream.asset())
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
         let tolerance = CMTime(seconds: 2, preferredTimescale: 600)

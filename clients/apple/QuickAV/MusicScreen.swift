@@ -29,7 +29,7 @@ struct MusicScreen: View {
     /// The shared app state.
     @Environment(AppModel.self) private var model
     /// The music player.
-    @Environment(MusicPlayer.self) private var player
+    @Environment(MusicPlayback.self) private var player
     /// The layout (Design.md §5.9.1, §5.9.2).
     @Environment(\.screenLayout) private var layout
     /// The album artist.
@@ -185,7 +185,7 @@ struct MusicScreen: View {
 /// then shuffle, repeat, info and the track list; the volume below.
 struct MusicControls: View {
     /// The music player.
-    @Environment(MusicPlayer.self) private var player
+    @Environment(MusicPlayback.self) private var player
     /// Whether this screen's album is the one playing.
     let playingHere: Bool
     /// The length of the track shown (the playing one when this album plays), in seconds.

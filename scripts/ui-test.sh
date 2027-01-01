@@ -41,7 +41,11 @@ printf '{"name": "UI Test", "media": ["%s/media"], "port": %d, "database": "%s/d
     "$work" "$port" "$work" > "$work/config.json"
 "$root/server/target/debug/quickavd" --config "$work/config.json" > "$work/server.log" 2>&1 &
 server=$!
-sleep 1
+# The server answers at once and scans in the background: wait for the media.
+for _ in $(seq 100); do
+    curl -s "http://127.0.0.1:$port/api/v1/server" | grep -q '"updateId":[1-9]' && break
+    sleep 0.2
+done
 
 # The Top Shelf test finds QuickAV on the Apple TV home screen by position: second, after
 # Settings. New apps go to the end of the row, so the test runner is removed first and

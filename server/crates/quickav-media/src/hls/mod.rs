@@ -40,12 +40,48 @@ const SEGMENT_SECONDS: i64 = 6;
 /// The length of a subtitle segment, in milliseconds.
 const TEXT_SEGMENT: u64 = 60_000;
 
-/// Videos from this length on are streamed this way, in seconds: their index gets too large.
-const LONG_SECONDS: u64 = 3 * 60 * 60;
+/// How long and heavy a video is, or from where on videos are streamed in segments.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SegmentLimits {
+    /// Length in seconds.
+    pub seconds: u64,
+    /// Bits per second of the picture.
+    pub bitrate: u64,
+}
 
-/// Videos from this bitrate on are streamed this way, in bits per second: from a file,
-/// Apple's player fetches them in pieces too small to keep up.
-const HEAVY_BITRATE: u64 = 25_000_000;
+impl Default for SegmentLimits {
+    /// Where Apple's players struggle with the file itself, also on the best network: from
+    /// three hours the index gets too large for them, and from 25 Mbit/s they fetch the file
+    /// in pieces too small to keep up.
+    fn default() -> Self {
+        Self {
+            seconds: 3 * 60 * 60,
+            bitrate: 25_000_000,
+        }
+    }
+}
+
+impl SegmentLimits {
+    /// The length and bitrate of a video; zero where unknown.
+    #[must_use]
+    pub fn of(info: &MediaInfo) -> Self {
+        Self {
+            seconds: info.duration.map_or(0, |duration| duration.as_secs()),
+            bitrate: info
+                .video_tracks()
+                .filter_map(|video| video.average_bitrate)
+                .map(u64::from)
+                .sum(),
+        }
+    }
+
+    /// Whether a video is as long or as heavy as these limits.
+    #[must_use]
+    pub fn reached_by(&self, info: &MediaInfo) -> bool {
+        let size = Self::of(info);
+        size.seconds >= self.seconds || size.bitrate >= self.bitrate
+    }
+}
 
 /// Most subtitles read from one track.
 const MAX_CUES: u32 = 1_000_000;
@@ -198,21 +234,6 @@ impl Segmented {
                     SubtitleFormat::Tx3g | SubtitleFormat::WebVtt
                 ),
             })
-    }
-
-    /// Whether a file should be streamed this way: it [suits](Self::suits), and is so long or
-    /// so heavy that Apple's players struggle with the file itself.
-    #[must_use]
-    pub fn helps(info: &MediaInfo) -> bool {
-        let long = info
-            .duration
-            .is_some_and(|duration| duration.as_secs() >= LONG_SECONDS);
-        let bitrate: u64 = info
-            .video_tracks()
-            .filter_map(|video| video.average_bitrate)
-            .map(u64::from)
-            .sum();
-        (long || bitrate >= HEAVY_BITRATE) && Self::suits(info)
     }
 
     /// Cuts a file into segments, or `None` when that cannot be done exactly: it does not

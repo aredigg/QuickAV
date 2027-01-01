@@ -19,8 +19,8 @@ phase table is updated whenever a phase (or a part of one) is completed.
 | 5 | Packaging (rc.d, OpenRC), docs, soak | **Nearly done** — install, packages, macOS app, README risks, release checklist, soak passed; open: macOS service and app tried by the user (§1.17) |
 | UX | UI/UX rework of the apps ([`Design.md`](Design.md), Q-UX-1…47) | **In progress** — design written and answered; server steps 1–8 done (§1.18); apps steps 1–7 done (QuickAVKit models, app shell, server and profile screens, Home, category screens, detail page, music screen; §1.19), and layout B (first version); next: trying it all with real files on devices, then the list of changes |
 
-Tests: 337 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 306 on Alpine 3.25
-(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 109
+Tests: 343 server tests green on macOS (arm64) and FreeBSD 15.1 (amd64), 306 on Alpine 3.25
+(aarch64, now at `dev@192.168.64.19`; UTM hands out a new address now and then); 114
 QuickAVKit tests; UI tests on iPhone (18, layout A), iPad held sideways (18, layout B) and
 Apple TV (10) simulators.
 
@@ -803,6 +803,12 @@ Setup steps for a new test machine:
 - Tests: server `hls/tests.rs` (every sample, time and playlist), `streams_in_segments`,
   `segments_only_where_they_help`; apps `SegmentTests` (pictures and sound across segments
   and jumps, sound to the millisecond, languages, subtitles, lock, fallback, three hours).
+- Devices learn when to use segments (Q-API-11; `quickav-library/src/playback.rs`, schema 9,
+  `VideoPlayback.stalled`). Checked on the Apple TV with a relay that choked a 16 Mbit/s video
+  to 5 Mbit/s: it went on in segments at the same place and had 50 s buffered soon after the
+  connection was back (16 s from the file before). Tests: `playback.rs`,
+  `devices_learn_from_trouble`, `StallTests`. An older server cannot open a schema 9 database.
+  Installed on `blackduck` 2027-01-01 18:44 UTC (schema 8 backup `quickav-backup-2027-01-01f`).
 - Lists with `?playable=only` still decode the description of every item before paging
   (`/recent`: 0.9 s on the Mac with 61 000 items); it no longer holds anyone else up.
 

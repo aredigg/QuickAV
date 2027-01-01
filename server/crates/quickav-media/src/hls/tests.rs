@@ -4,7 +4,7 @@ use std::path::Path;
 
 use quickav_core::{AudioCodec, DolbyVisionConfig, FourCc, MediaInfo, TrackKind};
 
-use super::{Segmented, TEXT_SEGMENT};
+use super::{SegmentLimits, Segmented, TEXT_SEGMENT};
 use crate::atom::{Atom, Atoms, find};
 use crate::probe::{Probe, ProbeLimits};
 use crate::sample_table::SampleTable;
@@ -559,7 +559,7 @@ fn others_do_not_suit() {
 
 /// Only very long and very heavy videos need this.
 #[test]
-fn helps_long_and_heavy_videos() {
+fn limits_are_long_and_heavy_videos() {
     let info = cut(&fixture("playback_12s.mp4")).0;
     let helps = |hours: u64, bitrate: u32| {
         let mut info = info.clone();
@@ -569,7 +569,7 @@ fn helps_long_and_heavy_videos() {
                 video.average_bitrate = Some(bitrate);
             }
         }
-        Segmented::helps(&info)
+        SegmentLimits::default().reached_by(&info)
     };
     assert!(!helps(2, 8_000_000));
     assert!(helps(3, 200_000), "a long course");

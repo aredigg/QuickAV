@@ -184,6 +184,8 @@ components:
             name: {type: string}
             platform: {type: string}
             appVersion: {type: string}
+            device: {type: string, maxLength: 64, description: "A random ID the app keeps, so that what is learnt about playing on this device is found again."}
+            network: {type: string, enum: [wired, wifi, mobile, other], default: other, description: Register again when it changes.}
         capabilities: {$ref: "#/components/schemas/Capabilities"}
     State:
       type: object
@@ -335,7 +337,8 @@ components:
           required: [size, tracks, chapters, metadata, artwork, tags]
           properties:
             size: {type: integer}
-            hls: {type: boolean, description: "Play it in segments (`/items/{id}/hls/main.m3u8`): it is three hours or longer, or 25 Mbit/s or more. Left out when false."}
+            hls: {type: boolean, description: "Play it in segments (`/items/{id}/hls/main.m3u8`): it is beyond the device's limits (`segmentsFrom`), or stalled there on two days. Left out when false."}
+            hlsPossible: {type: boolean, description: "It can be played in segments, should the file not play smoothly. Left out when false."}
             tracks: {type: array, items: {$ref: "#/components/schemas/Track"}}
             chapters:
               type: array
@@ -454,6 +457,15 @@ paths:
                 properties:
                   session: {type: string}
                   idleExpirySeconds: {type: integer}
+                  segmentsFrom:
+                    type: object
+                    description: >-
+                      From which length or bitrate on this device, on this network, gets
+                      videos in segments: 3 hours and 25 Mbit/s, or less where at least three
+                      lighter videos stalled on at least two of the last 30 days.
+                    properties:
+                      seconds: {type: integer}
+                      bitrate: {type: integer}
         "400": {$ref: "#/components/responses/Error"}
   /sessions/{token}:
     delete:
@@ -730,6 +742,25 @@ paths:
         - {name: for, in: query, schema: {type: string, enum: [item, show, channel, album, artist], default: item}}
       responses:
         "200": {description: The image (image/jpeg or image/webp)}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /items/{id}/playback:
+    post:
+      summary: Report how an item played on the session's device (after playing, and when it stalled).
+      parameters: [{$ref: "#/components/parameters/ItemId"}, {$ref: "#/components/parameters/Session"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seconds, stalls, segments]
+              properties:
+                seconds: {type: integer, description: Seconds played.}
+                stalls: {type: integer, description: How often it stopped to wait for data.}
+                segments: {type: boolean, description: Played in segments rather than from the file.}
+      responses:
+        "204": {description: Done}
         "400": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
   /items/{id}/hidden:

@@ -7,23 +7,24 @@ use quickav_core::{Category, ClientCapabilities, build_info};
 use quickav_http::{Body, Method, Request, Response, Source, Status, percent_decode, range};
 use quickav_library::{
     Access, BackgroundScope, ItemId, ItemSummary, Library, LibraryError, ListOptions, Page,
-    ProfileId, Sort, StateUpdate,
+    Playback, ProfileId, Sort, StateUpdate,
 };
-use quickav_media::{Probe, Regrouped, Segmented};
+use quickav_media::{Probe, Regrouped, SegmentLimits, Segmented};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::dto::{
     AlbumEntry, CategoryEntry, ChangeEntry, CodecList, ErrorBody, FilterChoicesEntry, GroupEntry,
-    HiddenChange, ItemDetail, ItemEntry, NewProfile, PinEntry, ProfileChange, ProfileEntry,
-    ServerInfo, SessionCreated, SessionRequest, StateChange, StateEntry, Unlocked, WatchedChange,
+    HiddenChange, ItemDetail, ItemEntry, NewProfile, PinEntry, PlaybackReport, ProfileChange,
+    ProfileEntry, SegmentsFrom, ServerInfo, SessionCreated, SessionRequest, StateChange,
+    StateEntry, Unlocked, WatchedChange,
 };
 use crate::events::{Event, EventHub, sse_message};
 use crate::guard::{HostPolicy, is_json_write};
 use crate::hls;
 use crate::layouts::Layouts;
-use crate::session::SessionStore;
+use crate::session::{ClientInfo, Session, SessionStore};
 use crate::unlock::{UNLOCK_DURATION, UnlockStore};
 
 /// The API version served under `/api/v1`.
@@ -221,6 +222,17 @@ fn number<T: std::str::FromStr>(segment: &str, what: &str) -> Result<T, ApiError
     segment.parse().map_err(|_| ApiError::not_found(what))
 }
 
+/// From where on a client gets videos in segments; the usual limits when it gave no ID.
+fn segment_limits(
+    library: &Library,
+    client: &ClientInfo,
+) -> quickav_library::Result<SegmentLimits> {
+    client.place().map_or_else(
+        || Ok(SegmentLimits::default()),
+        |place| library.segment_limits(place),
+    )
+}
+
 /// Answers with content of `size` bytes, or the part of it the request asks for. `body` gives
 /// the bytes from an offset with a length.
 fn ranged(
@@ -350,11 +362,20 @@ impl Api {
     ///
     /// 404 `unknown_session` when a token is sent but unknown (the client re-registers).
     fn capabilities(&self, request: &Request) -> Result<Option<ClientCapabilities>, ApiError> {
+        Ok(self.session(request)?.map(|session| session.capabilities))
+    }
+
+    /// The session named in the request, if any.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`capabilities`](Self::capabilities).
+    fn session(&self, request: &Request) -> Result<Option<Session>, ApiError> {
         let Some(token) = request.headers.get(SESSION_HEADER) else {
             return Ok(None);
         };
         match self.sessions.get(token) {
-            Some(session) => Ok(Some(session.capabilities)),
+            Some(session) => Ok(Some(session)),
             None => Err(ApiError::new(
                 Status::NOT_FOUND,
                 "unknown_session",
@@ -403,7 +424,7 @@ impl Api {
                     },
                 ))
             }
-            (Method::Post, ["sessions"]) => self.create_session(request),
+            (Method::Post, ["sessions"]) => self.create_session(request).await,
             (Method::Delete, ["sessions", token]) => {
                 if self.sessions.remove(token) {
                     Ok(Response::new(Status::NO_CONTENT))
@@ -626,6 +647,10 @@ impl Api {
             }
             (_, ["items", id, "background"]) if get => {
                 self.background(request, ItemId(number(id, "item")?), access)
+                    .await
+            }
+            (Method::Post, ["items", id, "playback"]) => {
+                self.add_playback(request, ItemId(number(id, "item")?), access)
                     .await
             }
             (Method::Put, ["items", id, "hidden"]) => {
@@ -901,9 +926,43 @@ impl Api {
         ))
     }
 
-    /// `POST /api/v1/sessions`.
-    fn create_session(&self, request: &Request) -> ApiResult {
+    /// `POST /api/v1/items/{id}/playback`: remembers how an item played on this device.
+    async fn add_playback(&self, request: &Request, id: ItemId, access: Access) -> ApiResult {
+        let report = body::<PlaybackReport>(request)?;
+        let client = self.session(request)?.map(|session| session.client);
+        let found = self
+            .blocking(move |library| {
+                let Some(item) = library.item(id, access)? else {
+                    return Ok(false);
+                };
+                if let Some(place) = client.as_ref().and_then(ClientInfo::place) {
+                    let playback = Playback {
+                        item: id,
+                        size: SegmentLimits::of(&item.info),
+                        seconds: report.seconds,
+                        stalls: report.stalls,
+                        segments: report.segments,
+                    };
+                    library.add_playback(place, &playback)?;
+                }
+                Ok(true)
+            })
+            .await?;
+        if found {
+            Ok(Response::new(Status::NO_CONTENT))
+        } else {
+            Err(ApiError::not_found("item"))
+        }
+    }
+
+    /// `POST /api/v1/sessions`: the handshake. The client says what it can play and where it
+    /// is, and learns from where on it gets videos in segments there.
+    async fn create_session(&self, request: &Request) -> ApiResult {
         let registration = body::<SessionRequest>(request)?;
+        let client = registration.client.clone();
+        let limits = self
+            .blocking(move |library| segment_limits(library, &client))
+            .await?;
         let token = self
             .sessions
             .register(registration.client, registration.capabilities)
@@ -915,6 +974,10 @@ impl Api {
             &SessionCreated {
                 session: token,
                 idle_expiry_seconds: self.config.session_expiry.as_secs(),
+                segments_from: SegmentsFrom {
+                    seconds: limits.seconds,
+                    bitrate: limits.bitrate,
+                },
             },
         ))
     }
@@ -1022,12 +1085,29 @@ impl Api {
 
     /// `GET /api/v1/items/{id}`.
     async fn item_detail(&self, request: &Request, id: ItemId, access: Access) -> ApiResult {
-        let capabilities = self.capabilities(request)?;
-        let item = self
-            .blocking(move |library| library.item(id, access))
+        let session = self.session(request)?;
+        let (client, capabilities) = session
+            .map(|session| (session.client, session.capabilities))
+            .unzip();
+        let client = client.unwrap_or_default();
+        let (item, segments) = self
+            .blocking(move |library| {
+                let Some(item) = library.item(id, access)? else {
+                    return Ok(None);
+                };
+                // Worked out anew each time: what just happened counts at once.
+                let segments = Segmented::suits(&item.info)
+                    && (segment_limits(library, &client)?.reached_by(&item.info)
+                        || match client.place() {
+                            Some(place) => library.stalls_often(place, id)?,
+                            None => false,
+                        });
+                Ok(Some((item, segments)))
+            })
             .await?
             .ok_or_else(|| ApiError::not_found("item"))?;
         let mut detail = ItemDetail::new(&item);
+        detail.hls = segments;
         if let Some(capabilities) = capabilities {
             let playability = capabilities.evaluate(&item.info);
             detail.item.playable = Some(playability.playable);

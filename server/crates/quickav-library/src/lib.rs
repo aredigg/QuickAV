@@ -21,6 +21,7 @@ mod library;
 mod lists;
 mod model;
 mod pin;
+mod playback;
 mod readers;
 mod scan;
 mod state;
@@ -37,6 +38,7 @@ pub use model::{
     Album, Change, ChangeKind, Group, ItemId, ItemSummary, LibraryItem, LibraryStats, Page,
     ScanReport,
 };
+pub use playback::{Place, Playback};
 pub use scan::{IMPORT_FOLDER, MEDIA_EXTENSIONS, ScanResult, ScannedFile, Scanner};
 pub use state::{DEFAULT_PROFILE_EMOJI, ItemState, Profile, ProfileId, StateUpdate};
 pub use watch::{ChangeBatch, Watch, WatchMode, WatchOptions, collect_batch};

@@ -386,6 +386,7 @@ dependencies = [
  "quickav-http",
  "quickav-library",
  "quickav-media",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

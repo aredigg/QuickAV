@@ -76,6 +76,29 @@ pub struct SessionCreated {
     pub session: String,
     /// Seconds without requests after which the session is forgotten.
     pub idle_expiry_seconds: u64,
+    /// From where on this device gets videos in segments.
+    pub segments_from: SegmentsFrom,
+}
+
+/// From which length or bitrate on a device gets videos in segments.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct SegmentsFrom {
+    /// Length in seconds.
+    pub seconds: u64,
+    /// Bits per second of the picture.
+    pub bitrate: u64,
+}
+
+/// `POST /api/v1/items/{id}/playback` request body: how the item played.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaybackReport {
+    /// Seconds played.
+    pub seconds: u32,
+    /// How often it stopped to wait for data.
+    pub stalls: u32,
+    /// Whether it was played in segments.
+    pub segments: bool,
 }
 
 /// A category with its item count.
@@ -656,6 +679,9 @@ pub struct ItemDetail {
     /// Play it in segments (`hls/main.m3u8`) instead of from the file (left out when not).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hls: bool,
+    /// It can be played in segments, should the file not play smoothly (left out when not).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hls_possible: bool,
 }
 
 /// Builds the track list of an item.
@@ -815,7 +841,8 @@ impl ItemDetail {
                 })
                 .collect(),
             playability: None,
-            hls: quickav_media::Segmented::helps(info),
+            hls: false,
+            hls_possible: quickav_media::Segmented::suits(info),
         }
     }
 }

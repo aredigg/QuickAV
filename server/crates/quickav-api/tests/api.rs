@@ -30,7 +30,7 @@ struct Fixture {
     /// The media folder.
     media: PathBuf,
     /// Keeps the temporary directory alive.
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 /// Copies a media fixture into the test library.
@@ -88,7 +88,7 @@ impl Fixture {
             library,
             events,
             media,
-            _dir: dir,
+            dir,
         }
     }
 
@@ -1246,6 +1246,80 @@ async fn streams_in_segments() {
         let answer = get(addr, &format!("{base}{missing}"), &[]).await;
         assert_eq!(answer.status, 404, "{missing}");
     }
+    fixture.server.stop().await;
+}
+
+/// A device that reports trouble with a video on two days, or with several, gets segments
+/// from then on; another network of the same device, and other devices, do not.
+#[tokio::test]
+async fn devices_learn_from_trouble() {
+    /// Registers a device on a network; returns its session and its limits.
+    async fn join(addr: SocketAddr, device: &str, network: &str) -> (String, Value) {
+        let mut client = hd_capabilities();
+        client["client"]["device"] = device.into();
+        client["client"]["network"] = network.into();
+        let reply = request(addr, "POST", "/api/v1/sessions", &[], Some(&client)).await;
+        assert_eq!(reply.status, 201);
+        let answer = reply.json();
+        let session = answer["session"].as_str().unwrap().to_owned();
+        (session, answer["segmentsFrom"].clone())
+    }
+    let fixture = Fixture::start();
+    let addr = fixture.addr();
+    let usual = json!({"seconds": 10_800, "bitrate": 25_000_000});
+    let (tv, limits) = join(addr, "tv", "wired").await;
+    assert_eq!(limits, usual);
+    let movie = item_path(addr, "test%20movie").await;
+    let session = [("x-quickav-session", tv.as_str())];
+    let detail = get(addr, &movie, &session).await.json();
+    assert!(detail.get("hls").is_none());
+    assert_eq!(detail["hlsPossible"], true);
+
+    let path = format!("{movie}/playback");
+    let report = json!({"seconds": 90, "stalls": 2, "segments": false});
+    let answer = request(addr, "POST", &path, &session, Some(&report)).await;
+    assert_eq!(answer.status, 204);
+    // One bad day says too little.
+    assert!(
+        get(addr, &movie, &session)
+            .await
+            .json()
+            .get("hls")
+            .is_none()
+    );
+    let library = rusqlite::Connection::open(fixture.dir.path().join("library.db")).unwrap();
+    library
+        .execute("UPDATE playbacks SET at = at - 86400", [])
+        .unwrap();
+    request(addr, "POST", &path, &session, Some(&report)).await;
+    assert_eq!(get(addr, &movie, &session).await.json()["hls"], true);
+    for (device, network) in [("tv", "wifi"), ("phone", "wired"), ("", "wired")] {
+        let (other, limits) = join(addr, device, network).await;
+        assert_eq!(limits, usual);
+        let other = [("x-quickav-session", other.as_str())];
+        let detail = get(addr, &movie, &other).await.json();
+        assert!(detail.get("hls").is_none(), "{device} on {network}");
+    }
+
+    // Two more videos stall: the handshake tells the device its new limits.
+    library
+        .execute(
+            "INSERT INTO playbacks SELECT device, network, item + 1000 * n.value, at, 600,
+             4000000, 0, 1 FROM playbacks, (SELECT 1 AS value UNION SELECT 2) n",
+            [],
+        )
+        .unwrap();
+    let (_, limits) = join(addr, "tv", "wired").await;
+    assert!(limits["bitrate"].as_u64().unwrap() <= 4_000_000, "{limits}");
+
+    // Nonsense and unknown items are refused; an unknown kind of network is not.
+    let nonsense = json!({"seconds": -1, "stalls": 0, "segments": false});
+    let answer = request(addr, "POST", &path, &session, Some(&nonsense)).await;
+    assert_eq!(answer.status, 400);
+    let missing = "/api/v1/items/999999/playback";
+    let answer = request(addr, "POST", missing, &session, Some(&report)).await;
+    assert_eq!(answer.status, 404);
+    join(addr, "tv", "satellite").await;
     fixture.server.stop().await;
 }
 

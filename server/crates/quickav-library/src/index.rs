@@ -17,7 +17,7 @@ const MIN_SQLITE_NUMBER: i32 = 3_035_000;
 /// [`MIN_SQLITE_NUMBER`] as text, for the error message.
 const MIN_SQLITE_TEXT: &str = "3.35.0";
 /// The schema version this build creates and understands.
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 /// The version-1 schema.
 const SCHEMA_V1: &str = include_str!("schema.sql");
 /// The changes from version 1 to version 2.
@@ -34,6 +34,8 @@ const SCHEMA_V6: &str = include_str!("schema_v6.sql");
 const SCHEMA_V7: &str = include_str!("schema_v7.sql");
 /// The changes from version 7 to version 8.
 const SCHEMA_V8: &str = include_str!("schema_v8.sql");
+/// The changes from version 8 to version 9.
+const SCHEMA_V9: &str = include_str!("schema_v9.sql");
 
 /// Fallback album artist for music without artist tags.
 pub(crate) const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -172,6 +174,11 @@ fn migrate(conn: &Connection) -> Result<()> {
             "ROLLBACK;"
         })?;
         migrated?;
+    }
+    if version < 9 {
+        conn.execute_batch(&format!(
+            "BEGIN; {SCHEMA_V9} PRAGMA user_version = 9; COMMIT;"
+        ))?;
     }
     Ok(())
 }
@@ -1056,6 +1063,9 @@ mod tests {
     /// Turns a current database back into an older schema version (undoing the later
     /// changes that a migration would otherwise apply twice).
     fn downgrade(conn: &rusqlite::Connection, version: i64) {
+        if version < 9 {
+            conn.execute_batch("DROP TABLE playbacks;").unwrap();
+        }
         if version < 8 {
             conn.execute_batch(
                 "ALTER TABLE items DROP COLUMN work; ALTER TABLE items DROP COLUMN movement;

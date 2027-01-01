@@ -23,6 +23,50 @@ pub struct ClientInfo {
     /// App version.
     #[serde(default)]
     pub app_version: String,
+    /// The app's own random ID, the same each time, so that what is learnt about playing on
+    /// this device is found again.
+    #[serde(default)]
+    pub device: String,
+    /// The kind of network it is on.
+    #[serde(default)]
+    pub network: Network,
+}
+
+/// The kinds of network a client can be on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Network {
+    /// A cable.
+    Wired,
+    /// Wi-Fi.
+    Wifi,
+    /// A mobile network.
+    Mobile,
+    /// Something else, or not known.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// The longest device ID accepted, in bytes.
+const MAX_DEVICE: usize = 64;
+
+impl ClientInfo {
+    /// What playback reports of this client are kept under; `None` when it gave no ID.
+    #[must_use]
+    pub fn place(&self) -> Option<quickav_library::Place<'_>> {
+        (!self.device.is_empty() && self.device.len() <= MAX_DEVICE).then_some(
+            quickav_library::Place {
+                device: &self.device,
+                network: match self.network {
+                    Network::Wired => "wired",
+                    Network::Wifi => "wifi",
+                    Network::Mobile => "mobile",
+                    Network::Other => "other",
+                },
+            },
+        )
+    }
 }
 
 /// One registered client.

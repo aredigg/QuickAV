@@ -34,7 +34,7 @@ mod testutil;
 mod track;
 
 pub use error::{ProbeError, Result};
-pub use hls::{Segment, Segmented};
+pub use hls::{Segment, SegmentLimits, Segmented};
 pub use integrity::VerifyError;
 pub use probe::{Probe, ProbeLimits, Probed};
 pub use regroup::Regrouped;
